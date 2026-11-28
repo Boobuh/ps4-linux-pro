@@ -1,5 +1,7 @@
 # PS4 Linux Pro
 
+Passion project created in order to install and run Linux on PS4 Pro with Baikal south bridge chip.
+
 Homebrew **Library** app for GoldHEN (FW 11.00+): one tile (**`CSTP00003`**). Mac builds bump **`APP_VER`** and **update** that title in place — not a second copy.
 
 | | |
