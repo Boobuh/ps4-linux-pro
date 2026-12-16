@@ -6,7 +6,8 @@
 #include <vector>
 
 #include "Graphics.h"
-#include "KernelCatalog.h"
+#include "InitramfsSelect.h"
+#include "KernelDownload.h"
 #include "LinuxBootConfig.h"
 #include "LinuxInstallDetect.h"
 #include "PlatformDetect.h"
@@ -32,6 +33,9 @@ private:
   std::string m_BootCheckLine;
   std::string m_HardwareLine;
   std::string m_KernelLabel; // autodetected name + version for Kernel menu
+  std::vector<KernelOption> m_KernelOptions;
+  std::string m_InitramfsLabel;
+  std::vector<InitramfsOption> m_InitramfsOptions;
   enum class LaunchIntent { Boot, Install, Reinstall };
   LaunchIntent m_LastLaunchIntent = LaunchIntent::Install;
   bool m_Launching;
@@ -48,6 +52,7 @@ private:
     PickInstallGb,
     PickVram,
     PickKernel,
+    PickInitramfs,
     PickDistro,
     PickInstallMode,
     PickBootSlot,
@@ -64,6 +69,7 @@ private:
     Vram,
     BootDisplay,
     Kernel,
+    Initramfs,
     Refresh
   };
   SubScreen m_SubScreen;
@@ -78,10 +84,11 @@ private:
   void OpenInstallGbPicker();
   void OpenVramPicker();
   void OpenKernelPicker();
-  /// `filteredIndex` is the row in the southbridge-filtered picker (not absolute catalog index).
-  void RunKernelDownload(int filteredIndex);
-  int KernelPickerCount() const;
-  const KernelCatalogEntry &KernelPickerEntry(int filteredIndex) const;
+  void OpenInitramfsPicker();
+  void RunKernelPick(int optionIndex);
+  void RunInitramfsPick(int optionIndex);
+  void RefreshKernelOptions();
+  void RefreshInitramfsOptions();
   int MainMenuCount() const;
   MainMenuAction ActionForMenuIndex(int index) const;
   void BuildMenuLine(int index, bool selected, std::string &outLine) const;

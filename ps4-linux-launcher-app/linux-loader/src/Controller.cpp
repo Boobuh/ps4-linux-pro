@@ -6,13 +6,12 @@
 #define PS4LINUX_TV_REMOTE_INPUT 0
 #endif
 
-#if PS4LINUX_TV_REMOTE_INPUT
 #include <orbis/Keyboard.h>
-#endif
 #include <orbis/Pad.h>
 #include <orbis/SystemService.h>
 #include <orbis/UserService.h>
 #include <orbis/_types/errors.h>
+#include <orbis/_types/keyboard.h>
 #include <orbis/_types/sys_service.h>
 #include <orbis/_types/user.h>
 
@@ -22,15 +21,39 @@
 #include "SystemServiceRuntime.h"
 #include "libLog.h"
 
+#ifndef ORBIS_USER_SERVICE_USER_ID_EVERYONE
+#define ORBIS_USER_SERVICE_USER_ID_EVERYONE 0xFE
+#endif
+
 static constexpr uint8_t kStickLow = 0x40;
 static constexpr uint8_t kStickHigh = 0xC0;
 
-#if PS4LINUX_TV_REMOTE_INPUT
-static constexpr uint16_t kHidUp = 82;
-static constexpr uint16_t kHidDown = 81;
-static constexpr uint16_t kHidLeft = 80;
+// USB HID usage IDs (keyboard page) — match OrbisKeyboardData.keycodes.
+static constexpr uint16_t kHidA = 4;
+static constexpr uint16_t kHidD = 7;
+static constexpr uint16_t kHidR = 21;
+static constexpr uint16_t kHidS = 22;
+static constexpr uint16_t kHidW = 26;
+static constexpr uint16_t kHidSpace = 44;
+static constexpr uint16_t kHidF5 = 62;
 static constexpr uint16_t kHidRight = 79;
+static constexpr uint16_t kHidLeft = 80;
+static constexpr uint16_t kHidDown = 81;
+static constexpr uint16_t kHidUp = 82;
+static constexpr uint16_t kHidNumpadEnter = 88;
+static constexpr uint16_t kHidNumpad1 = 89;
+static constexpr uint16_t kHidNumpad2 = 90;
+static constexpr uint16_t kHidNumpad3 = 91;
+static constexpr uint16_t kHidNumpad4 = 92;
+static constexpr uint16_t kHidNumpad6 = 94;
+static constexpr uint16_t kHidNumpad7 = 95;
+static constexpr uint16_t kHidNumpad8 = 96;
+static constexpr uint16_t kHidNumpad9 = 97;
 
+static constexpr uint16_t kKeyRepeatDelayFrames = 22;  // ~first repeat
+static constexpr uint16_t kKeyRepeatPeriodFrames = 5;  // ~repeat rate
+
+#if PS4LINUX_TV_REMOTE_INPUT
 static constexpr unsigned int kTvRemoteOkMask = PS4LINUX_TV_REMOTE_OK_MASK;
 #endif
 
@@ -53,36 +76,71 @@ static unsigned int mapTvRemoteButtons(unsigned int raw) {
   mapped &= ~(ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT);
   return mapped;
 }
-
 #endif
 
-#if PS4LINUX_TV_REMOTE_INPUT
+/// Map USB HID usage → pad button for menu navigation.
 static unsigned int keycodeToPadButton(uint16_t key) {
-  switch (key) {
+  const uint16_t usage = static_cast<uint16_t>(key & 0xFF);
+  if (usage == 0) {
+    return 0;
+  }
+  switch (usage) {
   case ORBIS_KEYBOARD_KEY_RETURN:
+  case kHidSpace:
+  case kHidNumpadEnter:
     return ORBIS_PAD_BUTTON_CROSS;
   case ORBIS_KEYBOARD_KEY_ESCAPE:
+  case ORBIS_KEYBOARD_KEY_BACKSPACE:
+  case ORBIS_KEYBOARD_KEY_DELETE:
     return ORBIS_PAD_BUTTON_CIRCLE;
   case kHidUp:
+  case kHidW:
   case ORBIS_KEYBOARD_KEY_HOME:
+  case ORBIS_KEYBOARD_KEY_PGUP:
+  case kHidNumpad8:
+  case kHidNumpad7:
+  case kHidNumpad9:
     return ORBIS_PAD_BUTTON_UP;
   case kHidDown:
+  case kHidS:
   case ORBIS_KEYBOARD_KEY_END:
+  case ORBIS_KEYBOARD_KEY_PGDOWN:
+  case kHidNumpad2:
+  case kHidNumpad1:
+  case kHidNumpad3:
     return ORBIS_PAD_BUTTON_DOWN;
   case kHidLeft:
+  case kHidA:
+  case kHidNumpad4:
     return ORBIS_PAD_BUTTON_LEFT;
   case kHidRight:
+  case kHidD:
+  case ORBIS_KEYBOARD_KEY_TAB:
+  case kHidNumpad6:
     return ORBIS_PAD_BUTTON_RIGHT;
-  case ORBIS_KEYBOARD_KEY_BACKSPACE:
+  case kHidR:
+  case kHidF5:
     return ORBIS_PAD_BUTTON_SQUARE;
   default:
-    if (key == 'r' || key == 'R') {
-      return ORBIS_PAD_BUTTON_SQUARE;
-    }
     return 0;
   }
 }
-#endif
+
+static int repeatSlotForPad(unsigned int pad) {
+  if (pad == ORBIS_PAD_BUTTON_UP) {
+    return 0;
+  }
+  if (pad == ORBIS_PAD_BUTTON_DOWN) {
+    return 1;
+  }
+  if (pad == ORBIS_PAD_BUTTON_LEFT) {
+    return 2;
+  }
+  if (pad == ORBIS_PAD_BUTTON_RIGHT) {
+    return 3;
+  }
+  return -1;
+}
 
 Controller::Controller()
     : m_UserId(-1), m_PadId(-1), m_SystemStdPadId(-1), m_TvRemotePadId(-1),
@@ -92,6 +150,7 @@ Controller::Controller()
       m_CurrentButtons(0), m_ButtonsHold(0), m_EnterIsCross(true), m_MenuConfirmLatchFrames(0),
       m_TvRemoteDownHoldFrames(0), m_TvRemoteDownConfirmFired(false) {
   std::memset(m_KeyboardKeyDown, 0, sizeof(m_KeyboardKeyDown));
+  std::memset(m_KeyboardRepeatFrames, 0, sizeof(m_KeyboardRepeatFrames));
   std::memset(&m_PadData, 0, sizeof(m_PadData));
 
   EnsureUserServiceReady();
@@ -109,24 +168,18 @@ Controller::Controller()
     (void)scePadSetProcessFocus();
   }
 
-#if PS4LINUX_TV_REMOTE_INPUT
-  if (sceKeyboardInit() == 0) {
-    m_KeyboardHandle = sceKeyboardOpen(m_UserId, 0, 0, NULL);
-    if (m_KeyboardHandle >= 0) {
-      (void)sceKeyboardSetProcessFocus();
-    }
-  }
-#endif
+  TryAttachUsbKeyboard();
 
   APP_LOG_INFO("Input: ds4=%d systemStd=%d tvRemote=%d keyboard=%d user=%d tvInput=%d", m_PadId, m_SystemStdPadId,
                m_TvRemotePadId, m_KeyboardHandle, m_UserId, PS4LINUX_TV_REMOTE_INPUT);
 }
 
 Controller::~Controller() {
-#if PS4LINUX_TV_REMOTE_INPUT
   if (m_KeyboardHandle >= 0) {
     sceKeyboardClose(m_KeyboardHandle);
+    m_KeyboardHandle = -1;
   }
+#if PS4LINUX_TV_REMOTE_INPUT
   if (m_TvRemotePadOwned && m_TvRemotePadId >= 0) {
     scePadClose(m_TvRemotePadId);
   }
@@ -143,7 +196,7 @@ bool Controller::HasAnyInputDevice() const {
 #if PS4LINUX_TV_REMOTE_INPUT
   return m_PadId >= 0 || m_SystemStdPadId >= 0 || m_TvRemotePadId >= 0 || m_KeyboardHandle >= 0;
 #else
-  return m_PadId >= 0;
+  return m_PadId >= 0 || m_KeyboardHandle >= 0;
 #endif
 }
 
@@ -182,6 +235,38 @@ void Controller::EnsureUserServiceReady() {
 
   if (sceUserServiceGetInitialUser(&m_UserId) != ORBIS_OK || m_UserId < 0) {
     (void)sceUserServiceGetForegroundUser(&m_UserId);
+  }
+}
+
+void Controller::TryAttachUsbKeyboard() {
+  if (m_KeyboardHandle >= 0) {
+    (void)sceKeyboardSetProcessFocus();
+    return;
+  }
+
+  // Idempotent; modules already loaded in main.cpp.
+  (void)sceKeyboardInit();
+
+  const int32_t users[] = {
+      m_UserId,
+      ORBIS_USER_SERVICE_USER_ID_EVERYONE,
+      static_cast<int32_t>(ORBIS_USER_SERVICE_USER_ID_SYSTEM),
+  };
+
+  for (int32_t user : users) {
+    if (user < 0 && user != ORBIS_USER_SERVICE_USER_ID_EVERYONE &&
+        user != static_cast<int32_t>(ORBIS_USER_SERVICE_USER_ID_SYSTEM)) {
+      continue;
+    }
+    for (int index = 0; index < 4; index++) {
+      const int h = sceKeyboardOpen(user, 0, index, nullptr);
+      if (h >= 0) {
+        m_KeyboardHandle = h;
+        (void)sceKeyboardSetProcessFocus();
+        APP_LOG_INFO("USB keyboard opened handle=%d user=%d index=%d", h, user, index);
+        return;
+      }
+    }
   }
 }
 
@@ -232,16 +317,11 @@ void Controller::TryAttachInputDevices() {
       }
     }
   }
-
-  if (m_KeyboardHandle < 0 && sceKeyboardInit() == 0) {
-    m_KeyboardHandle = sceKeyboardOpen(m_UserId, 0, 0, NULL);
-    if (m_KeyboardHandle >= 0) {
-      (void)sceKeyboardSetProcessFocus();
-    }
-  }
 #else
   APP_LOG_INFO("Input: safe mode — user standard pad only (TV remote disabled for CE-34878 recovery)");
 #endif
+
+  TryAttachUsbKeyboard();
 }
 
 void Controller::PulseMenuConfirm() {
@@ -402,51 +482,95 @@ bool Controller::GetMenuConfirmPressed() const {
 
 void Controller::ConsumeMenuConfirm() { m_MenuConfirmLatchFrames = 0; }
 
-#if PS4LINUX_TV_REMOTE_INPUT
 void Controller::ReadKeyboardIntoState() {
   if (m_KeyboardHandle < 0) {
     return;
   }
 
-  OrbisKeyboardData kbd {};
-  sceKeyboardReadState(m_KeyboardHandle, &kbd);
+  (void)sceKeyboardSetProcessFocus();
 
-  bool downNow[128] {};
-  for (int i = 0; i < kbd.nkeys && i < 32; i++) {
-    const uint16_t key = kbd.keycodes[i];
-    if (key < 128) {
-      downNow[key] = true;
+  OrbisKeyboardData kbd {};
+  if (sceKeyboardReadState(m_KeyboardHandle, &kbd) != 0) {
+    return;
+  }
+
+  // OpenOrbis layout: nkeys @20, keycodes @32. Idle often reports nkeys=1 with usage 0.
+  // WinePS4: only first 16 usages are live.
+  bool downNow[256] {};
+  int n = kbd.nkeys;
+  if (n < 0) {
+    n = 0;
+  }
+  if (n > 16) {
+    n = 16;
+  }
+
+  for (int i = 0; i < n; i++) {
+    const uint16_t usage = static_cast<uint16_t>(kbd.keycodes[i] & 0xFF);
+    if (usage == 0) {
+      continue;
     }
-    const unsigned int mapped = keycodeToPadButton(key);
+    downNow[usage] = true;
+    const unsigned int mapped = keycodeToPadButton(usage);
     if (mapped != 0) {
       m_CurrentButtons |= mapped;
       m_ButtonsHold |= mapped;
     }
-    if (mapped == ORBIS_PAD_BUTTON_CROSS && !m_KeyboardKeyDown[key] && key < 128) {
-      APP_LOG_INFO("Keyboard confirm key=%u", static_cast<unsigned>(key));
-    }
   }
 
-  for (unsigned key = 0; key < 128; key++) {
-    const unsigned int mapped = keycodeToPadButton(static_cast<uint16_t>(key));
+  static bool s_LoggedFirstKey = false;
+  for (unsigned usage = 0; usage < 256; usage++) {
+    const unsigned int mapped = keycodeToPadButton(static_cast<uint16_t>(usage));
     if (mapped == 0) {
       continue;
     }
-    if (downNow[key] && !m_KeyboardKeyDown[key]) {
+    if (downNow[usage] && !m_KeyboardKeyDown[usage]) {
       m_ButtonsPressed |= mapped;
+      if (!s_LoggedFirstKey) {
+        APP_LOG_INFO("USB keyboard key usage=%u -> pad 0x%x", usage, mapped);
+        s_LoggedFirstKey = true;
+      }
       if (mapped == ORBIS_PAD_BUTTON_CROSS) {
         PulseMenuConfirm();
       }
+      const int slot = repeatSlotForPad(mapped);
+      if (slot >= 0) {
+        m_KeyboardRepeatFrames[slot] = 0;
+      }
     }
-    if (!downNow[key] && m_KeyboardKeyDown[key]) {
+    if (!downNow[usage] && m_KeyboardKeyDown[usage]) {
       m_ButtonsReleased |= mapped;
     }
   }
+
+  // Auto-repeat for held arrows / WASD (menu navigation).
+  const unsigned int dirs[] = {ORBIS_PAD_BUTTON_UP, ORBIS_PAD_BUTTON_DOWN, ORBIS_PAD_BUTTON_LEFT,
+                               ORBIS_PAD_BUTTON_RIGHT};
+  for (int slot = 0; slot < 4; slot++) {
+    const unsigned int pad = dirs[slot];
+    bool held = false;
+    for (unsigned usage = 0; usage < 256; usage++) {
+      if (downNow[usage] && keycodeToPadButton(static_cast<uint16_t>(usage)) == pad) {
+        held = true;
+        break;
+      }
+    }
+    if (!held) {
+      m_KeyboardRepeatFrames[slot] = 0;
+      continue;
+    }
+    if (m_KeyboardRepeatFrames[slot] < 60000) {
+      m_KeyboardRepeatFrames[slot]++;
+    }
+    const uint16_t f = m_KeyboardRepeatFrames[slot];
+    if (f == kKeyRepeatDelayFrames ||
+        (f > kKeyRepeatDelayFrames && ((f - kKeyRepeatDelayFrames) % kKeyRepeatPeriodFrames) == 0)) {
+      m_ButtonsPressed |= pad;
+    }
+  }
+
   std::memcpy(m_KeyboardKeyDown, downNow, sizeof(downNow));
 }
-#else
-void Controller::ReadKeyboardIntoState() {}
-#endif
 
 #if PS4LINUX_TV_REMOTE_INPUT
 void Controller::UpdateTvRemoteHoldConfirm() {
@@ -482,7 +606,6 @@ void Controller::UpdateTvRemoteHoldConfirm() {
   (void)m_LastTvRemoteButtons;
   (void)m_TvRemoteDownHoldFrames;
   (void)m_TvRemoteDownConfirmFired;
-  (void)m_KeyboardKeyDown;
   (void)m_TvRemotePadOwned;
 }
 #endif
@@ -505,9 +628,10 @@ void Controller::Update() {
     MergeStandardPadRead(m_SystemStdPadId, m_LastSystemStdButtons, nullptr);
   }
   MergePadRead(m_TvRemotePadId, m_LastTvRemoteButtons, true, true);
-  ReadKeyboardIntoState();
   UpdateTvRemoteHoldConfirm();
 #endif
+  // USB keyboard always polled (independent of TV remote build flag).
+  ReadKeyboardIntoState();
 
   if (m_MenuConfirmLatchFrames > 0) {
     m_MenuConfirmLatchFrames--;

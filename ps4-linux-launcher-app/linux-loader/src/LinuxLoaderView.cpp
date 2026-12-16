@@ -17,7 +17,7 @@
 #include "Graphics.h"
 #include "LinuxBootConfig.h"
 #include "BootDisplayMode.h"
-#include "KernelCatalog.h"
+#include "InitramfsSelect.h"
 #include "KernelDownload.h"
 #include "LinuxBootStackCheck.h"
 #include "LinuxInstallDetect.h"
@@ -244,6 +244,39 @@ void LinuxLoaderView::RefreshPaths(bool forceDiskRefresh) {
   if (!m_Install.archImgPath.empty()) {
     APP_LOG_INFO("Install arch path: %s", m_Install.archImgPath.c_str());
   }
+
+  RefreshKernelOptions();
+  RefreshInitramfsOptions();
+  {
+    const std::string activeId = InitramfsSelect::ActiveId();
+    char buf[128];
+    if (stack.initramfsPresent && stack.initramfsBytes > 0) {
+      if (!activeId.empty()) {
+        std::snprintf(buf, sizeof(buf), "%s (%lld B)", activeId.c_str(),
+                      static_cast<long long>(stack.initramfsBytes));
+      } else {
+        std::snprintf(buf, sizeof(buf), "active (%lld B)", static_cast<long long>(stack.initramfsBytes));
+      }
+      m_InitramfsLabel = buf;
+    } else if (!activeId.empty()) {
+      m_InitramfsLabel = activeId + " (file missing?)";
+    } else {
+      m_InitramfsLabel = "missing";
+    }
+  }
+}
+
+void LinuxLoaderView::RefreshKernelOptions() {
+  m_KernelOptions = KernelDownload::ListOptions(m_Platform.southbridge);
+  APP_LOG_INFO("Kernel options: %d (sb=%s)", static_cast<int>(m_KernelOptions.size()),
+               m_Platform.southbridgeName.c_str());
+}
+
+void LinuxLoaderView::RefreshInitramfsOptions() {
+  const BootStackStatus stack = InspectBootStack();
+  m_InitramfsOptions = InitramfsSelect::ListOptions(m_Platform.southbridge, stack.kernelId.c_str());
+  APP_LOG_INFO("Initramfs options: %d (kernel=%s)", static_cast<int>(m_InitramfsOptions.size()),
+               stack.kernelId.empty() ? "?" : stack.kernelId.c_str());
 }
 
 void LinuxLoaderView::PersistConfigChoice(const char *what) {
@@ -272,12 +305,12 @@ void LinuxLoaderView::OpenInstallGbPicker() {
 }
 
 int LinuxLoaderView::MainMenuCount() const {
-  // Ready: Run, New install, Distro, Mode, [Boot slot], Size, VRAM, Display, Kernel, Refresh
-  // Fresh: Install, Distro, Mode, Size, VRAM, Display, Kernel, Refresh
+  // Ready: Run, New install, Distro, Mode, [Boot slot], Size, VRAM, Display, Kernel, Initramfs, Refresh
+  // Fresh: Install, Distro, Mode, Size, VRAM, Display, Kernel, Initramfs, Refresh
   if (m_Install.IsReady()) {
-    return m_Install.HasBothSlots() ? 10 : 9;
+    return m_Install.HasBothSlots() ? 11 : 10;
   }
-  return 8;
+  return 9;
 }
 
 LinuxLoaderView::MainMenuAction LinuxLoaderView::ActionForMenuIndex(int index) const {
@@ -301,6 +334,8 @@ LinuxLoaderView::MainMenuAction LinuxLoaderView::ActionForMenuIndex(int index) c
       return MainMenuAction::BootDisplay;
     if (index == i++)
       return MainMenuAction::Kernel;
+    if (index == i++)
+      return MainMenuAction::Initramfs;
     return MainMenuAction::Refresh;
   }
   switch (index) {
@@ -318,6 +353,8 @@ LinuxLoaderView::MainMenuAction LinuxLoaderView::ActionForMenuIndex(int index) c
     return MainMenuAction::BootDisplay;
   case 6:
     return MainMenuAction::Kernel;
+  case 7:
+    return MainMenuAction::Initramfs;
   default:
     return MainMenuAction::Refresh;
   }
@@ -386,13 +423,23 @@ void LinuxLoaderView::BuildMenuLine(int index, bool selected, std::string &outLi
     return;
   case MainMenuAction::Kernel: {
     if (m_KernelLabel == "missing") {
-      outLine = "Kernel — missing (download)";
+      outLine = "Kernel (bzImage) — missing (download)";
     } else if (!m_KernelLabel.empty()) {
       char line[128];
-      std::snprintf(line, sizeof(line), "Kernel — %s", m_KernelLabel.c_str());
+      std::snprintf(line, sizeof(line), "Kernel (bzImage) — %s", m_KernelLabel.c_str());
       outLine = line;
     } else {
-      outLine = "Kernel — …";
+      outLine = "Kernel (bzImage) — download / pick";
+    }
+    return;
+  }
+  case MainMenuAction::Initramfs: {
+    if (!m_InitramfsLabel.empty()) {
+      char line[160];
+      std::snprintf(line, sizeof(line), "Initramfs — %s", m_InitramfsLabel.c_str());
+      outLine = line;
+    } else {
+      outLine = "Initramfs — pick / download";
     }
     return;
   }
@@ -401,51 +448,129 @@ void LinuxLoaderView::BuildMenuLine(int index, bool selected, std::string &outLi
   outLine = title;
 }
 
-int LinuxLoaderView::KernelPickerCount() const {
-  const int n = KernelCatalog::CountFor(m_Platform.southbridge);
-  return n > 0 ? n : KernelCatalog::Count();
-}
-
-const KernelCatalogEntry &LinuxLoaderView::KernelPickerEntry(int filteredIndex) const {
-  if (KernelCatalog::CountFor(m_Platform.southbridge) > 0) {
-    return KernelCatalog::EntryFor(m_Platform.southbridge, filteredIndex);
-  }
-  return KernelCatalog::Entry(filteredIndex);
-}
-
 void LinuxLoaderView::OpenKernelPicker() {
+  RefreshKernelOptions();
   APP_LOG_INFO("UI: kernel picker opened southbridge=%s count=%d", m_Platform.southbridgeName.c_str(),
-               KernelPickerCount());
+               static_cast<int>(m_KernelOptions.size()));
   ResetSelectionHighlight();
   m_SubScreen = SubScreen::PickKernel;
   m_PickerSelected = 0;
-  // Prefer recommended for detected board.
-  const int n = KernelPickerCount();
-  for (int i = 0; i < n; i++) {
-    if (KernelPickerEntry(i).recommended) {
-      m_PickerSelected = i;
+  for (size_t i = 0; i < m_KernelOptions.size(); i++) {
+    if (m_KernelOptions[i].isActive || m_KernelOptions[i].recommended) {
+      m_PickerSelected = static_cast<int>(i);
       break;
     }
   }
 }
 
-void LinuxLoaderView::RunKernelDownload(int filteredIndex) {
-  const KernelCatalogEntry &e = KernelPickerEntry(filteredIndex);
-  BeginLaunchBlockUi("Downloading kernel via HTTPS…");
-  m_Launching = true;
-  APP_LOG_INFO("Kernel download start: %s (sb=%s)", e.title, m_Platform.southbridgeName.c_str());
-  const KernelDownloadResult r = KernelDownload::DownloadEntry(e);
-  m_Launching = false;
-  if (r.ok) {
-    m_LaunchBlockUi = false;
-    char msg[128];
-    std::snprintf(msg, sizeof(msg), "Kernel installed (%lld B)", static_cast<long long>(r.bytesWritten));
-    PersistConfigChoice(msg);
-    RefreshPaths();
-    notifi(NULL, "%s", msg);
+void LinuxLoaderView::RunKernelPick(int optionIndex) {
+  if (optionIndex < 0 || optionIndex >= static_cast<int>(m_KernelOptions.size())) {
     return;
   }
-  EndLaunchBlockUiFailed(r.error.empty() ? "Kernel download failed" : r.error.c_str());
+  const KernelOption opt = m_KernelOptions[static_cast<size_t>(optionIndex)];
+
+  if (opt.onDisk) {
+    BeginLaunchBlockUi("Activating bzImage…");
+    m_Launching = true;
+    const bool ok = KernelDownload::Activate(opt.path.c_str(), opt.id.c_str());
+    m_Launching = false;
+    m_LaunchBlockUi = false;
+    if (ok) {
+      char msg[128];
+      std::snprintf(msg, sizeof(msg), "Kernel active: %s", opt.id.c_str());
+      RefreshPaths(true);
+      notifi(NULL, "%s", msg);
+      OpenInitramfsPicker();
+      notifi(NULL, "Pick initramfs for this kernel");
+    } else {
+      EndLaunchBlockUiFailed("Could not activate bzImage");
+    }
+    return;
+  }
+
+  if (opt.canDownload) {
+    BeginLaunchBlockUi("Downloading bzImage via HTTPS…");
+    m_Launching = true;
+    APP_LOG_INFO("Kernel download start: %s (sb=%s)", opt.title.c_str(), m_Platform.southbridgeName.c_str());
+    const KernelDownloadResult r = KernelDownload::DownloadAndActivate(opt);
+    m_Launching = false;
+    if (r.ok) {
+      m_LaunchBlockUi = false;
+      char msg[128];
+      std::snprintf(msg, sizeof(msg), "bzImage installed (%lld B)", static_cast<long long>(r.bytesWritten));
+      PersistConfigChoice(msg);
+      RefreshPaths(true);
+      notifi(NULL, "%s", msg);
+      OpenInitramfsPicker();
+      notifi(NULL, "Pick initramfs for this kernel");
+      return;
+    }
+    EndLaunchBlockUiFailed(r.error.empty() ? "bzImage download failed" : r.error.c_str());
+    return;
+  }
+
+  notifi(NULL, "Not on disk — need HTTPS URL or Mac sync");
+}
+
+void LinuxLoaderView::OpenInitramfsPicker() {
+  APP_LOG_INFO("UI: initramfs picker opened");
+  ResetSelectionHighlight();
+  RefreshInitramfsOptions();
+  m_SubScreen = SubScreen::PickInitramfs;
+  m_PickerSelected = 0;
+  for (size_t i = 0; i < m_InitramfsOptions.size(); i++) {
+    if (m_InitramfsOptions[i].isActive || m_InitramfsOptions[i].recommended) {
+      m_PickerSelected = static_cast<int>(i);
+      break;
+    }
+  }
+}
+
+void LinuxLoaderView::RunInitramfsPick(int optionIndex) {
+  if (optionIndex < 0 || optionIndex >= static_cast<int>(m_InitramfsOptions.size())) {
+    return;
+  }
+  const InitramfsOption opt = m_InitramfsOptions[static_cast<size_t>(optionIndex)];
+  const BootStackStatus stack = InspectBootStack();
+  const char *kern = stack.kernelId.empty() ? nullptr : stack.kernelId.c_str();
+
+  if (opt.onDisk) {
+    BeginLaunchBlockUi("Activating initramfs…");
+    m_Launching = true;
+    const bool ok = InitramfsSelect::Activate(opt.path.c_str(), opt.id.c_str(), kern);
+    m_Launching = false;
+    m_LaunchBlockUi = false;
+    if (ok) {
+      char msg[128];
+      std::snprintf(msg, sizeof(msg), "Initramfs active: %s", opt.id.c_str());
+      RefreshPaths(true);
+      notifi(NULL, "%s", msg);
+      m_SubScreen = SubScreen::None;
+    } else {
+      EndLaunchBlockUiFailed("Could not activate initramfs");
+    }
+    return;
+  }
+
+  if (opt.canDownload) {
+    BeginLaunchBlockUi("Downloading initramfs via HTTPS…");
+    m_Launching = true;
+    const InitramfsSelect::DownloadResult r = InitramfsSelect::DownloadAndActivate(opt, kern);
+    m_Launching = false;
+    if (r.ok) {
+      m_LaunchBlockUi = false;
+      char msg[128];
+      std::snprintf(msg, sizeof(msg), "Initramfs installed (%lld B)", static_cast<long long>(r.bytesWritten));
+      RefreshPaths(true);
+      notifi(NULL, "%s", msg);
+      m_SubScreen = SubScreen::None;
+      return;
+    }
+    EndLaunchBlockUiFailed(r.error.empty() ? "Initramfs download failed" : r.error.c_str());
+    return;
+  }
+
+  notifi(NULL, "Not on disk — Mac sync or add download URL in catalog");
 }
 
 void LinuxLoaderView::OpenVramPicker() {
@@ -465,8 +590,9 @@ int LinuxLoaderView::UpdateSubScreen() {
   const int pickerRowY0 = 170;
   const int rowStep = PS4LINUX_MENU_ROW_H + PS4LINUX_MENU_ROW_GAP;
   if (m_SubScreen == SubScreen::PickInstallGb || m_SubScreen == SubScreen::PickVram ||
-      m_SubScreen == SubScreen::PickKernel || m_SubScreen == SubScreen::PickDistro ||
-      m_SubScreen == SubScreen::PickInstallMode || m_SubScreen == SubScreen::PickBootSlot) {
+      m_SubScreen == SubScreen::PickKernel || m_SubScreen == SubScreen::PickInitramfs ||
+      m_SubScreen == SubScreen::PickDistro || m_SubScreen == SubScreen::PickInstallMode ||
+      m_SubScreen == SubScreen::PickBootSlot) {
     TickSelectionHighlight(static_cast<float>(pickerRowY0 + m_PickerSelected * rowStep));
   }
 
@@ -520,7 +646,15 @@ int LinuxLoaderView::UpdateSubScreen() {
   if (m_SubScreen == SubScreen::PickInstallGb) {
     pickerCount = kArchPickerCount;
   } else if (m_SubScreen == SubScreen::PickKernel) {
-    pickerCount = KernelPickerCount();
+    pickerCount = static_cast<int>(m_KernelOptions.size());
+    if (pickerCount < 1) {
+      pickerCount = 1;
+    }
+  } else if (m_SubScreen == SubScreen::PickInitramfs) {
+    pickerCount = static_cast<int>(m_InitramfsOptions.size());
+    if (pickerCount < 1) {
+      pickerCount = 1;
+    }
   } else if (m_SubScreen == SubScreen::PickDistro || m_SubScreen == SubScreen::PickInstallMode ||
              m_SubScreen == SubScreen::PickBootSlot) {
     pickerCount = 2;
@@ -591,9 +725,15 @@ int LinuxLoaderView::UpdateSubScreen() {
   }
 
   if (m_SubScreen == SubScreen::PickKernel) {
-    m_SubScreen = SubScreen::None;
     ResetSelectionHighlight();
-    RunKernelDownload(m_PickerSelected);
+    RunKernelPick(m_PickerSelected);
+    m_App->Ctrl->ConsumeMenuConfirm();
+    return 0;
+  }
+  if (m_SubScreen == SubScreen::PickInitramfs) {
+    ResetSelectionHighlight();
+    RunInitramfsPick(m_PickerSelected);
+    m_App->Ctrl->ConsumeMenuConfirm();
     return 0;
   }
   return 0;
@@ -647,7 +787,9 @@ int LinuxLoaderView::RenderSubScreen() {
   if (m_SubScreen == SubScreen::PickInstallGb) {
     title = "Install partition size";
   } else if (m_SubScreen == SubScreen::PickKernel) {
-    title = "Download kernel";
+    title = "Download / pick bzImage";
+  } else if (m_SubScreen == SubScreen::PickInitramfs) {
+    title = "Initramfs for kernel";
   } else if (m_SubScreen == SubScreen::PickDistro) {
     title = "Distro";
   } else if (m_SubScreen == SubScreen::PickInstallMode) {
@@ -662,10 +804,10 @@ int LinuxLoaderView::RenderSubScreen() {
   if (m_SubScreen == SubScreen::PickKernel) {
     if (m_Platform.southbridge == SouthbridgeKind::Unknown) {
       std::snprintf(kernelSubtitle, sizeof(kernelSubtitle),
-                    "Southbridge unknown — showing all kernels. HTTPS → /data + /user boot.");
+                    "All boards — activate local bzImage* or HTTPS download (GitHub feeRnt).");
     } else {
       std::snprintf(kernelSubtitle, sizeof(kernelSubtitle),
-                    "For %s — pick one to download to this PS4 (data + user boot slots).",
+                    "For %s — activate local or Download: feeRnt bzImage via HTTPS.",
                     m_Platform.southbridgeName.c_str());
     }
     subtitle = kernelSubtitle;
@@ -675,6 +817,16 @@ int LinuxLoaderView::RenderSubScreen() {
     subtitle = "Replace = wipe target slot. New slot = allocate second image.";
   } else if (m_SubScreen == SubScreen::PickBootSlot) {
     subtitle = "Which installed image to mount next boot.";
+  } else if (m_SubScreen == SubScreen::PickInitramfs) {
+    const BootStackStatus st = InspectBootStack();
+    static char initSub[160];
+    if (!st.kernelId.empty()) {
+      std::snprintf(initSub, sizeof(initSub), "For kernel %s — activate local or download if URL set.",
+                    st.kernelId.c_str());
+    } else {
+      std::snprintf(initSub, sizeof(initSub), "Detected initramfs files + catalog. Mapped per kernel when set.");
+    }
+    subtitle = initSub;
   } else if (m_SubScreen == SubScreen::PickInstallGb) {
     subtitle = m_Install.diskLine.empty() ? "Used before Start Linux — saved to ps4-install-gb.txt"
                                           : m_Install.diskLine.c_str();
@@ -687,7 +839,15 @@ int LinuxLoaderView::RenderSubScreen() {
   if (m_SubScreen == SubScreen::PickInstallGb) {
     pickerCount = kArchPickerCount;
   } else if (m_SubScreen == SubScreen::PickKernel) {
-    pickerCount = KernelPickerCount();
+    pickerCount = static_cast<int>(m_KernelOptions.size());
+    if (pickerCount < 1) {
+      pickerCount = 1;
+    }
+  } else if (m_SubScreen == SubScreen::PickInitramfs) {
+    pickerCount = static_cast<int>(m_InitramfsOptions.size());
+    if (pickerCount < 1) {
+      pickerCount = 1;
+    }
   } else if (m_SubScreen == SubScreen::PickDistro || m_SubScreen == SubScreen::PickInstallMode ||
              m_SubScreen == SubScreen::PickBootSlot) {
     pickerCount = 2;
@@ -696,9 +856,35 @@ int LinuxLoaderView::RenderSubScreen() {
   std::vector<std::string> pickerLines;
   pickerLines.reserve(static_cast<size_t>(pickerCount));
   for (int i = 0; i < pickerCount; i++) {
-    char label[96];
+    char label[128];
     if (m_SubScreen == SubScreen::PickKernel) {
-      std::snprintf(label, sizeof(label), "%s", KernelPickerEntry(i).title);
+      if (m_KernelOptions.empty()) {
+        std::snprintf(label, sizeof(label), "(none — check catalog / network)");
+      } else {
+        const KernelOption &o = m_KernelOptions[static_cast<size_t>(i)];
+        const char *mark = o.isActive ? "* " : (o.recommended ? "→ " : "");
+        if (o.onDisk) {
+          std::snprintf(label, sizeof(label), "%s%s", mark, o.title.c_str());
+        } else if (o.canDownload) {
+          std::snprintf(label, sizeof(label), "%sDownload: %s", mark, o.title.c_str());
+        } else {
+          std::snprintf(label, sizeof(label), "%s%s (need sync)", mark, o.title.c_str());
+        }
+      }
+    } else if (m_SubScreen == SubScreen::PickInitramfs) {
+      if (m_InitramfsOptions.empty()) {
+        std::snprintf(label, sizeof(label), "(none found — Mac sync or catalog URL)");
+      } else {
+        const InitramfsOption &o = m_InitramfsOptions[static_cast<size_t>(i)];
+        const char *mark = o.isActive ? "* " : (o.recommended ? "→ " : "");
+        if (o.onDisk) {
+          std::snprintf(label, sizeof(label), "%s%s", mark, o.title.c_str());
+        } else if (o.canDownload) {
+          std::snprintf(label, sizeof(label), "%sDownload: %s", mark, o.title.c_str());
+        } else {
+          std::snprintf(label, sizeof(label), "%s%s (need sync)", mark, o.title.c_str());
+        }
+      }
     } else if (m_SubScreen == SubScreen::PickDistro) {
       std::snprintf(label, sizeof(label), "%s", i == 0 ? "psxitarch (Arch)" : "Ubuntu 24.04 XFCE");
     } else if (m_SubScreen == SubScreen::PickInstallMode) {
@@ -724,7 +910,10 @@ int LinuxLoaderView::RenderSubScreen() {
 
   const int hintsY = rowY0 + pickerCount * rowStep + PS4LINUX_MENU_ROW_GAP;
   m_App->Graph->SetFontSize(m_App->Res->m_Typefaces, DEFAULT_FONT_SIZE - 2);
-  if (m_App->Ctrl->HasTvRemotePad()) {
+  if (m_App->Ctrl->HasUsbKeyboard()) {
+    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, hintsY, menuW,
+                "USB KB: Arrows/WASD move · Enter/Space OK · Esc Back · R refresh", dim);
+  } else if (m_App->Ctrl->HasTvRemotePad()) {
     drawHintRow(m_App->Graph, m_App->Res, BORDER_X, hintsY, menuW,
                 "Up/Down move   Right = OK   Left = Back   Options ignored", dim);
   } else {
@@ -1045,6 +1234,10 @@ int LinuxLoaderView::Update() {
     OpenKernelPicker();
     m_App->Ctrl->ConsumeMenuConfirm();
     return 0;
+  case MainMenuAction::Initramfs:
+    OpenInitramfsPicker();
+    m_App->Ctrl->ConsumeMenuConfirm();
+    return 0;
   case MainMenuAction::Distro:
     ResetSelectionHighlight();
     m_SubScreen = SubScreen::PickDistro;
@@ -1185,7 +1378,10 @@ int LinuxLoaderView::Render() {
   std::string verLine = std::string("v") + PS4_LINUX_PKG_VERSION + "  APP " + PS4_LINUX_PKG_APP_VER;
   drawHintRow(m_App->Graph, m_App->Res, menuX, hintY, menuW, verLine, dim);
   hintY -= hintStep;
-  if (m_App->Ctrl->HasTvRemotePad()) {
+  if (m_App->Ctrl->HasUsbKeyboard()) {
+    drawHintRow(m_App->Graph, m_App->Res, menuX, hintY, menuW,
+                "USB KB: Arrows/WASD · Enter OK · Esc Back · R/F5 refresh", sub);
+  } else if (m_App->Ctrl->HasTvRemotePad()) {
     drawHintRow(m_App->Graph, m_App->Res, menuX, hintY, menuW,
                 "Up/Down · Right OK · Left Back · Square refresh", sub);
   } else {

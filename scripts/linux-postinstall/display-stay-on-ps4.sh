@@ -573,6 +573,33 @@ for jwm in "$HOME_DIR"/.jwmrc "$HOME_DIR"/.jwmrc-*; do
 done
 chown "$USER_NAME:$USER_NAME" "$HOME_DIR"/.jwmrc* 2>/dev/null || true
 
+# Space+Enter chord → one 720p/1080p bounce. JWM cannot bind two non-modifiers
+# (Ctrl+Space is already the layout toggle). Listener does not grab keys.
+SRC="$(cd "$(dirname "$0")" && pwd)"
+if [[ -f "$SRC/ps4-hdmi-mode-bounce.sh" && -f "$SRC/ps4-hdmi-space-enter.sh" ]]; then
+  install -m755 "$SRC/ps4-hdmi-mode-bounce.sh" /usr/local/sbin/ps4-hdmi-mode-bounce.sh
+  install -m755 "$SRC/ps4-hdmi-space-enter.sh" /usr/local/sbin/ps4-hdmi-space-enter.sh
+  cat >/etc/systemd/system/ps4-hdmi-space-enter.service <<EOF
+[Unit]
+Description=PS4 HDMI recover on Space+Enter (passive, no key grab)
+After=ps4-desktop.service graphical.target
+
+[Service]
+Type=simple
+User=$USER_NAME
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=$HOME_DIR/.Xauthority
+ExecStart=/usr/local/sbin/ps4-hdmi-space-enter.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now ps4-hdmi-space-enter.service 2>/dev/null || true
+fi
+
 # Persist installer + helpers on HDD for next Boot
 cp -f "$0" "$HDD/display-stay-on-ps4.sh" 2>/dev/null || true
 cp -f /usr/local/sbin/ps4-display-stay-on.sh "$HDD/" 2>/dev/null || true
@@ -594,5 +621,6 @@ OK — HDMI stay-on + soft-first Bravia heal.
   - Old 10Hz HPD guard stays MASKED (bricks link)
   - New heal: Monitor Off/Bad → soft unblank → one HPD every ≥90s if still dead
   - Right now if no signal: unplug HDMI ~5s (or Ctrl+Alt+H once picture returns)
+  - Space+Enter (both keys, either order): one 720p then 1080p bounce
   Manual: sudo ps4-hdmi-hpd-cycle.sh
 EOF

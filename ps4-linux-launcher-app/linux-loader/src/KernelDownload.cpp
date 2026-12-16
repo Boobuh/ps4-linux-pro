@@ -1,135 +1,31 @@
 #include "KernelDownload.h"
 
+#include <dirent.h>
+
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
-
-#include <orbis/Http.h>
-#include <orbis/Net.h>
-#include <orbis/Ssl.h>
-#include <orbis/_types/http.h>
+#include <vector>
 
 #include "AppFileLog.h"
+#include "HttpsDownload.h"
 #include "LinuxBootStackCheck.h"
 #include "Utility.h"
 
 namespace {
 
-static constexpr const char *kUserBzImagePath = "/user/system/boot/bzImage";
-static constexpr const char *kUserKernelIdPath = "/user/system/boot/ps4-kernel-id.txt";
+static constexpr int64_t kMinKernelBytes = 7'000'000;
+static constexpr int64_t kMaxKernelBytes = 25'000'000;
 
-struct HttpSession {
-  int netPool = -1;
-  int httpCtx = -1;
-  int tmpl = -1;
-  int conn = -1;
-  int req = -1;
-  bool netInit = false;
-  bool sslInit = false;
-};
-
-void CloseRequest(HttpSession &s) {
-  if (s.req >= 0) {
-    sceHttpDeleteRequest(s.req);
-    s.req = -1;
-  }
-  if (s.conn >= 0) {
-    sceHttpDeleteConnection(s.conn);
-    s.conn = -1;
-  }
-  if (s.tmpl >= 0) {
-    sceHttpDeleteTemplate(s.tmpl);
-    s.tmpl = -1;
-  }
-}
-
-void ShutdownHttp(HttpSession &s) {
-  CloseRequest(s);
-  if (s.httpCtx >= 0) {
-    sceHttpTerm(s.httpCtx);
-    s.httpCtx = -1;
-  }
-  if (s.sslInit) {
-    sceSslTerm();
-    s.sslInit = false;
-  }
-  if (s.netPool >= 0) {
-    sceNetPoolDestroy(s.netPool);
-    s.netPool = -1;
-  }
-  if (s.netInit) {
-    sceNetTerm();
-    s.netInit = false;
-  }
-}
-
-bool StartGet(HttpSession &s, const char *url, std::string &err) {
-  s.netPool = sceNetPoolCreate("ps4linux_dl", 256 * 1024, 0);
-  if (s.netPool < 0) {
-    err = "sceNetPoolCreate failed";
-    return false;
-  }
-  if (sceNetInit() < 0) {
-    err = "sceNetInit failed — check PS4 network";
-    return false;
-  }
-  s.netInit = true;
-
-  const int sslCtx = sceSslInit(SSL_POOLSIZE);
-  if (sslCtx < 0) {
-    err = "sceSslInit failed";
-    return false;
-  }
-  s.sslInit = true;
-
-  s.httpCtx = sceHttpInit(s.netPool, sslCtx, LIBHTTP_POOLSIZE);
-  if (s.httpCtx < 0) {
-    err = "sceHttpInit failed";
-    return false;
-  }
-
-  s.tmpl = sceHttpCreateTemplate(s.httpCtx, "PS4Linux-kernel-dl/1.0", ORBIS_HTTP_VERSION_1_1, 0);
-  if (s.tmpl < 0) {
-    err = "sceHttpCreateTemplate failed";
-    return false;
-  }
-
-  s.conn = sceHttpCreateConnectionWithURL(s.tmpl, url, true);
-  if (s.conn < 0) {
-    err = "sceHttpCreateConnectionWithURL failed";
-    return false;
-  }
-
-  s.req = sceHttpCreateRequest2(s.conn, "GET", "", 0);
-  if (s.req < 0) {
-    err = "sceHttpCreateRequest2 failed";
-    return false;
-  }
-
-  sceHttpSetConnectTimeOut(s.req, 60 * 1000 * 1000);
-
-  if (sceHttpSendRequest(s.req, nullptr, 0) < 0) {
-    err = "sceHttpSendRequest failed";
-    return false;
-  }
-
-  int status = 0;
-  if (sceHttpGetStatusCode(s.req, &status) < 0 || status != 200) {
-    char buf[96];
-    std::snprintf(buf, sizeof(buf), "HTTP status %d (expected 200)", status);
-    err = buf;
-    return false;
-  }
-  return true;
-}
-
-bool CopyFile(const char *src, const char *dst, std::string &err) {
+bool copyFile(const char *src, const char *dst, std::string &err) {
   FILE *in = std::fopen(src, "rb");
   if (in == nullptr) {
     err = "Mirror open source failed";
     return false;
   }
   const std::string part = std::string(dst) + ".part";
+  Utility::EnsureParentDirFullPerms(dst);
   FILE *out = std::fopen(part.c_str(), "wb");
   if (out == nullptr) {
     std::fclose(in);
@@ -160,7 +56,7 @@ bool CopyFile(const char *src, const char *dst, std::string &err) {
   return true;
 }
 
-void WriteKernelId(const char *path, const char *id) {
+void writeKernelId(const char *path, const char *id) {
   if (path == nullptr || id == nullptr) {
     return;
   }
@@ -172,108 +68,339 @@ void WriteKernelId(const char *path, const char *id) {
   }
 }
 
+std::string readFirstLine(const char *path) {
+  std::string raw;
+  if (!Utility::ReadTextFile(path, raw) || raw.empty()) {
+    return {};
+  }
+  size_t end = raw.find('\n');
+  if (end == std::string::npos) {
+    end = raw.size();
+  }
+  std::string line = raw.substr(0, end);
+  while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
+    line.pop_back();
+  }
+  return line;
+}
+
+std::string namedPathForId(const char *id) {
+  std::string safe = id && id[0] ? id : "kernel";
+  for (char &c : safe) {
+    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' ||
+          c == '_' || c == '.')) {
+      c = '-';
+    }
+  }
+  return std::string(KernelDownload::kBootDir) + "/bzImage-" + safe;
+}
+
+bool looksLikeBzImageName(const char *name) {
+  if (name == nullptr) {
+    return false;
+  }
+  if (std::strcmp(name, "bzImage") == 0) {
+    return true;
+  }
+  if (std::strncmp(name, "bzImage-", 8) == 0 || std::strncmp(name, "bzImage_", 8) == 0) {
+    return true;
+  }
+  return std::strncmp(name, "bzImage.", 8) == 0;
+}
+
+std::string idFromFileName(const char *name) {
+  if (name == nullptr) {
+    return {};
+  }
+  if (std::strcmp(name, "bzImage") == 0) {
+    return "active";
+  }
+  if (std::strncmp(name, "bzImage-", 8) == 0 || std::strncmp(name, "bzImage_", 8) == 0 ||
+      std::strncmp(name, "bzImage.", 8) == 0) {
+    return std::string(name + 8);
+  }
+  return name;
+}
+
+void appendUnique(std::vector<KernelOption> &out, KernelOption &&opt) {
+  for (const auto &e : out) {
+    if (e.id == opt.id || e.path == opt.path) {
+      return;
+    }
+  }
+  out.push_back(std::move(opt));
+}
+
+KernelOption optionFromCatalog(const KernelCatalogEntry &e) {
+  KernelOption o;
+  o.id = e.id ? e.id : "";
+  o.title = e.title ? e.title : o.id;
+  o.path = namedPathForId(e.id);
+  o.url = e.url ? e.url : "";
+  o.minBytes = e.minBytes > 0 ? e.minBytes : kMinKernelBytes;
+  o.maxBytes = e.maxBytes > 0 ? e.maxBytes : kMaxKernelBytes;
+  o.expectedBytes = e.expectedBytes;
+  o.recommended = e.recommended;
+  o.canDownload = e.url != nullptr && e.url[0] != '\0';
+  const int64_t sz = Utility::FileSizeBytes(o.path.c_str());
+  if (sz >= 0) {
+    o.bytes = sz;
+    o.onDisk = true;
+  } else {
+    // Also treat active bzImage as on-disk for this id when ids match.
+    const std::string activeId = KernelDownload::ActiveId();
+    if (!activeId.empty() && activeId == o.id) {
+      const int64_t asz = Utility::FileSizeBytes(KernelDownload::kActivePath);
+      if (asz >= 0) {
+        o.path = KernelDownload::kActivePath;
+        o.bytes = asz;
+        o.onDisk = true;
+      }
+    }
+  }
+  return o;
+}
+
+void scanDir(const char *dir, std::vector<KernelOption> &out) {
+  DIR *d = opendir(dir);
+  if (!d) {
+    return;
+  }
+  while (dirent *ent = readdir(d)) {
+    if (!looksLikeBzImageName(ent->d_name)) {
+      continue;
+    }
+    const std::string path = std::string(dir) + "/" + ent->d_name;
+    const int64_t sz = Utility::FileSizeBytes(path.c_str());
+    if (sz < kMinKernelBytes) {
+      continue;
+    }
+    KernelOption o;
+    o.id = idFromFileName(ent->d_name);
+    o.path = path;
+    o.bytes = sz;
+    o.onDisk = true;
+    o.minBytes = kMinKernelBytes;
+    o.maxBytes = kMaxKernelBytes;
+    char title[160];
+    std::snprintf(title, sizeof(title), "%s (%lld B)", ent->d_name, static_cast<long long>(sz));
+    o.title = title;
+    appendUnique(out, std::move(o));
+  }
+  closedir(d);
+}
+
+void loadExtraCatalog(std::vector<KernelOption> &out, SouthbridgeKind sb) {
+  std::string raw;
+  if (!Utility::ReadTextFile(KernelDownload::kExtraCatalogPath, raw) || raw.empty()) {
+    const std::string userCat = std::string(KernelDownload::kUserBootDir) + "/ps4-kernel-catalog.txt";
+    if (!Utility::ReadTextFile(userCat.c_str(), raw) || raw.empty()) {
+      return;
+    }
+  }
+  // id|title|url|filename|min|max|sb_mask
+  size_t pos = 0;
+  while (pos < raw.size()) {
+    size_t end = raw.find('\n', pos);
+    if (end == std::string::npos) {
+      end = raw.size();
+    }
+    std::string line = raw.substr(pos, end - pos);
+    pos = end + 1;
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
+      line.pop_back();
+    }
+    if (line.empty() || line[0] == '#') {
+      continue;
+    }
+    std::string fields[7];
+    size_t f = 0, start = 0;
+    for (; f < 7; f++) {
+      size_t bar = line.find('|', start);
+      if (bar == std::string::npos) {
+        fields[f] = line.substr(start);
+        f++;
+        break;
+      }
+      fields[f] = line.substr(start, bar - start);
+      start = bar + 1;
+    }
+    if (fields[0].empty()) {
+      continue;
+    }
+    if (!fields[6].empty()) {
+      const unsigned mask = static_cast<unsigned>(std::strtoul(fields[6].c_str(), nullptr, 0));
+      if (sb != SouthbridgeKind::Unknown && mask != 0 &&
+          (mask & KernelCatalog::MaskForSouthbridge(sb)) == 0) {
+        continue;
+      }
+    }
+    KernelOption o;
+    o.id = fields[0];
+    o.title = fields[1].empty() ? fields[0] : fields[1];
+    o.url = fields[2];
+    if (!fields[3].empty()) {
+      o.path = std::string(KernelDownload::kBootDir) + "/" + fields[3];
+    } else {
+      o.path = namedPathForId(o.id.c_str());
+    }
+    o.minBytes = fields[4].empty() ? kMinKernelBytes : std::atoll(fields[4].c_str());
+    o.maxBytes = fields[5].empty() ? kMaxKernelBytes : std::atoll(fields[5].c_str());
+    o.canDownload = !o.url.empty();
+    const int64_t sz = Utility::FileSizeBytes(o.path.c_str());
+    if (sz >= 0) {
+      o.bytes = sz;
+      o.onDisk = true;
+    }
+    appendUnique(out, std::move(o));
+  }
+}
+
+void markActive(std::vector<KernelOption> &opts) {
+  const std::string activeId = KernelDownload::ActiveId();
+  const int64_t activeSz = Utility::FileSizeBytes(KernelDownload::kActivePath);
+  for (auto &o : opts) {
+    if (!activeId.empty() && o.id == activeId) {
+      o.isActive = true;
+    } else if (o.path == KernelDownload::kActivePath || o.id == "active") {
+      o.isActive = true;
+    } else if (o.onDisk && activeSz > 0 && o.bytes == activeSz && o.path.find("bzImage-") != std::string::npos) {
+      // same size as active — weak hint only when ids unknown
+      if (activeId.empty()) {
+        o.isActive = true;
+      }
+    }
+  }
+}
+
 } // namespace
 
 namespace KernelDownload {
 
-KernelDownloadResult DownloadEntry(const KernelCatalogEntry &entry) {
-  KernelDownloadResult out;
-  if (entry.url == nullptr || entry.destPath == nullptr) {
-    out.error = "Invalid catalog entry";
-    return out;
+std::string ActiveId() {
+  std::string id = readFirstLine(kIdPath);
+  if (id.empty()) {
+    id = readFirstLine(kUserIdPath);
+  }
+  return id;
+}
+
+std::vector<KernelOption> ListOptions(SouthbridgeKind sb) {
+  std::vector<KernelOption> out;
+  for (int i = 0; i < KernelCatalog::Count(); i++) {
+    const KernelCatalogEntry &e = KernelCatalog::Entry(i);
+    if (!KernelCatalog::Compatible(e, sb)) {
+      continue;
+    }
+    appendUnique(out, optionFromCatalog(e));
+  }
+  loadExtraCatalog(out, sb);
+  scanDir(kBootDir, out);
+  scanDir(kUserBootDir, out);
+
+  {
+    KernelOption active;
+    active.id = "active";
+    active.title = "Active bzImage";
+    active.path = kActivePath;
+    active.minBytes = kMinKernelBytes;
+    active.maxBytes = kMaxKernelBytes;
+    const int64_t sz = Utility::FileSizeBytes(kActivePath);
+    if (sz >= 0) {
+      active.bytes = sz;
+      active.onDisk = true;
+      char t[128];
+      std::snprintf(t, sizeof(t), "Active bzImage (%lld B)", static_cast<long long>(sz));
+      active.title = t;
+    } else {
+      active.title = "Active bzImage (missing)";
+    }
+    appendUnique(out, std::move(active));
   }
 
-  APP_LOG_INFO("KernelDownload: %s -> %s (+ mirror user slot)", entry.id, entry.destPath);
-
-  if (!Utility::EnsureParentDirFullPerms(entry.destPath)) {
-    out.error = "Could not create /data/linux/boot/";
-    return out;
-  }
-  Utility::EnsureParentDirFullPerms(kUserBzImagePath);
-
-  const std::string partPath = std::string(entry.destPath) + ".part";
-
-  HttpSession session;
-  std::string err;
-  if (!StartGet(session, entry.url, err)) {
-    out.error = err;
-    ShutdownHttp(session);
-    return out;
-  }
-
-  FILE *f = std::fopen(partPath.c_str(), "wb");
-  if (f == nullptr) {
-    out.error = "Could not open temp file (need write under /data/linux/boot/)";
-    ShutdownHttp(session);
-    return out;
-  }
-
-  unsigned char buf[128 * 1024];
-  int64_t total = 0;
-  for (;;) {
-    const int n = sceHttpReadData(session.req, buf, sizeof(buf));
-    if (n == 0) {
+  // Recommended first.
+  for (size_t i = 0; i < out.size(); i++) {
+    if (out[i].recommended) {
+      if (i > 0) {
+        KernelOption tmp = out[i];
+        out.erase(out.begin() + static_cast<std::ptrdiff_t>(i));
+        out.insert(out.begin(), std::move(tmp));
+      }
       break;
     }
-    if (n < 0) {
-      out.error = "sceHttpReadData failed";
-      std::fclose(f);
-      std::remove(partPath.c_str());
-      ShutdownHttp(session);
-      return out;
-    }
-    if (std::fwrite(buf, 1, static_cast<size_t>(n), f) != static_cast<size_t>(n)) {
-      out.error = "Disk write failed";
-      std::fclose(f);
-      std::remove(partPath.c_str());
-      ShutdownHttp(session);
-      return out;
-    }
-    total += n;
-    if (entry.maxBytes > 0 && total > entry.maxBytes) {
-      out.error = "Download larger than expected (abort)";
-      std::fclose(f);
-      std::remove(partPath.c_str());
-      ShutdownHttp(session);
-      return out;
+  }
+
+  markActive(out);
+  return out;
+}
+
+bool Activate(const char *srcPath, const char *id) {
+  if (srcPath == nullptr || srcPath[0] == '\0') {
+    return false;
+  }
+  const int64_t sz = Utility::FileSizeBytes(srcPath);
+  if (sz < kMinKernelBytes) {
+    APP_LOG_WARN("KernelActivate: too small %lld", static_cast<long long>(sz));
+    return false;
+  }
+
+  std::string err;
+  if (std::strcmp(srcPath, kActivePath) != 0) {
+    if (!copyFile(srcPath, kActivePath, err)) {
+      APP_LOG_WARN("KernelActivate: copy to data failed: %s", err.c_str());
+      return false;
     }
   }
-  std::fclose(f);
-  ShutdownHttp(session);
+  if (!copyFile(kActivePath, kUserActivePath, err)) {
+    APP_LOG_WARN("KernelActivate: user mirror failed: %s", err.c_str());
+  }
 
-  if (entry.minBytes > 0 && total < entry.minBytes) {
-    out.error = "Download too small — check network";
-    std::remove(partPath.c_str());
+  const char *useId = (id && id[0]) ? id : "active";
+  writeKernelId(kIdPath, useId);
+  writeKernelId(kUserIdPath, useId);
+  // Keep BootStackStatus path in sync if different constant.
+  writeKernelId(BootStackStatus::kKernelIdPath, useId);
+  APP_LOG_INFO("KernelActivate: id=%s src=%s bytes=%lld", useId, srcPath, static_cast<long long>(sz));
+  return true;
+}
+
+KernelDownloadResult DownloadAndActivate(const KernelOption &opt) {
+  KernelDownloadResult out;
+  if (!opt.canDownload || opt.url.empty()) {
+    out.error = "No download URL — Mac sync or add ps4-kernel-catalog.txt";
     return out;
   }
-  if (entry.expectedBytes > 0 && total != entry.expectedBytes) {
-    char msg[128];
-    std::snprintf(msg, sizeof(msg), "Size %lld B (expected %lld)", static_cast<long long>(total),
-                  static_cast<long long>(entry.expectedBytes));
-    APP_LOG_WARN("KernelDownload: %s — keeping file", msg);
-  }
 
-  std::remove(entry.destPath);
-  if (std::rename(partPath.c_str(), entry.destPath) != 0) {
-    out.error = "Could not install bzImage (rename failed)";
+  const std::string dest = opt.path.empty() ? namedPathForId(opt.id.c_str()) : opt.path;
+  APP_LOG_INFO("KernelDownload: %s -> %s (+ activate)", opt.id.c_str(), dest.c_str());
+  Utility::EnsureParentDirFullPerms(kUserActivePath);
+
+  const HttpsDownloadResult dl =
+      HttpsDownload::ToFile(opt.url.c_str(), dest.c_str(), opt.minBytes, opt.maxBytes);
+  if (!dl.ok) {
+    out.error = dl.error;
     return out;
   }
 
-  // Dual-slot mirror (same layout Mac sync uses).
-  std::string mirrorErr;
-  if (!CopyFile(entry.destPath, kUserBzImagePath, mirrorErr)) {
-    APP_LOG_WARN("KernelDownload: user-slot mirror failed: %s", mirrorErr.c_str());
-  } else {
-    APP_LOG_INFO("KernelDownload: mirrored to %s", kUserBzImagePath);
+  if (opt.expectedBytes > 0 && dl.bytesWritten != opt.expectedBytes) {
+    APP_LOG_WARN("KernelDownload: size %lld B (expected %lld) — keeping",
+                 static_cast<long long>(dl.bytesWritten), static_cast<long long>(opt.expectedBytes));
   }
 
-  WriteKernelId(BootStackStatus::kKernelIdPath, entry.id);
-  WriteKernelId(kUserKernelIdPath, entry.id);
+  if (!Activate(dest.c_str(), opt.id.c_str())) {
+    out.error = "Downloaded but failed to activate bzImage";
+    return out;
+  }
 
   out.ok = true;
-  out.bytesWritten = total;
-  APP_LOG_INFO("KernelDownload OK %lld bytes kernel=%s", static_cast<long long>(total), entry.id);
+  out.bytesWritten = dl.bytesWritten;
+  APP_LOG_INFO("KernelDownload OK %lld bytes kernel=%s", static_cast<long long>(dl.bytesWritten),
+               opt.id.c_str());
   return out;
+}
+
+KernelDownloadResult DownloadEntry(const KernelCatalogEntry &entry) {
+  return DownloadAndActivate(optionFromCatalog(entry));
 }
 
 } // namespace KernelDownload

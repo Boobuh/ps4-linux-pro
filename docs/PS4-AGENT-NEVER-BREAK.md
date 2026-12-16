@@ -46,6 +46,7 @@
 | Always | Why |
 |--------|-----|
 | `acpi=noirq` + `clocksource=tsc` + `amdgpu.dpm=0` | Pro HDMI + less MTX spam |
+| `libata.force=noncq` | Prevents SATA NCQ `WRITE FPDMA QUEUED` timeouts dropping `sda` offline under heavy writes (2026-12-16) |
 | `video=HDMI-A-1:1920x1080@60` | Mode hint without forced EDID |
 | Dual-slot **identical** bootargs (`/data` ≡ `/user`) | LIVE is `/data`; `/user` stomps confuse heal |
 | Logs: keep vtcon bound until WM is up | Console owns HDMI |

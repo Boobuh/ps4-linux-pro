@@ -40,8 +40,9 @@ const char *StatusChip(BootDisplayMode mode) {
 
 std::string CommonBootargsBase() {
   // Shared Baikal HDMI-safe kernel args only — NO display policy (quiet/fbcon/loglevel).
+  // libata.force=noncq: prevents SATA NCQ WRITE FPDMA QUEUED timeouts dropping sda offline under heavy writes.
   return "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 "
-         "acpi=noirq clocksource=tsc amdgpu.dpm=0 "
+         "acpi=noirq clocksource=tsc amdgpu.dpm=0 libata.force=noncq "
          "video=HDMI-A-1:1920x1080@60";
 }
 

@@ -3,6 +3,8 @@
 **Hardware:** Baikal Pro (`DG1307SML87IB`), neocine `5.4.247`.  
 **Last proven:** 2026-12-16 session — Arch SSH `10.0.1.11`, Lightshot OK, desktop icons restored, start menu restored; Bravia Sync no-signal needs **physical HDMI unplug** (auto HPD guard masked).
 
+**2026-12-16 21:29 (user-confirmed TV picture):** After a Bravia switch + TV reboot the TV stayed black with `edid_bytes=0`. Recovered by a 1920x1080 → 1280x720 → 1920x1080 `xrandr` mode bounce (after one HPD cycle and a `force=on` 3s test had not helped). The 720p step logged `clock recovery failed` at 21:28:51–54 and the link then came back `Good`. Guard `ps4-hdmi-guard` is **stopped + masked** (`/etc/systemd/system/ps4-hdmi-guard.service` → `/dev/null`); watchdog no longer starts it. HDMI connect/disconnect now logged to `/var/log/ps4-hdmi-events.log`. Open: Battle.net window had unpainted strips and tray order looked different after recovery (not yet fixed). **Space+Enter** (either order, no key grab) runs that same one-shot bounce via `ps4-hdmi-space-enter.service` (2026-12-16 21:39). Ctrl+Space remains the layout toggle.
+
 Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/ps4-linux-baikal/overlays/PS4-BOOT-ORDER`.
 
 ---
@@ -40,6 +42,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Tray KB switcher EN/UA | JWM icon-only **48×48** bold white EN/UA (no keyboard glyph); menu English US + Ukrainian only (2026-12-16) |
 | Tray LAN (wired) icon | White RJ45 tray applet; click → Turn On/Off, connection info, Edit Connections; SoT order …\|lan\|wifi\|… (2026-12-16) |
 | Correct time + seconds | `Europe/Kyiv` + `systemd-timesyncd` (pool.ntp.org / Cloudflare); JWM clock `%H:%M:%S` (2026-12-16) |
+| **Battle.net Wine (Agent.exe / explorer.exe) writing to the rootfs** | 2026-12-16 21:47: `EXT4-fs error (loop0)` on `/` (ThreadPoolForeg, superblock write failures) plus `ufs: unable to read inode` on `/ps4hdd` (dm-0). System binaries (`cut`, `basename`, `uptime`) returned EIO and Exec format error. Stopping only those two Wine processes stopped new errors (21 total, none after 21:48). Do not relaunch Battle.net until the filesystem is checked offline |
 | Wine runners on disk | `~/Games/runners/wine-11.23-staging-amd64` + Wine-GE tree present (install path for Windows apps) |
 
 ---
@@ -74,7 +77,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | JWM `RootMenu onroot="12"` (LMB opens Start) | Steals desktop clicks; use `onroot="8"` + tray `root:8` |
 | **Native WoW / Battle.net on Linux** | No official Linux client; Wine path only |
 | **Battle.net under Wine on this PS4** | Setup runs; **Agent fails** (`BLZBNTBTS0000005C` / Agent init 401 / Agent.exe missing) — **Launcher.exe never appears** (2026-12-16) |
-| Bravia Sync auto-heal without CEC | Baikal neocine has **no `cec` module** / no `/dev/cec`; ELD often stays `monitor_present=1` across input switches — software cannot hear Sync |
+| Bravia Sync auto-heal without CEC | No `cec` module on disk and no `/dev/cec`. HPD stays `connected` across a PS5 input switch (watcher 21:32–21:33, no kernel event). DDC on `i2c-1` (connector `ddc`) address `0x50` returns ENXIO — the TV does not answer EDID. ELD stays `monitor_present=1` with empty name / id 0 (2026-12-16) |
 
 ---
 

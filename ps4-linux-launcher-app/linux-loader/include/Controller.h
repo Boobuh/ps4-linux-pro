@@ -3,6 +3,8 @@
 #ifndef CONTROLLER_H
 #define CONTROLLER_H
 
+#include <cstdint>
+
 #include <orbis/_types/pad.h>
 
 #include "PadInputCommon.h"
@@ -43,6 +45,7 @@ public:
 
   bool HasAnyInputDevice() const;
   bool HasTvRemotePad() const { return m_TvRemotePadId >= 0; }
+  bool HasUsbKeyboard() const { return m_KeyboardHandle >= 0; }
   unsigned int GetLastStandardRawButtons() const { return m_LastStandardButtons; }
   unsigned int GetLastTvRemoteRawButtons() const { return m_LastTvRemoteButtons; }
 
@@ -53,6 +56,7 @@ public:
 private:
   void EnsureUserServiceReady();
   void TryAttachInputDevices();
+  void TryAttachUsbKeyboard();
   void ReadKeyboardIntoState();
   void ApplyPadSample(unsigned int actual, unsigned int &lastButtons, bool isTvRemote);
   void MergePadRead(int handle, unsigned int &lastButtons, bool allowDisconnected, bool isTvRemote);
@@ -67,7 +71,10 @@ private:
   int m_TvRemotePadId;
   bool m_TvRemotePadOwned;
   int m_KeyboardHandle;
-  bool m_KeyboardKeyDown[128];
+  /// USB HID usage 0..255 edge tracker.
+  bool m_KeyboardKeyDown[256];
+  /// Frames held for arrow-key auto-repeat.
+  uint16_t m_KeyboardRepeatFrames[4]; // U D L R
 
   unsigned int m_LastStandardButtons;
   unsigned int m_LastSystemStdButtons;

@@ -1362,8 +1362,38 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
         "\(user)/initramfs.cpio.gz",
         "\(data)/initramfs.cpio.gz.known-good",
         "\(user)/initramfs.cpio.gz.known-good",
+        // Named copy so Orbis Initramfs picker detects catalog id `baikal-multislot`
+        "\(data)/initramfs-baikal-multislot.cpio.gz",
+        "\(user)/initramfs-baikal-multislot.cpio.gz",
     ] {
         try ftpUpload(local: initramfs, remotePath: path, host: cfg.host, port: cfg.port)
+    }
+
+    // Initramfs id + per-kernel map for app picker (matches InitramfsSelect built-in catalog).
+    let initId = cfg.assetRoot.appendingPathComponent("ps4-initramfs-id.txt")
+    try "baikal-multislot\n".write(to: initId, atomically: true, encoding: .utf8)
+    try ftpUpload(local: initId, remotePath: "\(data)/ps4-initramfs-id.txt", host: cfg.host, port: cfg.port)
+    try ftpUpload(local: initId, remotePath: "\(user)/ps4-initramfs-id.txt", host: cfg.host, port: cfg.port)
+    let kernLine = ((try? String(contentsOf: kid, encoding: .utf8)) ?? "feernt-5.4.247-neocine")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    let mapTmp = FileManager.default.temporaryDirectory.appendingPathComponent("ps4-initramfs-by-kernel.txt")
+    try "\(kernLine)=baikal-multislot\n".write(to: mapTmp, atomically: true, encoding: .utf8)
+    try ftpUpload(local: mapTmp, remotePath: "\(data)/ps4-initramfs-by-kernel.txt", host: cfg.host, port: cfg.port)
+    try ftpUpload(local: mapTmp, remotePath: "\(user)/ps4-initramfs-by-kernel.txt", host: cfg.host, port: cfg.port)
+    // Optional HTTPS download catalog (id|title|url|filename|min|max|kernels|sb_mask).
+    let catalogLocal = cfg.assetRoot.appendingPathComponent("ps4-initramfs-catalog.txt")
+    if FileManager.default.fileExists(atPath: catalogLocal.path) {
+        try ftpUpload(local: catalogLocal, remotePath: "\(data)/ps4-initramfs-catalog.txt", host: cfg.host, port: cfg.port)
+        try ftpUpload(local: catalogLocal, remotePath: "\(user)/ps4-initramfs-catalog.txt", host: cfg.host, port: cfg.port)
+        print("Uploaded ps4-initramfs-catalog.txt (app Initramfs download list)")
+    } else {
+        print("NOTE: no ps4-initramfs-catalog.txt under assets — app still detects local initramfs*")
+    }
+    let kernCatalogLocal = cfg.assetRoot.appendingPathComponent("ps4-kernel-catalog.txt")
+    if FileManager.default.fileExists(atPath: kernCatalogLocal.path) {
+        try ftpUpload(local: kernCatalogLocal, remotePath: "\(data)/ps4-kernel-catalog.txt", host: cfg.host, port: cfg.port)
+        try ftpUpload(local: kernCatalogLocal, remotePath: "\(user)/ps4-kernel-catalog.txt", host: cfg.host, port: cfg.port)
+        print("Uploaded ps4-kernel-catalog.txt (app bzImage download extras)")
     }
 
     // NEVER leave BOOTING/FAILED after a Mac upload (triggers failsafe scare on next boot).
