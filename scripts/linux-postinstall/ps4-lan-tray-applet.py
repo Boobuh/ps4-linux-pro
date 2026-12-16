@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import threading
 
 import gi
 
@@ -180,13 +181,15 @@ class LanTray(Gtk.StatusIcon):
         key = st["state"]
         if key != self._state:
             self._state = key
-            icon = first_icon(ICON_ON if key == "connected" else ICON_OFF)
+            # Connected = solid white PC/LAN glyph.
+            # Cable not connected (missing / unplugged / disconnected) = same
+            # glyph crossed by a diagonal white slash (ps4-lan-tray-off.png).
+            use_off = key != "connected"
+            icon = first_icon(ICON_OFF if use_off else ICON_ON)
             if icon:
                 self.set_from_file(icon)
             else:
-                self.set_from_icon_name(
-                    "network-wired" if key == "connected" else "network-wired-disconnected"
-                )
+                self.set_from_icon_name("network-wired")
         tip = "LAN — " + st["label"]
         self.set_tooltip_text(tip)
         return True
@@ -208,17 +211,32 @@ class LanTray(Gtk.StatusIcon):
         menu.append(Gtk.SeparatorMenuItem())
 
         if st["state"] == "connected":
-            off = Gtk.MenuItem(label="Turn Off")
+            off = Gtk.MenuItem(label="Turn Off Ethernet")
             off.connect("activate", lambda *_: self.turn_off(st))
             menu.append(off)
         else:
-            on = Gtk.MenuItem(label="Turn On")
+            on = Gtk.MenuItem(label="Turn On Ethernet")
             on.connect("activate", lambda *_: self.turn_on(st))
             menu.append(on)
             if st["state"] == "missing":
                 hint = Gtk.MenuItem(label="(No eth adapter — built-in needs driver)")
                 hint.set_sensitive(False)
                 menu.append(hint)
+
+        menu.append(Gtk.SeparatorMenuItem())
+
+        # Tray icons show/hide — single SoT: ps4-tray.conf via ps4-tray-sot
+        tray_root = Gtk.MenuItem(label="Tray icons")
+        tray_sub = Gtk.Menu()
+        tray_root.set_submenu(tray_sub)
+        for item_id, label, enabled in self._tray_items():
+            mi = Gtk.CheckMenuItem(label=label)
+            mi.set_active(enabled)
+            # Keep at least one icon — still allow toggling lan off from here
+            mid = item_id
+            mi.connect("toggled", lambda w, i=mid: self._tray_toggle(i, w.get_active()))
+            tray_sub.append(mi)
+        menu.append(tray_root)
 
         menu.append(Gtk.SeparatorMenuItem())
 
@@ -241,6 +259,59 @@ class LanTray(Gtk.StatusIcon):
 
         menu.show_all()
         menu.popup(None, None, None, None, button, time)
+
+    def _tray_sot_cmd(self, *args):
+        for p in (
+            "/usr/local/bin/ps4-tray-sot",
+            "/usr/local/bin/ps4-tray-sot.py",
+            "/ps4hdd/system/boot/ps4-tray-sot.py",
+        ):
+            if os.path.isfile(p):
+                if p.endswith(".py"):
+                    return [sys.executable, p, *args]
+                return [p, *args]
+        return None
+
+    def _tray_items(self):
+        """Return [(id, label, enabled), ...] in L→R menu order from SoT."""
+        labels = {
+            "language": "Language",
+            "lightshot": "Lightshot",
+            "wifi": "Wi‑Fi",
+            "lan": "LAN",
+            "bluetooth": "Bluetooth",
+            "sound": "Sound",
+        }
+        order = ["language", "lightshot", "wifi", "lan", "bluetooth", "sound"]
+        enabled_map = {k: True for k in order}
+        cmd = self._tray_sot_cmd("list")
+        if cmd:
+            r = _run(cmd, timeout=5)
+            if r and r.returncode == 0:
+                for line in r.stdout.splitlines():
+                    parts = line.strip().split()
+                    # "ON   language   Language"
+                    if len(parts) >= 2 and parts[0] in ("ON", "OFF"):
+                        enabled_map[parts[1]] = parts[0] == "ON"
+        return [(i, labels.get(i, i), enabled_map.get(i, True)) for i in order]
+
+    def _tray_toggle(self, item_id: str, want_on: bool):
+        cmd = self._tray_sot_cmd("enable" if want_on else "disable", item_id)
+        if not cmd:
+            notify("Tray", "ps4-tray-sot missing")
+            return
+        notify("Tray", f"{'Showing' if want_on else 'Hiding'} {item_id}…")
+
+        def _job():
+            r = _run(cmd, timeout=70)
+            msg = f"{item_id} {'shown' if want_on else 'hidden'}"
+            if r is None or r.returncode != 0:
+                err = ((r.stderr if r else "") or (r.stdout if r else "") or "failed").strip()[:160]
+                GLib.idle_add(notify, "Tray", err or f"{msg} failed")
+            else:
+                GLib.idle_add(notify, "Tray", msg)
+
+        threading.Thread(target=_job, daemon=True).start()
 
     def turn_on(self, st):
         # NEVER-AGAIN: do not run `nmcli networking on/off` — that flaps Wi‑Fi/SSH.
@@ -296,7 +367,10 @@ class LanTray(Gtk.StatusIcon):
         if st["conn"]:
             lines.append(f"Profile: {st['conn']}")
         if st["state"] == "missing":
-            lines.append("PCI Baikal Ethernet present but unbound on this kernel.")
+            lines.append(
+                "PCI Baikal Ethernet (104d:90d8) unbound — need MTS/ps4_gbe in kernel "
+                "(docs/PS4-BAIKAL-LAN.md). sky2 ≠ Baikal."
+            )
         body = "\n".join(lines)
         # Prefer zenity dialog if available
         if os.path.isfile("/usr/bin/zenity"):

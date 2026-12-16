@@ -11,6 +11,8 @@ if [[ ! -x "$bin" ]]; then
   exit 0
 fi
 
+# Zoomed volume glyphs live in ~/.icons/Papirus (GTK searches that first).
+
 # Already have a live tray icon → do nothing.
 if pgrep -u "$uid" -x pasystray >/dev/null 2>&1; then
   exit 0

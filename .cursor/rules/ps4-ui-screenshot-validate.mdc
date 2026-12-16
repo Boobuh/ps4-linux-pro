@@ -47,7 +47,7 @@ Compare the image to the intended SoT (`ps4-tray.conf`, failsafe jwmrc, prior go
 |-------|-------------------------|
 | **Quantity** | Exact icon/item count — no missing, no duplicates (e.g. one volume, one Wi‑Fi, one Lightshot, one LAN when enabled) |
 | **Items** | Correct set present (language, lightshot, lan?, wifi, bluetooth, sound; desktop icons; Start favorites) |
-| **Positions / order** | Tray L→R matches SoT: `language \| lightshot \| lan \| wifi \| bluetooth \| sound` (omit lan only if conf says so). Desktop icons on grid, not piled/overlapping. Start button → root menu |
+| **Positions / order** | Tray L→R matches SoT: `language \| lightshot \| wifi \| lan \| bluetooth \| sound` (omit any id with `enabled=0` in `ps4-tray.conf`). Desktop icons on grid, not piled/overlapping. Start button → root menu |
 | **Quality** | Icons sharp/uniform size (tray height/icon_size **48**), readable labels, no black wallpaper, no cut-off/distorted glyphs, no error dialogs |
 | **State** | On/off affordances look right (LAN/Wi‑Fi connected vs off); no “ghost” empty Dock plugs |
 | **Regression** | Wallpaper still PSXITA art; Start menu still nested Applications (not flat dump); no extra blueman/nm windows |

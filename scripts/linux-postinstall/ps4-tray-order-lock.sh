@@ -2,8 +2,9 @@
 # Tray single source of truth — start + stable order for locked icons.
 #
 # Policy (see ps4-tray.conf):
-#   RIGHT → LEFT: sound, bluetooth, wifi, lan, lightshot, language
-#   L→R visual:   language | lightshot | lan | wifi | bluetooth | sound
+#   RIGHT → LEFT: sound, bluetooth, lan, wifi, lightshot, language
+#   L→R visual:   language | lightshot | wifi | lan | bluetooth | sound
+#   enabled=0 rows stay in conf but are not started (ps4-tray-sot toggle)
 #
 # Why order used to drift:
 #   - JWM StartupCommand, desktop-launch, enable-* helpers, and this script
@@ -43,27 +44,61 @@ for c in \
   [[ -f $c ]] && CONF=$c && break
 done
 
-# Fallback if conf missing (must match ps4-tray.conf)
-DEFAULT_ORDER=$'sound|pasystray|/usr/local/bin/ps4-pasystray\nbluetooth|blueman-tray|/usr/bin/blueman-tray\nwifi|nm-applet|/usr/local/bin/ps4-nm-applet\nlan|ps4-lan-tray-applet.py|/usr/local/bin/ps4-lan-tray\nlightshot|ps4-lightshot-tray-applet.py|/usr/local/bin/ps4-lightshot-tray\nlanguage|ps4-kb-tray-applet.py|/usr/local/bin/ps4-kb-tray'
+# Fallback if conf missing (must match ps4-tray.conf) — enabled=1 implied
+DEFAULT_ORDER=$'sound|pasystray|/usr/local/bin/ps4-pasystray|1\nbluetooth|blueman-tray|/usr/bin/blueman-tray|1\nlan|ps4-lan-tray-applet.py|/usr/local/bin/ps4-lan-tray|1\nwifi|ps4-wifi-tray-applet.py|/usr/local/bin/ps4-wifi-tray|1\nlightshot|ps4-lightshot-tray-applet.py|/usr/local/bin/ps4-lightshot-tray|1\nlanguage|ps4-kb-tray-applet.py|/usr/local/bin/ps4-kb-tray|1'
+
+# Strip optional 4th |enabled field → id|match|cmd for starters
+order_triple() {
+  local line=$1
+  local a b c
+  a=${line%%|*}
+  rest=${line#*|}
+  b=${rest%%|*}
+  rest=${rest#*|}
+  c=${rest%%|*}
+  printf '%s|%s|%s' "$a" "$b" "$c"
+}
+
+line_enabled() {
+  local line=$1 en pipes
+  pipes=${line//[^|]/}
+  # id|match|cmd → enabled; id|match|cmd|0 → disabled
+  if [[ ${#pipes} -ge 3 ]]; then
+    en=${line##*|}
+    case "$en" in
+      0|false|off|no|disabled) return 1 ;;
+    esac
+  fi
+  return 0
+}
 
 load_order() {
-  local raw line
+  local raw line triple
   if [[ -n "$CONF" ]]; then
     raw=$(grep -vE '^\s*(#|$)' "$CONF" || true)
   else
     raw=$DEFAULT_ORDER
   fi
+  ORDER_ALL=()
   ORDER_LINES=()
   while IFS= read -r line; do
     line=${line#"${line%%[![:space:]]*}"}
     [[ -z "$line" ]] && continue
     [[ "$line" == *"|"*"|"* ]] || continue
-    ORDER_LINES+=("$line")
+    # skip geometry-looking lines without 2+ pipes already handled
+    ORDER_ALL+=("$line")
+    if line_enabled "$line"; then
+      triple=$(order_triple "$line")
+      ORDER_LINES+=("$triple")
+    fi
   done <<<"$raw"
-  if [[ ${#ORDER_LINES[@]} -eq 0 ]]; then
+  if [[ ${#ORDER_LINES[@]} -eq 0 && ${#ORDER_ALL[@]} -eq 0 ]]; then
     while IFS= read -r line; do
       [[ -z "$line" ]] && continue
-      ORDER_LINES+=("$line")
+      ORDER_ALL+=("$line")
+      if line_enabled "$line"; then
+        ORDER_LINES+=("$(order_triple "$line")")
+      fi
     done <<<"$DEFAULT_ORDER"
   fi
 }
@@ -165,9 +200,11 @@ for line in out.splitlines():
         kind = "bluetooth"
     # LAN before wifi — title "LAN" / class ps4-lan-tray*
     elif title.strip().lower() == "lan" or "ps4-lan-tray" in low:
-        kind = "lan"
+      kind = "lan"
+    elif title.strip().lower() in ("wi-fi", "wifi", "wi‑fi") or "ps4-wifi-tray" in low:
+      kind = "wifi"
     elif "nm-applet" in low or "networkmanager" in low:
-        kind = "wifi"
+      kind = "wifi"
     elif "lightshot" in low:
         kind = "lightshot"
     elif "keyboard layout" in title.lower() or "ps4-kb-tray" in low:
@@ -292,6 +329,8 @@ for line in out.splitlines():
         kind = "bluetooth"
     elif title.strip().lower() == "lan" or "ps4-lan-tray" in low:
         kind = "lan"
+    elif title.strip().lower() in ("wi-fi", "wifi", "wi‑fi") or "ps4-wifi-tray" in low:
+        kind = "wifi"
     elif "nm-applet" in low or "networkmanager" in low:
         kind = "wifi"
     elif "lightshot" in low:
@@ -334,8 +373,10 @@ ensure_helpers() {
 
 stop_locked_icons() {
   local line match
-  # Stop in any order; wrappers prevent double-start on re-embed
-  for line in "${ORDER_LINES[@]}"; do
+  # Stop ALL configured icons (including enabled=0) so hide toggles take effect
+  local -a lines=("${ORDER_ALL[@]}")
+  [[ ${#lines[@]} -eq 0 ]] && lines=("${ORDER_LINES[@]}")
+  for line in "${lines[@]}"; do
     match=${line#*|}
     match=${match%%|*}
     kill_match "$match"
@@ -343,12 +384,16 @@ stop_locked_icons() {
   # Drop wrapper flock leftovers so a fresh start is not blocked
   rm -f /run/user/"$uid"/ps4-pasystray.lock \
         /run/user/"$uid"/ps4-nm-applet.lock \
+        /run/user/"$uid"/ps4-wifi-tray.lock \
         /run/user/"$uid"/ps4-lan-tray.lock \
         /run/user/"$uid"/ps4-lightshot-tray.lock \
         /run/user/"$uid"/ps4-kb-tray.lock \
         /run/user/"$uid"/ps4-lightshot-tray-applet.lock \
         /run/user/"$uid"/ps4-kb-tray-applet.lock \
-        /run/user/"$uid"/ps4-lan-tray-applet.lock 2>/dev/null || true
+        /run/user/"$uid"/ps4-lan-tray-applet.lock \
+        /run/user/"$uid"/ps4-wifi-tray-applet.lock 2>/dev/null || true
+  # Legacy nm-applet leaves a blank Dock plug on JWM — never keep it beside our wifi icon
+  pkill -u "$uid" -x nm-applet 2>/dev/null || true
   sleep 0.35
 }
 
@@ -362,11 +407,13 @@ clear_icons_before_reorder() {
   clear_tray_icon_area || true
   sleep 0.25
   clear_tray_icon_area || true
+  local -a lines=("${ORDER_ALL[@]}")
+  [[ ${#lines[@]} -eq 0 ]] && lines=("${ORDER_LINES[@]}")
   for i in 1 2 3 4 5 6 7 8 9 10; do
     left=$(current_order_lr || true)
     [[ -z "$left" ]] && break
     # Reap anything that respawned
-    for line in "${ORDER_LINES[@]}"; do
+    for line in "${lines[@]}"; do
       match=${line#*|}
       match=${match%%|*}
       kill_match "$match"

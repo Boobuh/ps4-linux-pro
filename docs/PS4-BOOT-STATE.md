@@ -65,7 +65,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | `pacman -Sy` / NM reconnect / iface flush in heal while SSH up | Drops live session |
 | JWM `pasystray` **and** `/etc/xdg/autostart/pasystray.desktop` both enabled | Two volume icons in tray (2026-12-16) |
 | JWM `nm-applet` **and** `/etc/xdg/autostart/nm-applet.desktop` both enabled (or bare `nm-applet` on every jwm restart) | Three+ Wi‑Fi icons in tray (2026-12-16) |
-| Expect built-in LAN on neocine `5.4.247` | PCI `00:14.1` Baikal Ethernet `[104d:90d8]` is **visible but unbound** — no `eth*` netdev |
+| Expect built-in LAN on neocine `5.4.247` | PCI `00:14.1` Baikal Ethernet `[104d:90d8]` is **visible but unbound** — no `eth*` netdev; needs MTS/`ps4_gbe` (see `docs/PS4-BAIKAL-LAN.md`), not sky2/userspace |
 | **Auto HDMI HPD guard / debugfs `force` off→on loop** | Feedback loop → `amdgpu … clock recovery failed` → TV no signal until **physical HDMI unplug ~5s**. Guard + hotplug **masked** (2026-12-16) |
 | Leave DRM `HDMI-A-1/force=on` | Lies about sink; breaks real detect — keep `unspecified` (`echo -n`) |
 | `xrandr --output … --off` | Can brick link / wrong mode (never) |

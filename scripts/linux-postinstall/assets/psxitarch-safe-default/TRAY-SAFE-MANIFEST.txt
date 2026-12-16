@@ -1,0 +1,6 @@
+snapshot=2026-12-16T19:56:39+02:00
+covers=start-menu,tray-sot
+tray_order_rtl=sound,bluetooth,lan,wifi,lightshot,language
+height=48
+restore=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh
+resnapshot=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh snapshot

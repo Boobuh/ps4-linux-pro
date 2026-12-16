@@ -1,5 +1,8 @@
 # Build / OpenOrbis
-vendor/
+vendor/*
+# Keep Baikal MTS Ethernet driver (needed for LAN kernel rebuild)
+!vendor/ps4-mts-linux-driver/
+!vendor/ps4-mts-linux-driver/**
 **/build/
 **/*.pkg
 **/pkg.gp4

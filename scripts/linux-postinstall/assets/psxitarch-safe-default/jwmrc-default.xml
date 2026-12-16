@@ -1,0 +1,555 @@
+<?xml version="1.0"?>
+<JWM>
+    <StartupCommand>
+       setxkbmap -layout us,ua -option grp:alt_shift_toggle,grp_led:scroll &amp;
+pcmanfm --desktop &amp;
+       xset s off &amp;
+       xset -dpms &amp;
+       /usr/local/sbin/ps4-cec-ignore.sh &amp;
+       ( sleep 2; bluetoothctl power on; bluetoothctl pairable on ) &amp;
+       /usr/local/bin/ps4-kb-layout.sh apply-default &amp;
+       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;
+       /usr/local/sbin/ps4-desktop-icon-snap.sh watch &amp;
+    </StartupCommand>
+
+        <!-- The root menu. -->
+    <RootMenu onroot="8">
+        <Program icon="lxterminal.svg" label="Terminal">lxterminal</Program>
+        <Program icon="thunar.svg" label="File Manager">pcmanfm</Program>
+        <Program icon="blueman.svg" label="Bluetooth devices">/usr/local/bin/ps4-bluetooth-gui</Program>
+
+        <!-- PS4-START-FAVORITES-BEGIN -->
+        <Program icon="firefox.svg" label="Firefox">/usr/bin/firefox</Program>
+        <Program icon="discord.svg" label="Discord">/home/psxita/.local/bin/discord</Program>
+        <Program icon="utilities-terminal.svg" label="Cursor">/usr/local/bin/ps4-cursor</Program>
+        <Program icon="chromium.svg" label="Chrome">/usr/local/bin/ps4-chrome-lowmem</Program>
+        <Program icon="battlenet.png" label="Battle.net">/home/psxita/.local/bin/battlenet</Program>
+        <Program icon="applets-screenshooter.svg" label="Lightshot">/usr/local/bin/lightshot</Program>
+        <Program icon="steam.svg" label="Steam">/usr/bin/steam-runtime</Program>
+        <Program icon="lutris.svg" label="Lutris">lutris</Program>
+        <!-- PS4-START-FAVORITES-END -->
+
+        <Separator/>
+
+        <!-- PS4-APPS-MENU-BEGIN -->
+        <Menu icon="applications-other.svg" label="Applications">
+        <Include>exec: /usr/local/bin/ps4-jwm-xdgmenu</Include>
+        </Menu>
+        <!-- PS4-APPS-MENU-END -->
+
+        <Separator/>
+
+        <Menu icon="accessories-character-map.svg" label="Language">
+        <Program icon="preferences-desktop-locale.svg" label="System Language">lang-config</Program>
+        <Program icon="preferences-desktop-keyboard-shortcuts.svg" label="Keyboard Layout">layout-config</Program>
+        </Menu>
+
+        <Separator/>
+
+        <Menu icon="jwm-blue.svg" label="Jwm Config">
+        <Program icon="preferences-desktop-wallpaper.svg" label="Desktop ON/OFF">no-desktop</Program>
+        <Program icon="psxita-tray.png" label="Config Menu">leafpad /home/psxita/.jwmrc</Program>
+        <Restart label="Refresh menu" icon="reload.svg"/>
+        <!-- PS4-SAFE-DEFAULT-RESTORE -->
+        <Program icon="reload.svg" label="Restore safe desktop">sudo /usr/local/sbin/restore-jwm-safe-default-ps4.sh</Program>
+        <!-- /PS4-SAFE-DEFAULT-RESTORE -->
+        <!-- PS4-ALIGN-SUBMENU-BEGIN -->
+        <Program icon="view-grid.svg" label="Snap to grid now">/usr/local/sbin/ps4-desktop-icon-snap.sh once</Program>
+        <Menu icon="view-grid.svg" label="Align Icons">
+        <Program icon="object-flip-horizontal.svg" label="Horizontally">/usr/local/sbin/ps4-align-desktop-icons.sh horizontal</Program>
+        <Program icon="object-flip-vertical.svg" label="Vertically">/usr/local/sbin/ps4-align-desktop-icons.sh vertical</Program>
+        </Menu>
+        <!-- PS4-ALIGN-SUBMENU-END -->
+        </Menu>
+
+        <Separator/>
+
+        <Exit label="Logout" confirm="true" icon="system-log-out.svg"/>
+        <Program icon="system-reboot.svg" label="Return to ORBIS OS">sudo reboot</Program>
+        <Program icon="system-shut-down.svg" label="Turn off PS4">sudo poweroff</Program>
+
+    </RootMenu>
+
+
+    <!-- Tray at the bottom. -->
+    <Tray height="48" x="0" y="0" autohide="off">
+
+        <TrayButton icon="psxita-tray.png">root:8</TrayButton>
+  
+        <Spacer width="2"/>
+
+        <Pager labeled="true"/>
+
+        <TaskList maxwidth="256"/>
+
+        <Spacer/>
+        <Clock format="%A  %d %B %Y   %H:%M:%S"><Button mask="123">exec:xclock</Button></Clock>
+        <Spacer/>
+
+
+                                                                <!-- PS4-KB-BEGIN --><!-- tray via ps4-kb-tray (single instance) --><!-- PS4-KB-END -->
+        
+                <!-- PS4-LIGHTSHOT-BEGIN --><!-- tray via ps4-lightshot-tray (single instance) --><!-- PS4-LIGHTSHOT-END -->
+<Dock/>
+</Tray>
+
+    <!-- Visual Styles -->
+    <WindowStyle>
+        <Font>DejaVuSans-10</Font>
+        <Width>4</Width>
+        <Height>21</Height>
+        <Corner>3</Corner>
+        <Foreground>#FFFFFF</Foreground>
+        <Background>#192124</Background>
+<Outline>#192124</Outline>
+        <Opacity>0.5</Opacity>
+        <Active>
+            <Foreground>#FFFFFF</Foreground>
+            <Background>#00BCD4</Background>
+<Outline>#192124</Outline>
+            <Opacity>1.0</Opacity>
+        </Active>
+    </WindowStyle>
+    <TrayStyle group="true" list="all">
+        <Font>DejaVuSans-10</Font>
+        <Background>#29353B</Background>
+        <Foreground>#FFFFFF</Foreground>
+<Outline>#000000</Outline>
+        <Opacity>0.75</Opacity>
+    </TrayStyle>
+    <TaskListStyle>
+      <Font>DejaVuSans-10</Font>
+      <Active>
+        <Foreground>#FFFFFF</Foreground>
+        <Background>#00BCD4</Background>
+</Active>
+      <Foreground>#FFFFFF</Foreground>
+      <Background>#222D32</Background>
+</TaskListStyle>
+    <PagerStyle>
+        <Outline>#000000</Outline>
+        <Foreground>#2F3D44</Foreground>
+        <Background>#29353B</Background>
+<Active>
+            <Foreground>#29353B</Foreground>
+            <Background>#00BCD4</Background>
+</Active>
+    </PagerStyle>
+    <MenuStyle>
+        <Font>DejaVuSans-9</Font>
+        <Foreground>#FFFFFF</Foreground>
+        <Background>#29353B</Background>
+        <Outline>#000000</Outline>
+<Active>
+            <Foreground>#FFFFFF</Foreground>
+            <Background>#465055</Background>
+</Active>
+        <Opacity>0.85</Opacity>
+    </MenuStyle>
+    <PopupStyle>
+        <Font>DejaVuSans-10</Font>
+        <Foreground>#000000</Foreground>
+        <Background>#999999</Background>
+</PopupStyle>
+
+    <!-- Path where icons can be found.
+         IconPath can be listed multiple times to allow searching
+         for icons in multiple paths.
+      -->
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+        <IconPath>
+        /usr/share/icons/Papirus/48x48/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/ePapirus/48x48/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/local/share/icons
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/ePapirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/local/share/icons
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus-Dark/24x24/actions
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/ePapirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/local/share/icons
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus-Dark/32x32/apps     
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/ePapirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/local/share/icons
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus-Dark/32x32/categories
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/ePapirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/local/share/icons
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus-Dark/32x32/devices
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/ePapirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/local/share/icons
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus-Dark/32x32/emblems
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/ePapirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/local/share/icons
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus-Dark/32x32/emotes
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/ePapirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/local/share/icons
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus-Dark/32x32/mimetypes
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/ePapirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/local/share/icons
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus-Dark/32x32/places
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/ePapirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/local/share/icons
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus-Dark/32x32/status
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/ePapirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/local/share/icons
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus-Dark/24x24/panel
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/ePapirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/local/share/icons
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus-Dark/24x24/animations
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/ePapirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/local/share/icons
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/jwm
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/Papirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/share/icons/ePapirus/22x22/apps
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        /usr/local/share/icons
+    </IconPath>
+    <IconPath>
+        /home/psxita/.icons/jwm
+    </IconPath>
+    <IconPath>
+        $HOME/.icons/jwm
+    </IconPath>
+
+    <!-- Virtual Desktops -->
+    <!-- Desktop tags can be contained within Desktops for desktop names. -->
+    <Desktops width="4" height="1">
+    <!-- Default background. Note that a Background tag can be
+              contained within a Desktop tag to give a specific background
+              for that desktop. -->
+
+    <!-- <Background type="image">$HOME/.icons/jwm/wallpsxita.png</Background> -->  
+    </Desktops>
+   
+
+    <!-- Double click speed (in milliseconds) -->
+    <DoubleClickSpeed>400</DoubleClickSpeed>
+
+    <!-- Double click delta (in pixels) -->
+    <DoubleClickDelta>2</DoubleClickDelta>
+
+    <!-- The focus model (sloppy or click) -->
+    <FocusModel>click</FocusModel>
+
+    <!-- The snap mode (none, screen, or border) -->
+    <SnapMode distance="10">border</SnapMode>
+
+    <!-- The move mode (outline or opaque) -->
+    <MoveMode>opaque</MoveMode>
+
+    <!-- The resize mode (outline or opaque) -->
+    <ResizeMode>opaque</ResizeMode>
+
+    <!-- Key bindings -->
+    <Key key="Up">up</Key>
+    <Key key="Down">down</Key>
+    <Key key="Right">right</Key>
+    <Key key="Left">left</Key>
+    <Key key="h">left</Key>
+    <Key key="j">down</Key>
+    <Key key="k">up</Key>
+    <Key key="l">right</Key>
+    <Key key="Return">select</Key>
+    <Key key="Escape">escape</Key>
+
+    <Key mask="A" key="Tab">nextstacked</Key>
+    <Key mask="A" key="F4">close</Key>
+    <Key mask="A" key="#">desktop#</Key>
+    <Key mask="A" key="F1">root:8</Key>
+    <Key mask="A" key="F2">window</Key>
+    <Key mask="A" key="F10">maximize</Key>
+    <Key mask="A" key="Right">rdesktop</Key>
+    <Key mask="A" key="Left">ldesktop</Key>
+    <Key mask="A" key="Up">udesktop</Key>
+    <Key mask="A" key="Down">ddesktop</Key>
+
+
+
+
+    <!-- PS4-KB-MENU-BEGIN -->
+    <RootMenu onroot="9" height="24">
+        <Program icon="ps4-kb-tray-en.png" label="English (US)">/usr/local/bin/ps4-kb-layout.sh us</Program>
+        <Program icon="ps4-kb-tray-ua.png" label="Ukrainian">/usr/local/bin/ps4-kb-layout.sh ua</Program>
+    </RootMenu>
+    <!-- PS4-KB-MENU-END -->
+    <Key mask="CA" key="h">exec:/usr/local/sbin/ps4-hdmi-hpd-cycle.sh</Key>
+    <Key key="Print">exec:/usr/local/bin/ps4-tray-lightshot.sh</Key>
+    <Key mask="S" key="Print">exec:env LIGHTSHOT_MODE=full /usr/local/bin/ps4-tray-lightshot.sh</Key>
+    <!-- PS4-KB-HOTKEY --><Key mask="C" key="space">exec:/usr/local/bin/ps4-kb-layout.sh toggle-quiet</Key><!-- /PS4-KB-HOTKEY -->
+</JWM>

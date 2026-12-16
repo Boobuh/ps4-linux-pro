@@ -11,6 +11,9 @@ if [[ ! -x "$bin" ]]; then
   exit 0
 fi
 
+# Zoomed wifi glyphs live in ~/.icons/Papirus (GTK searches that first).
+# Do NOT prepend /usr/local/share/icons/Papirus with a partial theme — it blanks nm-applet.
+
 # Already have a live tray icon → do nothing.
 if pgrep -u "$uid" -x nm-applet >/dev/null 2>&1; then
   exit 0

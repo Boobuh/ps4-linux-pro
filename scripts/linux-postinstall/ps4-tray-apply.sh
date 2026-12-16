@@ -79,6 +79,21 @@ install -d "/run/user/$uid" 2>/dev/null || true
 printf '%s\n' "$icon_size" >"/run/user/$uid/ps4-tray-icon-size"
 chown "$U:$U" "/run/user/$uid/ps4-tray-icon-size" 2>/dev/null || true
 
+# Zoom wifi (nm-applet) + sound (pasystray) Papirus glyphs to match LAN/EN fill
+SCALE_PY=
+for s in \
+  "$(cd "$(dirname "$0")" 2>/dev/null && pwd)/ps4-tray-scale-panel-icons.py" \
+  /usr/local/sbin/ps4-tray-scale-panel-icons.py \
+  /ps4hdd/system/boot/ps4-tray-scale-panel-icons.py; do
+  [[ -f $s ]] && SCALE_PY=$s && break
+done
+if [[ -n "$SCALE_PY" ]]; then
+  install -m755 "$SCALE_PY" /usr/local/sbin/ps4-tray-scale-panel-icons.py
+  cp -f /usr/local/sbin/ps4-tray-scale-panel-icons.py /ps4hdd/system/boot/ 2>/dev/null || true
+  python3 /usr/local/sbin/ps4-tray-scale-panel-icons.py \
+    >/tmp/ps4-tray-scale-panel-icons.log 2>&1 || true
+fi
+
 # --- JWM Tray geometry + IconPath preference ---
 patch_one() {
   local f=$1

@@ -28,13 +28,15 @@ sudo /usr/local/sbin/ps4-tray-apply.sh
 |---------|--------|
 | `height` | JWM `<Tray height="…">` |
 | `icon_size` | GTK panel / StatusNotifier size + language glyph |
+| (auto) | `ps4-tray-scale-panel-icons.py` zooms Papirus **wifi + volume** glyphs to match LAN/EN fill |
 | `x` `y` `autohide` | JWM tray placement |
 | `gtk_*` | GTK theme hints for Dock applets |
 | `id\|match\|cmd` lines | Locked icon set + embed order |
 
 ## Desired order
 
-**L→R:** language | lightshot | lan | wifi | bluetooth | sound  
+**L→R:** language | lightshot | wifi | lan | bluetooth | sound  
+**Toggle:** `ps4-tray-sot enable|disable|toggle <id>` (or LAN tray → *Tray icons*) — single SoT `ps4-tray.conf` `|enabled` field  
 (conf lists them **right → left**)
 
 ## Reorder
@@ -43,15 +45,19 @@ Before every reorder, `ps4-tray-order-lock.sh` **fully clears** the tray icon st
 
 ## Failsafe / safe default
 
-Start menu **and** tray are one restore point:
+Start menu **and** tray are one restore point. Current frozen SoT (2026-12-16):
+
+**L→R:** language | lightshot | wifi (`ps4-wifi-tray`) | lan | bluetooth | sound  
+**height/icon_size:** 48
 
 ```bash
+sudo /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh    # install + freeze THIS state
 sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh snapshot   # freeze current good state
 sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh            # check; restore if broken
-sudo /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh    # install + freeze
 ```
 
-Saved under `~/.ps4-linux-pro-ui-safe/` + `/ps4hdd/system/boot/jwmrc-safe-default.xml` + `ps4-tray.conf`. Boot units re-run the failsafe automatically.
+Saved under `~/.ps4-linux-pro-ui-safe/` + `/ps4hdd/system/boot/jwmrc-safe-default.xml` + `ps4-tray.conf`.  
+Repo mirror: `scripts/linux-postinstall/assets/psxitarch-safe-default/`. Boot units re-run the failsafe automatically.
 
 ## Rule
 

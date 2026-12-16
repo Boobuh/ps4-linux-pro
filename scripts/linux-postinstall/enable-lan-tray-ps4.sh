@@ -21,13 +21,19 @@ mkdir -p "$HDD" "$ICONDIR" /usr/local/bin /usr/local/share/icons /usr/local/shar
 for name in ps4-lan-tray.png ps4-lan-tray-on.png ps4-lan-tray-off.png; do
   for src in \
     "${SCRIPT_DIR}/assets/tray/${name}" \
+    /tmp/ps4-lan-tray-deploy/"${name}" \
     /usr/local/share/icons/"${name}" \
     "$HDD/${name}"
   do
     [[ -f "$src" ]] || continue
-    install -m644 "$src" /usr/local/share/icons/"${name}"
-    cp -f "$src" "$ICONDIR/${name}"
-    cp -f "$src" "$HDD/${name}"
+    dest=/usr/local/share/icons/"${name}"
+    if [[ "$src" -ef "$dest" ]]; then
+      : # already installed
+    else
+      install -m644 "$src" "$dest"
+    fi
+    cp -f "$dest" "$ICONDIR/${name}"
+    cp -f "$dest" "$HDD/${name}"
     break
   done
 done
@@ -59,13 +65,15 @@ WRAP
   chmod 755 /usr/local/bin/ps4-lan-tray
 fi
 cp -f /usr/local/bin/ps4-lan-tray /usr/local/bin/ps4-lan-tray-applet.py "$HDD/" 2>/dev/null || true
-install -m755 "$0" /usr/local/sbin/enable-lan-tray-ps4.sh
+if [[ ! "$0" -ef /usr/local/sbin/enable-lan-tray-ps4.sh ]]; then
+  install -m755 "$0" /usr/local/sbin/enable-lan-tray-ps4.sh
+fi
 cp -f /usr/local/sbin/enable-lan-tray-ps4.sh "$HDD/" 2>/dev/null || true
 
 # NEVER create ifname=* ethernet here — unbound Baikal / probe storms froze the console.
 # Profile is created lazily by the applet only when a real ethernet DEVICE exists.
 
-# Patch tray SoT: insert lan between wifi and lightshot if missing
+# Patch tray SoT: lan immediately before wifi in R→L file (= right after wifi L→R)
 CONF=/usr/local/share/ps4/ps4-tray.conf
 if [[ -f "${SCRIPT_DIR}/ps4-tray.conf" ]]; then
   install -m644 "${SCRIPT_DIR}/ps4-tray.conf" "$CONF"
@@ -74,13 +82,15 @@ elif [[ ! -f "$CONF" ]]; then
   exit 1
 fi
 if ! grep -qE '^lan\|' "$CONF"; then
-  # Insert after wifi line
+  # R→L file: insert lan line above wifi so L→R is … wifi | lan …
   if grep -qE '^wifi\|' "$CONF"; then
-    sed -i '/^wifi|/a lan|ps4-lan-tray-applet.py|/usr/local/bin/ps4-lan-tray' "$CONF"
+    sed -i '/^wifi|/i lan|ps4-lan-tray-applet.py|/usr/local/bin/ps4-lan-tray|1' "$CONF"
   else
-    echo 'lan|ps4-lan-tray-applet.py|/usr/local/bin/ps4-lan-tray' >>"$CONF"
+    echo 'lan|ps4-lan-tray-applet.py|/usr/local/bin/ps4-lan-tray|1' >>"$CONF"
   fi
 fi
+# Normalize legacy 3-field lan rows to enabled=1
+sed -i -E 's/^(lan\|[^|]+\|[^|]+)$/\1|1/' "$CONF" 2>/dev/null || true
 cp -f "$CONF" "$HDD/ps4-tray.conf" 2>/dev/null || true
 
 # Re-apply order so icon appears (as user with DISPLAY)
