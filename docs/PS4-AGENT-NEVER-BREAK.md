@@ -40,6 +40,7 @@
 | `systemctl enable --now getty@tty2` from heal while X is up | Same seat steal |
 | `systemctl mask getty@tty1`/`tty2`/`tty3` | Persists across reboot; if desktop-launch fails → kernel logs only, no X, no login (2026-12-16) |
 | `runuser -u psxita` for jwm **without** `XDG_RUNTIME_DIR=/run/user/1000` + session dbus | Black desktop (no pcmanfm icons/wallpaper); blueman/nm-applet die on `/run/user/0` (2026-12-16) |
+| Leaving `pcmanfm --desktop` **UnMapped** (process up, window not viewable) | No desktop icons + RMB hits X root (2026-12-16) — use `ps4-desktop-icons-failsafe.sh` |
 
 ## REQUIRED
 

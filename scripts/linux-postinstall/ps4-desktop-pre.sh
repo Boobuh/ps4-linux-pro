@@ -169,6 +169,15 @@ for src in "$HDD/enable-kb-tray-ps4.sh" /usr/local/sbin/enable-kb-tray-ps4.sh; d
   break
 done
 
+# Desktop icons: ALWAYS mapped + trusted (failsafe before snap)
+step "desktop icons failsafe"
+for src in "$HDD/enable-desktop-icons-failsafe-ps4.sh" \
+           /usr/local/sbin/enable-desktop-icons-failsafe-ps4.sh; do
+  [ -f "$src" ] || continue
+  bash "$src" psxita >/tmp/ps4-enable-desktop-icons-failsafe.log 2>&1 || true
+  break
+done
+
 # Desktop icons: Windows-like snap-to-grid on move
 step "desktop icon snap-to-grid"
 for src in "$HDD/enable-desktop-icon-snap-ps4.sh" \

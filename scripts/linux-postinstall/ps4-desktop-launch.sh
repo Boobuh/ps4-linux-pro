@@ -205,7 +205,12 @@ start_session_helpers() {
   ensure_wallpaper
   ensure_desktop_icons
 
-  if ! pgrep -u "$UID_U" -f 'pcmanfm --desktop' >/dev/null 2>&1; then
+  # Prefer failsafe: process may be alive while desktop window is UnMapped
+  # (no icons, RMB hits root). once waits until IsViewable.
+  if [ -x /usr/local/sbin/ps4-desktop-icons-failsafe.sh ]; then
+    run_as_user /usr/local/sbin/ps4-desktop-icons-failsafe.sh once \
+      >/tmp/ps4-desktop-icons-failsafe.log 2>&1 || true
+  elif ! pgrep -u "$UID_U" -f 'pcmanfm --desktop' >/dev/null 2>&1; then
     run_as_user pcmanfm --desktop >/tmp/ps4-pcmanfm-desktop.log 2>&1 &
   fi
   # Tray icons: SoT is ps4-tray.conf + jwm StartupCommand → tray-order-lock.

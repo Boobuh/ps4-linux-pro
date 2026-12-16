@@ -173,20 +173,27 @@ reload_desktop() {
       [[ -e $a ]] && export XAUTHORITY=$a && break
     done
   fi
-  # Soft: only restart desktop manager, not explorer windows
+  # Prefer dedicated failsafe (waits until desktop IsViewable — never leave UnMapped).
+  if [[ -x /usr/local/sbin/ps4-desktop-icons-failsafe.sh ]]; then
+    /usr/local/sbin/ps4-desktop-icons-failsafe.sh once >/tmp/ps4-desktop-icons-failsafe.log 2>&1 || true
+    return 0
+  fi
+  # Soft fallback: kill by PID only, then start and wait briefly for map
+  local p
+  for p in $(pgrep -u "$UID_U" -f 'pcmanfm --desktop' 2>/dev/null || true); do
+    kill "$p" 2>/dev/null || true
+  done
+  sleep 0.35
   if [[ "$(id -u)" -eq 0 ]]; then
-    pkill -u "$U" -f 'pcmanfm --desktop' 2>/dev/null || true
-    sleep 0.35
     runuser -u "$U" -- env DISPLAY=:0 HOME="$H" \
       XDG_RUNTIME_DIR="/run/user/$UID_U" \
       DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UID_U/bus" \
       ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} \
       pcmanfm --desktop >/tmp/ps4-pcmanfm-desktop.log 2>&1 &
   else
-    pkill -f 'pcmanfm --desktop' 2>/dev/null || true
-    sleep 0.35
     pcmanfm --desktop >/tmp/ps4-pcmanfm-desktop.log 2>&1 &
   fi
+  sleep 1.5
 }
 
 do_once() {

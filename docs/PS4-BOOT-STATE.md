@@ -60,6 +60,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Active recovery `getty@tty2`/`tty3` under desktop | Steals seat0 → KB/mouse dead in X |
 | Thrash-kill `pcmanfm` / leave `desktop_bg=#000000` | Wallpaper looks “ruined” (black); icons can vanish until re-trust |
 | Kill/relaunch X for HDMI without `ensure_desktop_icons` | Desktop launchers exist but pcmanfm hides untrusted `.desktop` (2026-12-16) |
+| `pcmanfm --desktop` alive but window **IsUnMapped** | Icons gone + desktop not RMB-clickable; heal with `ps4-desktop-icons-failsafe` (2026-12-16) |
 | `setxkbmap de` in `.jwmrc` StartupCommand | Keys “wrong” (German layout) |
 | Consumer Control left as second core pointer | Mouse feels broken / jumpy |
 | USB `authorized` toggle / reckless xHCI unbind on live host | `xhci_aeolia` HC died; KB/mouse gone until **power-hold** |
