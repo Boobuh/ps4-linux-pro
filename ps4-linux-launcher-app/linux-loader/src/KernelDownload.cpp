@@ -10,8 +10,13 @@
 #include <orbis/_types/http.h>
 
 #include "AppFileLog.h"
+#include "LinuxBootStackCheck.h"
+#include "Utility.h"
 
 namespace {
+
+static constexpr const char *kUserBzImagePath = "/user/system/boot/bzImage";
+static constexpr const char *kUserKernelIdPath = "/user/system/boot/ps4-kernel-id.txt";
 
 struct HttpSession {
   int netPool = -1;
@@ -118,6 +123,55 @@ bool StartGet(HttpSession &s, const char *url, std::string &err) {
   return true;
 }
 
+bool CopyFile(const char *src, const char *dst, std::string &err) {
+  FILE *in = std::fopen(src, "rb");
+  if (in == nullptr) {
+    err = "Mirror open source failed";
+    return false;
+  }
+  const std::string part = std::string(dst) + ".part";
+  FILE *out = std::fopen(part.c_str(), "wb");
+  if (out == nullptr) {
+    std::fclose(in);
+    err = "Mirror open dest failed";
+    return false;
+  }
+  unsigned char buf[128 * 1024];
+  for (;;) {
+    const size_t n = std::fread(buf, 1, sizeof(buf), in);
+    if (n == 0) {
+      break;
+    }
+    if (std::fwrite(buf, 1, n, out) != n) {
+      std::fclose(in);
+      std::fclose(out);
+      std::remove(part.c_str());
+      err = "Mirror write failed";
+      return false;
+    }
+  }
+  std::fclose(in);
+  std::fclose(out);
+  std::remove(dst);
+  if (std::rename(part.c_str(), dst) != 0) {
+    err = "Mirror rename failed";
+    return false;
+  }
+  return true;
+}
+
+void WriteKernelId(const char *path, const char *id) {
+  if (path == nullptr || id == nullptr) {
+    return;
+  }
+  Utility::EnsureParentDirFullPerms(path);
+  FILE *meta = std::fopen(path, "w");
+  if (meta != nullptr) {
+    std::fprintf(meta, "%s\n", id);
+    std::fclose(meta);
+  }
+}
+
 } // namespace
 
 namespace KernelDownload {
@@ -129,7 +183,13 @@ KernelDownloadResult DownloadEntry(const KernelCatalogEntry &entry) {
     return out;
   }
 
-  APP_LOG_INFO("KernelDownload: %s -> %s", entry.id, entry.destPath);
+  APP_LOG_INFO("KernelDownload: %s -> %s (+ mirror user slot)", entry.id, entry.destPath);
+
+  if (!Utility::EnsureParentDirFullPerms(entry.destPath)) {
+    out.error = "Could not create /data/linux/boot/";
+    return out;
+  }
+  Utility::EnsureParentDirFullPerms(kUserBzImagePath);
 
   const std::string partPath = std::string(entry.destPath) + ".part";
 
@@ -199,12 +259,16 @@ KernelDownloadResult DownloadEntry(const KernelCatalogEntry &entry) {
     return out;
   }
 
-  const std::string metaPath = "/data/linux/boot/ps4-kernel-id.txt";
-  FILE *meta = std::fopen(metaPath.c_str(), "w");
-  if (meta != nullptr) {
-    std::fprintf(meta, "%s\n", entry.id);
-    std::fclose(meta);
+  // Dual-slot mirror (same layout Mac sync uses).
+  std::string mirrorErr;
+  if (!CopyFile(entry.destPath, kUserBzImagePath, mirrorErr)) {
+    APP_LOG_WARN("KernelDownload: user-slot mirror failed: %s", mirrorErr.c_str());
+  } else {
+    APP_LOG_INFO("KernelDownload: mirrored to %s", kUserBzImagePath);
   }
+
+  WriteKernelId(BootStackStatus::kKernelIdPath, entry.id);
+  WriteKernelId(kUserKernelIdPath, entry.id);
 
   out.ok = true;
   out.bytesWritten = total;

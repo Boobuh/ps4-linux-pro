@@ -40,7 +40,8 @@ static bool kernelBytesValid(int64_t bytes) {
       return true;
     }
   }
-  return bytes >= kKernelMinBytes && bytes <= 16'000'000;
+  // 6.x Aeolia/Belize feeRnt images are ~18 MB.
+  return bytes >= kKernelMinBytes && bytes <= 22'000'000;
 }
 
 } // namespace

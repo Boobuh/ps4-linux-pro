@@ -351,18 +351,39 @@ void LinuxLoaderView::BuildMenuLine(int index, bool selected, std::string &outLi
   outLine = title;
 }
 
+int LinuxLoaderView::KernelPickerCount() const {
+  const int n = KernelCatalog::CountFor(m_Platform.southbridge);
+  return n > 0 ? n : KernelCatalog::Count();
+}
+
+const KernelCatalogEntry &LinuxLoaderView::KernelPickerEntry(int filteredIndex) const {
+  if (KernelCatalog::CountFor(m_Platform.southbridge) > 0) {
+    return KernelCatalog::EntryFor(m_Platform.southbridge, filteredIndex);
+  }
+  return KernelCatalog::Entry(filteredIndex);
+}
+
 void LinuxLoaderView::OpenKernelPicker() {
-  APP_LOG_INFO("UI: kernel picker opened");
+  APP_LOG_INFO("UI: kernel picker opened southbridge=%s count=%d", m_Platform.southbridgeName.c_str(),
+               KernelPickerCount());
   ResetSelectionHighlight();
   m_SubScreen = SubScreen::PickKernel;
   m_PickerSelected = 0;
+  // Prefer recommended for detected board.
+  const int n = KernelPickerCount();
+  for (int i = 0; i < n; i++) {
+    if (KernelPickerEntry(i).recommended) {
+      m_PickerSelected = i;
+      break;
+    }
+  }
 }
 
-void LinuxLoaderView::RunKernelDownload(int catalogIndex) {
-  const KernelCatalogEntry &e = KernelCatalog::Entry(catalogIndex);
+void LinuxLoaderView::RunKernelDownload(int filteredIndex) {
+  const KernelCatalogEntry &e = KernelPickerEntry(filteredIndex);
   BeginLaunchBlockUi("Downloading kernel via HTTPS…");
   m_Launching = true;
-  APP_LOG_INFO("Kernel download start: %s", e.title);
+  APP_LOG_INFO("Kernel download start: %s (sb=%s)", e.title, m_Platform.southbridgeName.c_str());
   const KernelDownloadResult r = KernelDownload::DownloadEntry(e);
   m_Launching = false;
   if (r.ok) {
@@ -370,6 +391,7 @@ void LinuxLoaderView::RunKernelDownload(int catalogIndex) {
     char msg[128];
     std::snprintf(msg, sizeof(msg), "Kernel installed (%lld B)", static_cast<long long>(r.bytesWritten));
     PersistConfigChoice(msg);
+    RefreshPaths();
     notifi(NULL, "%s", msg);
     return;
   }
@@ -445,7 +467,7 @@ int LinuxLoaderView::UpdateSubScreen() {
   if (m_SubScreen == SubScreen::PickInstallGb) {
     pickerCount = kArchPickerCount;
   } else if (m_SubScreen == SubScreen::PickKernel) {
-    pickerCount = KernelCatalog::Count();
+    pickerCount = KernelPickerCount();
   }
 
   if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_UP) && m_PickerSelected > 0) {
@@ -535,14 +557,23 @@ int LinuxLoaderView::RenderSubScreen() {
   if (m_SubScreen == SubScreen::PickInstallGb) {
     title = "Install partition size";
   } else if (m_SubScreen == SubScreen::PickKernel) {
-    title = "Kernel";
+    title = "Download kernel";
   }
   drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 80, HEADER_FONT_SIZE, title, titleC);
   m_App->Graph->SetFontSize(m_App->Res->m_Typefaces, DEFAULT_FONT_SIZE - 2);
-  const char *subtitle =
-      (m_SubScreen == SubScreen::PickKernel)
-          ? "Pick a kernel to download. More kernels / local picker coming next."
-          : "Used before Start Linux — saved to ps4-install-gb.txt / vram.txt";
+  char kernelSubtitle[128];
+  const char *subtitle = "Used before Start Linux — saved to ps4-install-gb.txt / vram.txt";
+  if (m_SubScreen == SubScreen::PickKernel) {
+    if (m_Platform.southbridge == SouthbridgeKind::Unknown) {
+      std::snprintf(kernelSubtitle, sizeof(kernelSubtitle),
+                    "Southbridge unknown — showing all kernels. HTTPS → /data + /user boot.");
+    } else {
+      std::snprintf(kernelSubtitle, sizeof(kernelSubtitle),
+                    "For %s — pick one to download to this PS4 (data + user boot slots).",
+                    m_Platform.southbridgeName.c_str());
+    }
+    subtitle = kernelSubtitle;
+  }
   drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 118, DEFAULT_FONT_SIZE - 2, subtitle, dim);
 
   const int rowY0 = 170;
@@ -551,7 +582,7 @@ int LinuxLoaderView::RenderSubScreen() {
   if (m_SubScreen == SubScreen::PickInstallGb) {
     pickerCount = kArchPickerCount;
   } else if (m_SubScreen == SubScreen::PickKernel) {
-    pickerCount = KernelCatalog::Count();
+    pickerCount = KernelPickerCount();
   }
 
   std::vector<std::string> pickerLines;
@@ -559,7 +590,7 @@ int LinuxLoaderView::RenderSubScreen() {
   for (int i = 0; i < pickerCount; i++) {
     char label[96];
     if (m_SubScreen == SubScreen::PickKernel) {
-      std::snprintf(label, sizeof(label), "%s", KernelCatalog::Entry(i).title);
+      std::snprintf(label, sizeof(label), "%s", KernelPickerEntry(i).title);
     } else if (m_SubScreen == SubScreen::PickInstallGb) {
       if (i == kArchPickerCustomIndex) {
         std::snprintf(label, sizeof(label), "Custom (fine-tune, min %d GB)", LinuxBootConfig::kArchGbMin);

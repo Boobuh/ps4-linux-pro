@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "Graphics.h"
+#include "KernelCatalog.h"
 #include "LinuxBootConfig.h"
 #include "LinuxInstallDetect.h"
 #include "PlatformDetect.h"
@@ -62,7 +63,10 @@ private:
   void OpenInstallGbPicker();
   void OpenVramPicker();
   void OpenKernelPicker();
-  void RunKernelDownload(int catalogIndex);
+  /// `filteredIndex` is the row in the southbridge-filtered picker (not absolute catalog index).
+  void RunKernelDownload(int filteredIndex);
+  int KernelPickerCount() const;
+  const KernelCatalogEntry &KernelPickerEntry(int filteredIndex) const;
   int MainMenuCount() const;
   MainMenuAction ActionForMenuIndex(int index) const;
   void BuildMenuLine(int index, bool selected, std::string &outLine) const;
