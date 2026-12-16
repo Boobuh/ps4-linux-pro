@@ -1,82 +1,146 @@
 #!/bin/bash
-# Battle.net on psxitarch via Wine (no native Linux app). Run on PS4 desktop or SSH.
-# Does NOT upgrade openssl/curl (see repair-openssl-psxitarch.sh if SSH broke).
+# Battle.net on psxitarch via Wine Staging runner (not system wine 6.15).
+# Prefers ~/Games/runners/wine-11.23-staging-amd64. Skips Wine Mono/Gecko prompts.
 set -euo pipefail
 
 GAME_USER="${SUDO_USER:-${GAME_USER:-psxita}}"
-if [[ "$(id -u)" -ne 0 ]]; then
-  exec sudo -u "$GAME_USER" bash "$0"
-  exit
+if [[ "$(id -u)" -eq 0 ]]; then
+  exec sudo -u "$GAME_USER" env HOME="$(getent passwd "$GAME_USER" | cut -d: -f6)" bash "$0" "$@"
 fi
 
-HOME_DIR="$(getent passwd "$GAME_USER" | cut -d: -f6)"
+HOME_DIR="${HOME:-$(getent passwd "$GAME_USER" | cut -d: -f6)}"
 GAMEDIR="$HOME_DIR/Games/battlenet"
+RUNNER="${WINE_RUNNER:-$HOME_DIR/Games/runners/wine-11.23-staging-amd64}"
 SETUP="${BATTLENET_SETUP:-$HOME_DIR/Downloads/Battle.net-Setup.exe}"
 BIN_DIR="$HOME_DIR/.local/bin"
 DESKTOP_DIR="$HOME_DIR/.local/share/applications"
+LAUNCHER_REL='Program Files (x86)/Battle.net/Battle.net Launcher.exe'
 
+if [[ ! -x "$RUNNER/bin/wine" ]]; then
+  echo "Missing Wine runner: $RUNNER/bin/wine" >&2
+  echo "Extract wine-11.23-staging-amd64 under ~/Games/runners/ first." >&2
+  exit 1
+fi
 if [[ ! -f "$SETUP" ]]; then
-  echo "Missing installer. Copy Battle.net-Setup.exe to:" >&2
-  echo "  $SETUP" >&2
-  echo "or set BATTLENET_SETUP=/path/to/Battle.net-Setup.exe" >&2
+  echo "Missing installer: $SETUP" >&2
   exit 1
 fi
 
-if ! command -v wine >/dev/null 2>&1 && ! command -v wine64 >/dev/null 2>&1; then
-  echo "Wine is not installed. On psxitarch install manually (avoid openssl upgrades):" >&2
-  echo "  sudo pacman -S --needed wine wine-gecko wine-mono" >&2
-  echo "  # 32-bit deps often required: lib32-* via multilib — see Lutris Battle.Net.md" >&2
-  exit 1
-fi
-
-WINE="$(command -v wine64 || command -v wine)"
+export PATH="$RUNNER/bin:$PATH"
+export LD_LIBRARY_PATH="$RUNNER/lib:${LD_LIBRARY_PATH:-}"
 export WINEPREFIX="$GAMEDIR"
 export WINEARCH=win64
 export WINE_SIMULATE_WRITECOPY=1
-export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-locationapi=d}"
-export DXVK_HUD="${DXVK_HUD:-}"
+export WINEDLLOVERRIDES="mscoree,mshtml,locationapi=d"
+export WINEDEBUG="${WINEDEBUG:--all}"
+export DISPLAY="${DISPLAY:-:0}"
+
 mkdir -p "$GAMEDIR" "$BIN_DIR" "$DESKTOP_DIR"
 
-if [[ ! -d "$GAMEDIR/drive_c" ]]; then
+if [[ ! -f "$GAMEDIR/drive_c/windows/system32/kernel32.dll" ]]; then
   echo "Creating Wine prefix at $GAMEDIR …"
-  "$WINE" wineboot --init
+  wine wineboot --init
 fi
 
-echo "Running Blizzard installer (use the GUI; close login when done — do not sign in yet)…"
-"$WINE" "$SETUP"
+cp -f "$SETUP" "$GAMEDIR/drive_c/Battle.net-Setup.exe"
+LAUNCHER="$GAMEDIR/drive_c/$LAUNCHER_REL"
 
-LAUNCHER="$GAMEDIR/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe"
-if [[ ! -f "$LAUNCHER" ]]; then
-  LAUNCHER="$GAMEDIR/drive_c/Program Files/Battle.net/Battle.net Launcher.exe"
-fi
-if [[ ! -f "$LAUNCHER" ]]; then
-  echo "Installer finished but Launcher.exe not found under $GAMEDIR" >&2
-  exit 1
-fi
-
-cat >"$BIN_DIR/battlenet" <<EOF
+write_launcher() {
+  # Baikal/Mesa: DXVK 3 needs Vulkan 1.3 (unavailable). Disable winevulkan,
+  # force llvmpipe, HardwareAcceleration=false in Battle.net.config.
+  # That path shows the Login window (email field) without crashing.
+  cat >"$BIN_DIR/battlenet" <<'EOF'
 #!/bin/bash
-export WINEPREFIX="$GAMEDIR"
+set -euo pipefail
+WINEBIN="$HOME/Games/runners/wine-11.23-staging-amd64"
+export PATH="$WINEBIN/bin:$PATH"
+export LD_LIBRARY_PATH="$WINEBIN/lib:${LD_LIBRARY_PATH:-}"
+export WINEPREFIX="$HOME/Games/battlenet"
 export WINEARCH=win64
-export WINE_SIMULATE_WRITECOPY=1
-export WINEDLLOVERRIDES="locationapi=d"
-exec "$WINE" "$LAUNCHER" "\$@" &
+export WINEDLLOVERRIDES="mscoree,mshtml,locationapi,winevulkan=d"
+export WINEDEBUG="${WINEDEBUG:--all}"
+export DISPLAY="${DISPLAY:-:0}"
+export LIBGL_ALWAYS_SOFTWARE=1
+export GALLIUM_DRIVER=llvmpipe
+export MESA_GL_VERSION_OVERRIDE=3.3
+CFG="$WINEPREFIX/drive_c/users/$USER/AppData/Roaming/Battle.net/Battle.net.config"
+if [[ -f "$CFG" ]] && command -v python3 >/dev/null; then
+  python3 - "$CFG" <<'PY' 2>/dev/null || true
+import json, sys
+p = sys.argv[1]
+try:
+    cfg = json.load(open(p))
+except Exception:
+    raise SystemExit(0)
+cfg.setdefault("Client", {})["HardwareAcceleration"] = "false"
+json.dump(cfg, open(p, "w"), indent=4)
+open(p, "a").write("\n")
+PY
+fi
+LAUNCHER="$WINEPREFIX/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe"
+if [[ ! -f "$LAUNCHER" ]]; then
+  LAUNCHER=$(find "$WINEPREFIX/drive_c" -iname 'Battle.net Launcher.exe' ! -path '*/.extract/*' 2>/dev/null | head -1 || true)
+fi
+[[ -n "${LAUNCHER:-}" && -f "$LAUNCHER" ]] || { echo "Battle.net not installed — run install-battlenet-wine-ps4.sh"; exit 1; }
+if [[ -x /usr/local/bin/ps4-run-heavy ]]; then
+  exec /usr/local/bin/ps4-run-heavy 2560M -- wine "$LAUNCHER" "$@"
+fi
+exec wine "$LAUNCHER" "$@"
 EOF
-chmod +x "$BIN_DIR/battlenet"
-
+  chmod 755 "$BIN_DIR/battlenet"
+  # Real Battle.net icon extracted from Battle.net.exe (or reuse if present)
+ICON_DST="$HOME_DIR/.local/share/icons/hicolor/256x256/apps/battlenet.png"
+if [[ ! -f "$ICON_DST" ]]; then
+  mkdir -p "$(dirname "$ICON_DST")" "$HOME_DIR/.icons/jwm"
+  BNEXE="$GAMEDIR/drive_c/Program Files (x86)/Battle.net/Battle.net.exe"
+  if command -v wrestool >/dev/null && command -v icotool >/dev/null && [[ -f "$BNEXE" ]]; then
+    tmp=$(mktemp -d)
+    wrestool -x -t14 -o "$tmp" "$BNEXE" 2>/dev/null || true
+    ico=$(ls "$tmp"/*.ico 2>/dev/null | head -1 || true)
+    if [[ -n "$ico" ]]; then
+      icotool -x -o "$tmp" "$ico" 2>/dev/null || true
+      best=$(ls -S "$tmp"/*256x256*.png "$tmp"/*128x128*.png "$tmp"/*.png 2>/dev/null | head -1 || true)
+      [[ -n "$best" ]] && cp -f "$best" "$ICON_DST"
+      small=$(ls -S "$tmp"/*48x48*.png 2>/dev/null | head -1 || true)
+      [[ -n "$small" ]] && cp -f "$small" "$HOME_DIR/.icons/jwm/battlenet.png"
+    fi
+    rm -rf "$tmp"
+  fi
+fi
+[[ -f "$ICON_DST" ]] || ICON_DST=applications-games
 cat >"$DESKTOP_DIR/battlenet.desktop" <<EOF
 [Desktop Entry]
 Name=Battle.net
-Comment=Blizzard app (Wine)
-Exec=env WINEPREFIX=$GAMEDIR WINEARCH=win64 WINE_SIMULATE_WRITECOPY=1 WINEDLLOVERRIDES=locationapi=d $WINE "$LAUNCHER"
+Comment=Blizzard (Wine 11.23 Staging)
+Exec=$BIN_DIR/battlenet
+Icon=$ICON_DST
 Type=Application
 Categories=Game;
 StartupWMClass=battle.net.exe
 Terminal=false
 EOF
+  mkdir -p "$HOME_DIR/Desktop"
+  cp -f "$DESKTOP_DIR/battlenet.desktop" "$HOME_DIR/Desktop/battlenet.desktop"
+  chmod 755 "$HOME_DIR/Desktop/battlenet.desktop"
+}
 
-grep -q '.local/bin' "$HOME_DIR/.bashrc" 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$PATH"' >>"$HOME_DIR/.bashrc"
-chown -R "$GAME_USER:$GAME_USER" "$GAMEDIR" "$BIN_DIR" "$DESKTOP_DIR" "$HOME_DIR/.bashrc" 2>/dev/null || true
+write_launcher
 
-echo "OK — launch: battlenet"
-echo "Prefix: $GAMEDIR"
+if [[ -f "$LAUNCHER" ]]; then
+  echo "OK — already installed. Launch: battlenet"
+  exit 0
+fi
+
+echo "Running Battle.net Setup (GUI). Dismiss Wine Mono if it pops up."
+if [[ -x /usr/local/bin/ps4-run-heavy ]]; then
+  /usr/local/bin/ps4-run-heavy 2560M -- wine "$GAMEDIR/drive_c/Battle.net-Setup.exe"
+else
+  wine "$GAMEDIR/drive_c/Battle.net-Setup.exe"
+fi
+
+if [[ ! -f "$LAUNCHER" ]]; then
+  echo "Setup finished but Launcher missing: $LAUNCHER" >&2
+  exit 1
+fi
+write_launcher
+echo "OK — launch: battlenet  (or Desktop → Battle.net)"
