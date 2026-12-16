@@ -21,8 +21,18 @@ echo "=== ubuntu-baikal-firstboot $(date -Is) ==="
 apt-get update -qq || true
 apt-get install -y -qq network-manager openssh-server sudo curl ca-certificates || true
 
+# Lean XFCE (cloud-fast rootfs ships without desktop; avoid full xfce4 meta bloat).
+if ! command -v startxfce4 >/dev/null 2>&1; then
+  apt-get install -y -qq \
+    xorg xserver-xorg-core xinit \
+    xfce4-session xfwm4 xfdesktop4 xfce4-panel xfce4-terminal \
+    dbus-x11 || true
+  apt-get install -y -qq xserver-xorg-video-amdgpu mesa-vulkan-drivers || true
+fi
+
 systemctl enable --now NetworkManager.service 2>/dev/null || true
 systemctl enable --now ssh.service 2>/dev/null || true
+systemctl enable --now sshd.service 2>/dev/null || true
 
 # Keep SSH reachable after Wi-Fi (same idea as psxitarch net failsafe).
 mkdir -p /usr/local/sbin

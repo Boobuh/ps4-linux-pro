@@ -445,7 +445,7 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
     try FileManager.default.createDirectory(at: etcDir, withIntermediateDirectories: true)
     let revStamp = etcDir.appendingPathComponent("ps4-linux-install-hdd.rev")
     // Keep in sync with InstallHddScriptGuard.scriptRevision (PS4LinuxCore).
-    try "9\n".write(to: revStamp, atomically: true, encoding: .utf8)
+    try "10\n".write(to: revStamp, atomically: true, encoding: .utf8)
 
     let slotOverlay = cfg.assetRoot.appendingPathComponent("overlays/bin/ps4-linux-slot.sh")
     let slotDest = work.appendingPathComponent("bin/ps4-linux-slot.sh")
@@ -1280,7 +1280,7 @@ func prepareAssets(cfg: Config) throws -> (initramfs: URL, arch: URL, installGBF
     // NOTE: launcher BuildBootargs() rewrites this on every Boot; keep both in sync.
     // NEVER acpi=off (no-signal). REQUIRED acpi=noirq (MTX_Tables). Pro: tsc + dpm=0.
     let bootargsLine =
-        "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 video=HDMI-A-1:1920x1080@60 fbcon=defer vt.global_cursor_default=0 quiet loglevel=0\n"
+        "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 libata.force=noncq video=HDMI-A-1:1920x1080@60 fbcon=defer vt.global_cursor_default=0 quiet loglevel=0\n"
     try assertBaikalHdmiBootargs(bootargsLine, label: "prepare-default")
     try bootargsLine.write(to: bootargs, atomically: true, encoding: .utf8)
     let installGBFile = cfg.assetRoot.appendingPathComponent("ps4-install-gb.txt")
@@ -1406,9 +1406,9 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
         || remoteBootargs.contains("loglevel=6")
     // Splash-first for both: quiet+defer. Logs mode reveals console after splash handoff.
     let canonicalLogs =
-        "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 video=HDMI-A-1:1920x1080@60 ps4_bootdisp=logs fbcon=defer vt.global_cursor_default=0 quiet loglevel=0\n"
+        "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 libata.force=noncq video=HDMI-A-1:1920x1080@60 ps4_bootdisp=logs fbcon=defer vt.global_cursor_default=0 quiet loglevel=0\n"
     let canonicalAnim =
-        "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 video=HDMI-A-1:1920x1080@60 ps4_bootdisp=anim fbcon=defer vt.global_cursor_default=0 quiet loglevel=0\n"
+        "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 libata.force=noncq video=HDMI-A-1:1920x1080@60 ps4_bootdisp=anim fbcon=defer vt.global_cursor_default=0 quiet loglevel=0\n"
     let dualArgs = wantLogs ? canonicalLogs : canonicalAnim
     try assertBaikalHdmiBootargs(dualArgs, label: "ftp-dual-slot")
     let baTmp = FileManager.default.temporaryDirectory.appendingPathComponent("ps4-bootargs-dual.txt")
@@ -1422,11 +1422,23 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
     let ubuntuTar = cfg.assetRoot.appendingPathComponent("ubuntu.tar.xz")
     if FileManager.default.fileExists(atPath: ubuntuTar.path) {
         let ub = fileSize(ubuntuTar)
-        guard ub > 200_000_000 else {
+        guard ub > 100_000_000 else {
             throw SyncError.message("ubuntu.tar.xz too small (\(ub) B) — rebuild with scripts/build-ubuntu-baikal-rootfs.sh")
         }
-        try ftpUpload(local: ubuntuTar, remotePath: "\(user)/ubuntu.tar.xz", host: cfg.host, port: cfg.port)
-        print("Uploaded ubuntu.tar.xz (\(ub) B) for Baikal multi-slot install")
+        // Prefer system/boot; also mirror to home + data (GoldHEN may refuse STOR on system/boot).
+        var uploaded = false
+        for path in ["\(user)/ubuntu.tar.xz", "/user/home/ubuntu.tar.xz", "\(data)/ubuntu.tar.xz"] {
+            do {
+                try ftpUpload(local: ubuntuTar, remotePath: path, host: cfg.host, port: cfg.port)
+                print("Uploaded ubuntu.tar.xz (\(ub) B) → \(path)")
+                uploaded = true
+            } catch {
+                print("WARN: could not upload ubuntu.tar.xz to \(path): \(error)")
+            }
+        }
+        if !uploaded {
+            throw SyncError.message("Failed to upload ubuntu.tar.xz to any of system/boot, home, or data/linux/boot")
+        }
     } else {
         print("NOTE: ubuntu.tar.xz missing — run bash scripts/build-ubuntu-baikal-rootfs.sh to enable Ubuntu slot")
     }

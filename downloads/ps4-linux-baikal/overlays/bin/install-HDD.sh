@@ -2,7 +2,7 @@
 . /bin/ps4-linux-ui.sh
 
 # Bumped when install logic changes; must match InstallHddScriptGuard.scriptRevision (Mac guard).
-INSTALL_HDD_SCRIPT_REV=9
+INSTALL_HDD_SCRIPT_REV=10
 
 # FULL permissions for every install/boot filesystem op.
 umask 000
@@ -251,7 +251,7 @@ if [ "$PS4_DISTRO" = "ubuntu" ]; then
 	if command -v ps4_ensure_dir >/dev/null 2>&1; then
 		ps4_ensure_dir /newroot/etc/ps4-linux
 	else
-		mkdir -p /newroot/etc/ps4-linux >/dev/null 2>&1 || true
+		[ -e /newroot/etc/ps4-linux ] || mkdir -p /newroot/etc/ps4-linux >/dev/null 2>&1 || true
 	fi
 	printf 'pending\n' >/newroot/etc/ps4-linux/first-boot 2>/dev/null || true
 fi

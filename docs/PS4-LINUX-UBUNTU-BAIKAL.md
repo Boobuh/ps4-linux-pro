@@ -8,8 +8,10 @@ Linux lives in **sparse image files** on Orbis UFS (not GPT partitions):
 
 | Slot | Image | Archive |
 |------|-------|---------|
-| `psxitarch` | `/user/home/Arch.img` | `arch.tar.xz` |
-| `ubuntu` | `/user/home/Ubuntu.img` | `ubuntu.tar.xz` |
+| `psxitarch` | `/user/home/Arch.img` | `arch.tar.xz` (system/boot, else home/data) |
+| `ubuntu` | `/user/home/Ubuntu.img` | `ubuntu.tar.xz` (system/boot, else `/user/home` or `/data/linux/boot`) |
+
+If GoldHEN refuses `STOR` to `/user/system/boot`, sync mirrors `ubuntu.tar.xz` to `/user/home/` and `/data/linux/boot/`; `ps4_slot_resolve_archive` picks the first usable copy.
 
 Active boot slot: `ps4-linux-active-slot.txt` (`psxitarch` \| `ubuntu`) under `/data/linux/boot/` and `/user/system/boot/`.
 
@@ -31,6 +33,28 @@ Markers written before kexec:
 bash scripts/build-ubuntu-baikal-rootfs.sh
 # → downloads/ps4-linux-baikal/ubuntu.tar.xz
 ```
+
+**Fast path (Mac, recommended):** noble cloud rootfs + file customize (no Rosetta apt). Lean XFCE installs on first boot via `ubuntu-baikal-firstboot-ps4.sh`:
+
+```bash
+# Produced by scripts/build-ubuntu-baikal-rootfs.sh (cloud) or the fast packer
+# → downloads/ps4-linux-baikal/ubuntu.tar.xz (~215 MB)
+ls -lh downloads/ps4-linux-baikal/ubuntu.tar.xz
+```
+
+**Native on console** (optional full apt customize + new_slot in one shot):
+
+```bash
+bash scripts/build-ubuntu-baikal-on-ps4.sh psxita@10.0.1.11 50
+```
+
+**HW validate new slot** (preserves `Arch.img`):
+
+```bash
+bash scripts/linux-postinstall/hw-validate-ubuntu-new-slot.sh psxita@10.0.1.11 50
+```
+
+Docker full customize (`PS4_UBUNTU_ROOTFS_METHOD=cloud`) is slow under Rosetta; debootstrap often fails with `tar failed` on Apple Silicon.
 
 Default user: **`ps4linux` / `ps4linux`** (change after first boot).
 

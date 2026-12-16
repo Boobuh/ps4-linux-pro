@@ -29,23 +29,32 @@ need_noirq_forbid_off() {
   fi
 }
 
+# Bootargs live in BootDisplayMode (CommonBootargsBase); configs only comment/forward.
+BOOTARGS_SRC="$REPO/ps4-linux-launcher-app/linux-loader/src/BootDisplayMode.cpp"
+need_noirq_forbid_off "$BOOTARGS_SRC" "BootDisplayMode.cpp"
+if ! awk '
+  /CommonBootargsBase|BuildBootargs/ {infn=1}
+  infn && /acpi=noirq/ {irq=1}
+  infn && /amdgpu\.dpm=0/ {dpm=1}
+  infn && /clocksource=tsc/ {tsc=1}
+  infn && /^}/ {exit}
+  END { exit (irq && dpm && tsc) ? 0 : 1 }
+' "$BOOTARGS_SRC"; then
+  echo "FAIL: CommonBootargsBase/BuildBootargs in BootDisplayMode.cpp missing acpi=noirq+dpm+tsc"
+  fail=1
+else
+  echo "OK BuildBootargs BootDisplayMode.cpp"
+fi
 for f in \
   "$REPO/ps4-linux-launcher-app/linux-loader/src/LinuxBootConfig.cpp" \
   "$REPO/ps4-linux-launcher-app/linux-loader/src/LinuxBootConfigLite.cpp"
 do
-  need_noirq_forbid_off "$f" "$(basename "$f")"
-  if ! awk '
-    /BuildBootargs/ {infn=1}
-    infn && /acpi=noirq/ {irq=1}
-    infn && /amdgpu\.dpm=0/ {dpm=1}
-    infn && /clocksource=tsc/ {tsc=1}
-    infn && /^}/ {exit}
-    END { exit (irq && dpm && tsc) ? 0 : 1 }
-  ' "$f"; then
-    echo "FAIL: BuildBootargs() in $(basename "$f") missing acpi=noirq+dpm+tsc"
+  [[ -f "$f" ]] || continue
+  if grep -E 'enforcing=0 acpi=off|acpi=off pci=noacpi|acpi=off clocksource|acpi=off video=' "$f" >/dev/null 2>&1; then
+    echo "FAIL: $(basename "$f") still embeds FORBIDDEN acpi=off in bootargs"
     fail=1
   else
-    echo "OK BuildBootargs $(basename "$f")"
+    echo "OK $(basename "$f") has no forbidden acpi=off"
   fi
 done
 

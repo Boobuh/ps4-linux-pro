@@ -46,6 +46,29 @@ ps4_slot_archive_for() {
 	esac
 }
 
+# Prefer system/boot; fall back to home / data (GoldHEN sometimes cannot STOR to system/boot).
+ps4_slot_resolve_archive() {
+	_name=
+	case "$(ps4_slot_normalize_distro "$1")" in
+	ubuntu) _name=ubuntu.tar.xz ;;
+	*) _name=arch.tar.xz ;;
+	esac
+	for _p in \
+		"/ps4hdd/system/boot/$_name" \
+		"/ps4hdd/home/$_name" \
+		"/data/linux/boot/$_name"
+	do
+		[ -f "$_p" ] || continue
+		# Require a plausible archive size (> 8 MiB).
+		_b=$(wc -c <"$_p" 2>/dev/null | tr -d ' \n\r\t')
+		[ "${_b:-0}" -gt 8388608 ] || continue
+		echo "$_p"
+		return 0
+	done
+	# Default path (for error messages) even if missing.
+	ps4_slot_archive_for "$1"
+}
+
 ps4_slot_meta_for() {
 	case "$(ps4_slot_normalize_distro "$1")" in
 	ubuntu) echo /ps4hdd/system/boot/ps4-linux-ubuntu.meta ;;
@@ -79,7 +102,7 @@ ps4_slot_load_intent() {
 	fi
 	PS4_TARGET_IMG=$(ps4_slot_image_for "$PS4_DISTRO")
 	PS4_ACTIVE_IMG=$(ps4_slot_image_for "$PS4_ACTIVE_SLOT")
-	PS4_TARGET_ARCHIVE=$(ps4_slot_archive_for "$PS4_DISTRO")
+	PS4_TARGET_ARCHIVE=$(ps4_slot_resolve_archive "$PS4_DISTRO")
 	PS4_TARGET_META=$(ps4_slot_meta_for "$PS4_DISTRO")
 }
 
