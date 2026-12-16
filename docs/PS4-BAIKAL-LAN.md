@@ -7,7 +7,7 @@
 | Live kernel | `5.4.247-neocine-1.1` — Baikal GBE **unbound** (no `eth*`) |
 | Wi‑Fi SSH | Works (`mlan0`, e.g. `10.0.1.11`) |
 | Userspace | Ready: NM `ps4-ethernet`, `ps4-dual-net.service`, LAN tray |
-| In progress | Native rebuild on console: `5.4.247-neocine-1.1-mts` with `CONFIG_PS4_GBE=y` under `/ps4hdd/build/neocine-mts-kernel/` (log: `/ps4hdd/build/neocine-mts-build.log`) |
+| Built | `5.4.247-neocine-1.1-mts` bzImage **ready** (~8.8 MB) at `~/build/neocine-mts-out/bzImage` + Mac `downloads/ps4-linux-baikal/bzImage-neocine-1.1-mts` (`CONFIG_PS4_GBE=y`, `gbe_probe` in System.map). **Not booted yet** — still need activate + reboot to get `eth0`. |
 
 Probe anytime:
 
