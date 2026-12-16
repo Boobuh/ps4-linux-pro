@@ -3,9 +3,9 @@ import Foundation
 /// Blocks broken internal-HDD install scripts (wrong `switch_root`, tar without checks).
 /// See docs/PS4-LINUX-BAIKAL-ASSETS.md and overlay `install-HDD.sh`.
 public enum InstallHddScriptGuard {
-    public static let scriptRevision = 8
+    public static let scriptRevision = 9
 
-  public static let forbiddenPatterns = [
+    public static let forbiddenPatterns = [
         "switch_root /newroot /newroot/sbin/init",
         "switch_root /newroot /newroot",
         "/newroot/sbin/init &",
@@ -19,9 +19,12 @@ public enum InstallHddScriptGuard {
         ("ensure_sbin_init || exit 1", "init guard"),
         ("ERROR: tar extract failed", "tar failure path"),
         ("Step 3/3 done: extract finished", "success marker"),
-        ("preserving Arch.img", "reboot-safe skip reinstall"),
-        ("finished psxitarch on Arch.img — preserving files/settings", "no mkfs after install_complete"),
+        ("preserving target image", "reboot-safe skip reinstall"),
+        ("finished install on target — preserving files/settings", "no mkfs after install_complete"),
         ("install_complete meta present", "meta guard against auto-wipe"),
+        ("ps4-linux-slot.sh", "multi-slot helper"),
+        ("Ubuntu.img", "ubuntu slot image"),
+        ("new_slot", "allocate-new-slot install mode"),
     ]
 
     public static func validateScriptContent(_ text: String) -> [String] {
@@ -47,7 +50,7 @@ public enum InstallHddScriptGuard {
         if ensure.lowerBound >= step3.lowerBound {
             errors.append("Step 3 must be logged only after ensure_sbin_init (order)")
         }
-        if let writeMeta = text.range(of: "} >/ps4hdd/system/boot/ps4-linux-installed.meta"),
+        if let writeMeta = text.range(of: "} >\"$TARGET_META\""),
             writeMeta.lowerBound < step3.lowerBound
         {
             errors.append("install meta must be written only after Step 3 log")

@@ -16,6 +16,12 @@ namespace {
 
 static constexpr const char *kArchImgPaths[] = {
     "/user/home/Arch.img",
+    "/user/home/Ubuntu.img",
+};
+
+static constexpr const char *kActiveSlotPaths[] = {
+    "/data/linux/boot/ps4-linux-active-slot.txt",
+    "/user/system/boot/ps4-linux-active-slot.txt",
 };
 
 static constexpr const char *kHomeScanDir = "/user/home";
@@ -243,6 +249,24 @@ void mirrorInstallMeta(const LinuxInstallState &state) {
 LinuxInstallState DetectLinuxInstallOnHdd() {
   LinuxInstallState out;
 
+  {
+    const int64_t archB = fileSizeBytes("/user/home/Arch.img");
+    const int64_t ubuB = fileSizeBytes("/user/home/Ubuntu.img");
+    out.archSlotReady = archB >= kMinPartialBytes && fileHasExt2Superblock("/user/home/Arch.img");
+    out.ubuntuSlotReady = ubuB >= kMinPartialBytes && fileHasExt2Superblock("/user/home/Ubuntu.img");
+    std::string slot;
+    if (readFirstExistingText(kActiveSlotPaths, sizeof(kActiveSlotPaths) / sizeof(kActiveSlotPaths[0]), &slot)) {
+      while (!slot.empty() && (slot.back() == '\n' || slot.back() == '\r' || slot.back() == ' ')) {
+        slot.pop_back();
+      }
+      out.activeSlot = slot;
+    } else if (out.ubuntuSlotReady && !out.archSlotReady) {
+      out.activeSlot = "ubuntu";
+    } else {
+      out.activeSlot = "psxitarch";
+    }
+  }
+
   int64_t archBytes = -1;
   std::string archPath;
   if (!resolveArchImgPath(&archPath, &archBytes) || archBytes < 0) {
@@ -360,54 +384,44 @@ LinuxInstallState DetectLinuxInstallOnHdd() {
   return out;
 }
 
-bool WipeLinuxInstallForReinstall() {
-  static const char *kPaths[] = {
-      "/user/home/Arch.img",
+bool WipeLinuxSlotForReinstall(const char *distroId) {
+  const bool ubuntu = distroId != nullptr && std::strcmp(distroId, "ubuntu") == 0;
+  const char *img = ubuntu ? "/user/home/Ubuntu.img" : "/user/home/Arch.img";
+  const char *metaA = ubuntu ? "/user/system/boot/ps4-linux-ubuntu.meta" : "/user/system/boot/ps4-linux-installed.meta";
+  const char *metaB = ubuntu ? "/data/linux/boot/ps4-linux-ubuntu.meta" : "/data/linux/boot/ps4-linux-installed.meta";
+  static const char *kShared[] = {
       "/user/system/boot/install-status.txt",
-      "/user/system/boot/ps4-linux-installed.meta",
-      "/user/system/boot/ps4-linux-installed.meta.txt",
       "/data/linux/boot/install-status.txt",
-      "/data/linux/boot/ps4-linux-installed.meta",
-      "/data/linux/boot/ps4-linux-installed.meta.txt",
-      "/data/linux/boot/ps4-linux-arch-marker.txt",
-      "/user/system/boot/ps4-linux-arch-marker.txt",
       "/data/linux/boot/ps4-linux-launch-intent.txt",
       "/user/system/boot/ps4-linux-launch-intent.txt",
   };
   bool any = false;
-  for (const char *path : kPaths) {
-    if (!fileExists(path)) {
-      continue;
-    }
-    if (std::remove(path) == 0) {
-      APP_LOG_INFO("WipeLinuxInstall: removed %s", path);
+  if (fileExists(img) && unlink(img) == 0) {
+    any = true;
+    APP_LOG_INFO("Wipe slot: removed %s", img);
+  }
+  for (const char *path : {metaA, metaB}) {
+    if (fileExists(path) && unlink(path) == 0) {
       any = true;
-    } else {
-      APP_LOG_ERRNO("WipeLinuxInstall remove", errno);
-      return false;
     }
   }
-  DIR *dir = opendir(kHomeScanDir);
-  if (dir != nullptr) {
-    struct dirent *ent = nullptr;
-    while ((ent = readdir(dir)) != nullptr) {
-      if (ent->d_name[0] == '.' || !endsWithImg(ent->d_name)) {
-        continue;
-      }
-      if (std::strcmp(ent->d_name, "Arch.img") == 0) {
-        continue;
-      }
-      char path[320];
-      std::snprintf(path, sizeof(path), "%s/%s", kHomeScanDir, ent->d_name);
-      if (std::remove(path) == 0) {
-        APP_LOG_INFO("WipeLinuxInstall: removed alt partition %s", path);
+  if (!ubuntu) {
+    for (const char *path : {"/user/system/boot/ps4-linux-installed.meta.txt", "/data/linux/boot/ps4-linux-installed.meta.txt",
+                             "/data/linux/boot/ps4-linux-arch-marker.txt", "/user/system/boot/ps4-linux-arch-marker.txt"}) {
+      if (fileExists(path) && unlink(path) == 0) {
         any = true;
       }
     }
-    closedir(dir);
   }
-  if (!any) {
-    APP_LOG_INFO("WipeLinuxInstall: nothing to remove (fresh install)");
+  for (const char *path : kShared) {
+    if (fileExists(path) && unlink(path) == 0) {
+      any = true;
+    }
   }
-  return true;
+  return any;
+}
+
+bool WipeLinuxInstallForReinstall() {
+  // Legacy entry: wipe Arch slot only (Ubuntu sibling preserved).
+  return WipeLinuxSlotForReinstall("psxitarch");
 }

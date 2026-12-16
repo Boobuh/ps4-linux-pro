@@ -1,10 +1,20 @@
 #!/bin/sh
-# Timed Arch.img e2fsck before mount. Never stall boot forever.
+# Timed root-image e2fsck before mount. Never stall boot forever.
 # Requires musl e2fsck + libs in initramfs (/lib/libcom_err, libblkid, libuuid, …).
 #
 # NEVER-AGAIN: missing musl libs → rc=127 → EXT4 errors forever.
 # NEVER-AGAIN: skip marker must not win over force (corruption repair).
-IMG=/ps4hdd/home/Arch.img
+# Multi-slot: checks active Arch.img or Ubuntu.img (see ps4-linux-slot.sh).
+
+# shellcheck disable=SC1091
+[ -f /bin/ps4-linux-slot.sh ] && . /bin/ps4-linux-slot.sh
+if command -v ps4_slot_load_intent >/dev/null 2>&1; then
+	ps4_slot_load_intent
+	IMG=${PS4_ACTIVE_IMG:-/ps4hdd/home/Arch.img}
+else
+	IMG=/ps4hdd/home/Arch.img
+fi
+
 LOG=/ps4hdd/system/boot/ps4-e2fsck.log
 FORCE=/ps4hdd/system/boot/ps4-arch-e2fsck-force
 DONE=/ps4hdd/system/boot/ps4-arch-e2fsck-done

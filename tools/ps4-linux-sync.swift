@@ -444,7 +444,18 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
     let etcDir = work.appendingPathComponent("etc", isDirectory: true)
     try FileManager.default.createDirectory(at: etcDir, withIntermediateDirectories: true)
     let revStamp = etcDir.appendingPathComponent("ps4-linux-install-hdd.rev")
-    try "8\n".write(to: revStamp, atomically: true, encoding: .utf8)
+    // Keep in sync with InstallHddScriptGuard.scriptRevision (PS4LinuxCore).
+    try "9\n".write(to: revStamp, atomically: true, encoding: .utf8)
+
+    let slotOverlay = cfg.assetRoot.appendingPathComponent("overlays/bin/ps4-linux-slot.sh")
+    let slotDest = work.appendingPathComponent("bin/ps4-linux-slot.sh")
+    if FileManager.default.fileExists(atPath: slotOverlay.path) {
+        if FileManager.default.fileExists(atPath: slotDest.path) {
+            try FileManager.default.removeItem(at: slotDest)
+        }
+        try FileManager.default.copyItem(at: slotOverlay, to: slotDest)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: slotDest.path)
+    }
 
     let uiOverlay = cfg.assetRoot.appendingPathComponent("overlays/bin/ps4-linux-ui.sh")
     let uiDest = work.appendingPathComponent("bin/ps4-linux-ui.sh")
@@ -1408,6 +1419,17 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
     // Keep local prepare default in sync for next pack
     try dualArgs.write(to: bootargs, atomically: true, encoding: .utf8)
     try ftpUpload(local: arch, remotePath: "\(user)/arch.tar.xz", host: cfg.host, port: cfg.port)
+    let ubuntuTar = cfg.assetRoot.appendingPathComponent("ubuntu.tar.xz")
+    if FileManager.default.fileExists(atPath: ubuntuTar.path) {
+        let ub = fileSize(ubuntuTar)
+        guard ub > 200_000_000 else {
+            throw SyncError.message("ubuntu.tar.xz too small (\(ub) B) — rebuild with scripts/build-ubuntu-baikal-rootfs.sh")
+        }
+        try ftpUpload(local: ubuntuTar, remotePath: "\(user)/ubuntu.tar.xz", host: cfg.host, port: cfg.port)
+        print("Uploaded ubuntu.tar.xz (\(ub) B) for Baikal multi-slot install")
+    } else {
+        print("NOTE: ubuntu.tar.xz missing — run bash scripts/build-ubuntu-baikal-rootfs.sh to enable Ubuntu slot")
+    }
     try ftpUpload(local: installGBFile, remotePath: "\(user)/ps4-install-gb.txt", host: cfg.host, port: cfg.port)
     try ftpUpload(local: installGBFile, remotePath: "\(data)/ps4-install-gb.txt", host: cfg.host, port: cfg.port)
 

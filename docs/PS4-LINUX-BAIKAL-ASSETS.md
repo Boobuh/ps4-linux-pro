@@ -52,7 +52,8 @@ See **`downloads/ps4-linux-baikal/README.md`** for file layout.
 5. **Setup new install** — confirms wipe of **Arch.img** then kexec (full reinstall).
 6. **Input:** TV **Up/Down** navigate; **Right** = Cross/OK, **Left** = Circle/Back (Bravia Sync). **Options**/Triangle **`0x1000`** ignored. DualShock **Cross**/Circle unchanged. Hold Down ~1s still works as confirm fallback. No `scePadReadStateExt` (CE-34878-0).
 7. **Download kernel** — **Kernel** menu lists feeRnt (and legacy) **bzImage**s filtered by **detected southbridge** (`PlatformDetect` → Baikal / Belize / Aeolia). HTTPS download installs to **`/data/linux/boot/bzImage`** and mirrors **`/user/system/boot/bzImage`** (+ `ps4-kernel-id.txt` on both). Catalog: `KernelCatalog.cpp` (`*` = recommended). **initramfs** still comes from Mac **`ps4-linux-sync`** (custom install overlay).
-8. **Boot stack check** — before kexec, app verifies **`bzImage`** (≥ 8 MB, ≤ ~22 MB / catalog range) and **`initramfs.cpio.gz`** (≥ 3 MB) under **`/data/linux/boot/`**. Mac: **`swift tools/ps4-linux-console-cycle.swift status`** prints the same sizes over FTP.
+8. **Distro / install mode** — **Distro** = `psxitarch` (`Arch.img`) or **Ubuntu** (`Ubuntu.img` + `ubuntu.tar.xz`). **Install mode** = **Replace** (wipe target slot only) or **Allocate new slot** (second sparse image; sibling kept). Active boot slot: `ps4-linux-active-slot.txt`. See `docs/PS4-LINUX-UBUNTU-BAIKAL.md`.
+9. **Boot stack check** — before kexec, app verifies **`bzImage`** (≥ 8 MB, ≤ ~22 MB / catalog range) and **`initramfs.cpio.gz`** (≥ 3 MB) under **`/data/linux/boot/`**. Mac: **`swift tools/ps4-linux-console-cycle.swift status`** prints the same sizes over FTP.
 
 The app sends the loader via **GoldHEN port 9090/9021**, not in-process ELF (avoids CE-34878 when opening the system menu).
 

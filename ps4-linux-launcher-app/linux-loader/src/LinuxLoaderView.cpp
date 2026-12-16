@@ -260,37 +260,52 @@ void LinuxLoaderView::OpenInstallGbPicker() {
   }
 }
 
-int LinuxLoaderView::MainMenuCount() const { return m_Install.IsReady() ? 7 : 6; }
+int LinuxLoaderView::MainMenuCount() const {
+  // Ready: Run, New install, Distro, Mode, [Boot slot], Size, VRAM, Display, Kernel, Refresh
+  // Fresh: Install, Distro, Mode, Size, VRAM, Display, Kernel, Refresh
+  if (m_Install.IsReady()) {
+    return m_Install.HasBothSlots() ? 10 : 9;
+  }
+  return 8;
+}
 
 LinuxLoaderView::MainMenuAction LinuxLoaderView::ActionForMenuIndex(int index) const {
   if (m_Install.IsReady()) {
-    switch (index) {
-    case 0:
+    int i = 0;
+    if (index == i++)
       return MainMenuAction::PrimaryLaunch;
-    case 1:
+    if (index == i++)
       return MainMenuAction::NewInstallWipe;
-    case 2:
+    if (index == i++)
+      return MainMenuAction::Distro;
+    if (index == i++)
+      return MainMenuAction::InstallMode;
+    if (m_Install.HasBothSlots() && index == i++)
+      return MainMenuAction::BootSlot;
+    if (index == i++)
       return MainMenuAction::InstallGb;
-    case 3:
+    if (index == i++)
       return MainMenuAction::Vram;
-    case 4:
+    if (index == i++)
       return MainMenuAction::BootDisplay;
-    case 5:
+    if (index == i++)
       return MainMenuAction::Kernel;
-    default:
-      return MainMenuAction::Refresh;
-    }
+    return MainMenuAction::Refresh;
   }
   switch (index) {
   case 0:
     return MainMenuAction::PrimaryLaunch;
   case 1:
-    return MainMenuAction::InstallGb;
+    return MainMenuAction::Distro;
   case 2:
-    return MainMenuAction::Vram;
+    return MainMenuAction::InstallMode;
   case 3:
-    return MainMenuAction::BootDisplay;
+    return MainMenuAction::InstallGb;
   case 4:
+    return MainMenuAction::Vram;
+  case 5:
+    return MainMenuAction::BootDisplay;
+  case 6:
     return MainMenuAction::Kernel;
   default:
     return MainMenuAction::Refresh;
@@ -315,8 +330,26 @@ void LinuxLoaderView::BuildMenuLine(int index, bool selected, std::string &outLi
     }
     break;
   case MainMenuAction::NewInstallWipe:
-    title = "Setup new install (wipes Arch.img)";
+    if (m_Config.installMode == InstallModeKind::NewSlot) {
+      title = "Install to new slot (keeps other image)";
+    } else {
+      title = m_Config.distro == DistroKind::Ubuntu ? "Replace Ubuntu.img"
+                                                    : "Replace Arch.img (psxitarch)";
+    }
     break;
+  case MainMenuAction::Distro:
+    outLine = std::string("Distro — ") + m_Config.DistroLabel();
+    return;
+  case MainMenuAction::InstallMode:
+    outLine = std::string("Install mode — ") + m_Config.InstallModeLabel();
+    return;
+  case MainMenuAction::BootSlot: {
+    const char *slot = m_Install.activeSlot.empty() ? "psxitarch" : m_Install.activeSlot.c_str();
+    char line[96];
+    std::snprintf(line, sizeof(line), "Boot slot — %s", slot);
+    outLine = line;
+    return;
+  }
   case MainMenuAction::InstallGb:
     title = "Install partition size";
     std::snprintf(detail, sizeof(detail), " — %d GB", m_Config.archGb);
@@ -415,7 +448,8 @@ int LinuxLoaderView::UpdateSubScreen() {
   const int pickerRowY0 = 170;
   const int rowStep = PS4LINUX_MENU_ROW_H + PS4LINUX_MENU_ROW_GAP;
   if (m_SubScreen == SubScreen::PickInstallGb || m_SubScreen == SubScreen::PickVram ||
-      m_SubScreen == SubScreen::PickKernel) {
+      m_SubScreen == SubScreen::PickKernel || m_SubScreen == SubScreen::PickDistro ||
+      m_SubScreen == SubScreen::PickInstallMode || m_SubScreen == SubScreen::PickBootSlot) {
     TickSelectionHighlight(static_cast<float>(pickerRowY0 + m_PickerSelected * rowStep));
   }
 
@@ -429,9 +463,11 @@ int LinuxLoaderView::UpdateSubScreen() {
       m_SubScreen = SubScreen::None;
       ResetSelectionHighlight();
       m_App->Ctrl->ConsumeMenuConfirm();
-      BeginLaunchBlockUi("Preparing fresh internal HDD install…");
+      BeginLaunchBlockUi("Preparing internal HDD install…");
       m_Launching = true;
-      LaunchLinuxPayload(LaunchIntent::Reinstall);
+      const LaunchIntent intent =
+          (m_Config.installMode == InstallModeKind::NewSlot) ? LaunchIntent::Install : LaunchIntent::Reinstall;
+      LaunchLinuxPayload(intent);
       m_Launching = false;
     }
     return 0;
@@ -468,6 +504,9 @@ int LinuxLoaderView::UpdateSubScreen() {
     pickerCount = kArchPickerCount;
   } else if (m_SubScreen == SubScreen::PickKernel) {
     pickerCount = KernelPickerCount();
+  } else if (m_SubScreen == SubScreen::PickDistro || m_SubScreen == SubScreen::PickInstallMode ||
+             m_SubScreen == SubScreen::PickBootSlot) {
+    pickerCount = 2;
   }
 
   if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_UP) && m_PickerSelected > 0) {
@@ -483,6 +522,34 @@ int LinuxLoaderView::UpdateSubScreen() {
   }
   APP_LOG_INFO("Submenu confirm sub=%d picker=%d", static_cast<int>(m_SubScreen), m_PickerSelected);
   m_App->Ctrl->ConsumeMenuConfirm();
+
+  if (m_SubScreen == SubScreen::PickDistro) {
+    m_Config.distro = (m_PickerSelected == 1) ? DistroKind::Ubuntu : DistroKind::Psxitarch;
+    // Default: installing Ubuntu beside existing Arch → new_slot.
+    if (m_Config.distro == DistroKind::Ubuntu && m_Install.archSlotReady) {
+      m_Config.installMode = InstallModeKind::NewSlot;
+    }
+    PersistConfigChoice(m_Config.DistroLabel().c_str());
+    m_SubScreen = SubScreen::None;
+    ResetSelectionHighlight();
+    return 0;
+  }
+  if (m_SubScreen == SubScreen::PickInstallMode) {
+    m_Config.installMode = (m_PickerSelected == 1) ? InstallModeKind::NewSlot : InstallModeKind::Replace;
+    PersistConfigChoice(m_Config.InstallModeLabel().c_str());
+    m_SubScreen = SubScreen::None;
+    ResetSelectionHighlight();
+    return 0;
+  }
+  if (m_SubScreen == SubScreen::PickBootSlot) {
+    m_Config.activeSlot = (m_PickerSelected == 1) ? DistroKind::Ubuntu : DistroKind::Psxitarch;
+    (void)m_Config.WriteDistroMarkers();
+    PersistConfigChoice(LinuxBootConfig::DistroId(m_Config.activeSlot));
+    RefreshPaths();
+    m_SubScreen = SubScreen::None;
+    ResetSelectionHighlight();
+    return 0;
+  }
 
   if (m_SubScreen == SubScreen::PickInstallGb) {
     if (m_PickerSelected == kArchPickerCustomIndex) {
@@ -527,14 +594,20 @@ int LinuxLoaderView::RenderSubScreen() {
   const int menuW = m_App->Graph->GetScreenWidth() - (BORDER_X * 2);
 
   if (m_SubScreen == SubScreen::ConfirmReinstall) {
-    drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 80, HEADER_FONT_SIZE, "Wipe and reinstall?",
-                            titleC);
+    const bool newSlot = m_Config.installMode == InstallModeKind::NewSlot;
+    drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 80, HEADER_FONT_SIZE,
+                            newSlot ? "Allocate new slot?" : "Replace slot and reinstall?", titleC);
     m_App->Graph->SetFontSize(m_App->Res->m_Typefaces, DEFAULT_FONT_SIZE);
-    drawMenuRow(m_App->Graph, m_App->Res, BORDER_X, 160, menuW, "Deletes /user/home/Arch.img and install logs.", false,
-                hi, dim);
+    if (newSlot) {
+      drawMenuRow(m_App->Graph, m_App->Res, BORDER_X, 160, menuW,
+                  "Creates Ubuntu.img / Arch.img at chosen GB — sibling image kept.", false, hi, dim);
+    } else {
+      drawMenuRow(m_App->Graph, m_App->Res, BORDER_X, 160, menuW,
+                  "Deletes only the target slot image (sibling slot preserved).", false, hi, dim);
+    }
     drawMenuRow(m_App->Graph, m_App->Res, BORDER_X, 160 + PS4LINUX_MENU_ROW_H + PS4LINUX_MENU_ROW_GAP, menuW,
                 "Next boot runs a full install at your chosen GB size.", false, hi, dim);
-    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, 300, menuW, "OK/Cross: wipe and install", hi);
+    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, 300, menuW, "OK/Cross: continue", hi);
     drawHintRow(m_App->Graph, m_App->Res, BORDER_X, 300 + PS4LINUX_HINT_ROW_H + PS4LINUX_MENU_ROW_GAP, menuW,
                 "Circle: cancel", dim);
     return 0;
@@ -558,6 +631,12 @@ int LinuxLoaderView::RenderSubScreen() {
     title = "Install partition size";
   } else if (m_SubScreen == SubScreen::PickKernel) {
     title = "Download kernel";
+  } else if (m_SubScreen == SubScreen::PickDistro) {
+    title = "Distro";
+  } else if (m_SubScreen == SubScreen::PickInstallMode) {
+    title = "Install mode";
+  } else if (m_SubScreen == SubScreen::PickBootSlot) {
+    title = "Boot slot";
   }
   drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 80, HEADER_FONT_SIZE, title, titleC);
   m_App->Graph->SetFontSize(m_App->Res->m_Typefaces, DEFAULT_FONT_SIZE - 2);
@@ -573,6 +652,12 @@ int LinuxLoaderView::RenderSubScreen() {
                     m_Platform.southbridgeName.c_str());
     }
     subtitle = kernelSubtitle;
+  } else if (m_SubScreen == SubScreen::PickDistro) {
+    subtitle = "Ubuntu installs to Ubuntu.img; psxitarch uses Arch.img.";
+  } else if (m_SubScreen == SubScreen::PickInstallMode) {
+    subtitle = "Replace = wipe target slot. New slot = allocate second image.";
+  } else if (m_SubScreen == SubScreen::PickBootSlot) {
+    subtitle = "Which installed image to mount next boot.";
   }
   drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 118, DEFAULT_FONT_SIZE - 2, subtitle, dim);
 
@@ -583,6 +668,9 @@ int LinuxLoaderView::RenderSubScreen() {
     pickerCount = kArchPickerCount;
   } else if (m_SubScreen == SubScreen::PickKernel) {
     pickerCount = KernelPickerCount();
+  } else if (m_SubScreen == SubScreen::PickDistro || m_SubScreen == SubScreen::PickInstallMode ||
+             m_SubScreen == SubScreen::PickBootSlot) {
+    pickerCount = 2;
   }
 
   std::vector<std::string> pickerLines;
@@ -591,6 +679,12 @@ int LinuxLoaderView::RenderSubScreen() {
     char label[96];
     if (m_SubScreen == SubScreen::PickKernel) {
       std::snprintf(label, sizeof(label), "%s", KernelPickerEntry(i).title);
+    } else if (m_SubScreen == SubScreen::PickDistro) {
+      std::snprintf(label, sizeof(label), "%s", i == 0 ? "psxitarch (Arch)" : "Ubuntu 24.04 XFCE");
+    } else if (m_SubScreen == SubScreen::PickInstallMode) {
+      std::snprintf(label, sizeof(label), "%s", i == 0 ? "Replace existing slot" : "Allocate new slot (keep other)");
+    } else if (m_SubScreen == SubScreen::PickBootSlot) {
+      std::snprintf(label, sizeof(label), "%s", i == 0 ? "psxitarch (Arch.img)" : "ubuntu (Ubuntu.img)");
     } else if (m_SubScreen == SubScreen::PickInstallGb) {
       if (i == kArchPickerCustomIndex) {
         std::snprintf(label, sizeof(label), "Custom (fine-tune, min %d GB)", LinuxBootConfig::kArchGbMin);
@@ -752,12 +846,18 @@ bool LinuxLoaderView::LaunchLinuxPayload(LaunchIntent intent) {
   }
 
   if (intent == LaunchIntent::Reinstall) {
-    m_LaunchPhaseLine = "Removing old Arch.img for fresh install…";
-    if (!WipeLinuxInstallForReinstall()) {
-      APP_LOG_ERROR("LaunchLinux: wipe for reinstall failed");
-      EndLaunchBlockUiFailed("Could not delete Arch.img — check GoldHEN FTP paths");
-      return false;
+    m_LaunchPhaseLine = "Removing target slot image for replace…";
+    if (m_Config.installMode == InstallModeKind::Replace) {
+      if (!WipeLinuxSlotForReinstall(LinuxBootConfig::DistroId(m_Config.distro))) {
+        APP_LOG_ERROR("LaunchLinux: wipe for reinstall failed");
+        EndLaunchBlockUiFailed("Could not delete target image — check GoldHEN FTP paths");
+        return false;
+      }
+    } else {
+      APP_LOG_INFO("LaunchLinux: new_slot — skipping wipe of sibling image");
     }
+    // Boot the distro we are installing.
+    m_Config.activeSlot = m_Config.distro;
     RefreshPaths();
   }
 
@@ -920,6 +1020,24 @@ int LinuxLoaderView::Update() {
     return 0;
   case MainMenuAction::Kernel:
     OpenKernelPicker();
+    m_App->Ctrl->ConsumeMenuConfirm();
+    return 0;
+  case MainMenuAction::Distro:
+    ResetSelectionHighlight();
+    m_SubScreen = SubScreen::PickDistro;
+    m_PickerSelected = (m_Config.distro == DistroKind::Ubuntu) ? 1 : 0;
+    m_App->Ctrl->ConsumeMenuConfirm();
+    return 0;
+  case MainMenuAction::InstallMode:
+    ResetSelectionHighlight();
+    m_SubScreen = SubScreen::PickInstallMode;
+    m_PickerSelected = (m_Config.installMode == InstallModeKind::NewSlot) ? 1 : 0;
+    m_App->Ctrl->ConsumeMenuConfirm();
+    return 0;
+  case MainMenuAction::BootSlot:
+    ResetSelectionHighlight();
+    m_SubScreen = SubScreen::PickBootSlot;
+    m_PickerSelected = (m_Install.activeSlot == "ubuntu") ? 1 : 0;
     m_App->Ctrl->ConsumeMenuConfirm();
     return 0;
   case MainMenuAction::Refresh:

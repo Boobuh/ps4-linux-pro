@@ -43,10 +43,23 @@ private:
   uint64_t m_LaunchBlockStart;
   int m_MenuIndex;
 
-  enum class SubScreen { None, PickInstallGb, PickVram, PickKernel, AdjustInstallGb, ConfirmReinstall };
+  enum class SubScreen {
+    None,
+    PickInstallGb,
+    PickVram,
+    PickKernel,
+    PickDistro,
+    PickInstallMode,
+    PickBootSlot,
+    AdjustInstallGb,
+    ConfirmReinstall
+  };
   enum class MainMenuAction {
     PrimaryLaunch,
     NewInstallWipe,
+    Distro,
+    InstallMode,
+    BootSlot,
     InstallGb,
     Vram,
     BootDisplay,

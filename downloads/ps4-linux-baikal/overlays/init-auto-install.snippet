@@ -1,0 +1,488 @@
+# FULL permissions + auto-install / boot Arch.img
+# Splash-first: start marker to kmsg/file only (HDMI console after P5 for logs).
+printf 'ps4-linux: Arch boot path start\n' >/dev/kmsg 2>/dev/null || true
+umask 000
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+# Shared ensure helpers — check exists BEFORE create; never recreate existing paths
+PS4_BOOT_PATHS_SOURCED=1
+if [ -f /bin/ps4-boot-paths.sh ]; then
+	. /bin/ps4-boot-paths.sh
+else
+	ps4_ensure_dir() {
+		for _d in "$@"; do
+			[ -n "$_d" ] || continue
+			if [ -e "$_d" ] || [ -L "$_d" ] || [ -d "$_d" ]; then
+				[ -d "$_d" ] && chmod 0777 "$_d" 2>/dev/null || true
+				continue
+			fi
+			mkdir -p "$_d" >/dev/null 2>&1 || true
+			[ -d "$_d" ] && chmod 0777 "$_d" 2>/dev/null || true
+		done
+	}
+	ps4_mkdir() { ps4_ensure_dir "$@"; }
+	ps4_ensure_parent() { _f=$1; _dir=${_f%/*}; [ -n "$_dir" ] && [ "$_dir" != "$_f" ] && ps4_ensure_dir "$_dir"; }
+	ps4_ensure_file() { _path=$1; [ -e "$_path" ] && return 0; ps4_ensure_parent "$_path"; [ -e "$_path" ] && return 0; : >>"$_path" 2>/dev/null || true; chmod a+rw "$_path" 2>/dev/null || true; }
+	ps4_ensure_node() { _path=$1; [ -e "$_path" ] && return 0; ps4_ensure_parent "$_path"; [ -e "$_path" ] && return 0; mknod -m "${5:-666}" "$_path" "$2" "$3" "$4" 2>/dev/null || true; }
+	ps4_write() { _path=$1; shift; ps4_ensure_parent "$_path"; printf '%s\n' "$*" >"$_path" 2>/dev/null || true; chmod a+rw "$_path" 2>/dev/null || true; }
+	ps4_append() { _path=$1; shift; ps4_ensure_parent "$_path"; printf '%s\n' "$*" >>"$_path" 2>/dev/null || true; chmod a+rw "$_path" 2>/dev/null || true; }
+	ps4_filesize() { _f=$1; [ -n "$_f" ] && [ -f "$_f" ] || { echo 0; return 0; }; _s=$(wc -c "$_f" 2>/dev/null | tr -s ' \t' ' '); _s=${_s# }; echo "${_s%% *}"; }
+	ps4_chmod_existing() { _mode=$1; shift; for _p in "$@"; do [ -e "$_p" ] && chmod "$_mode" "$_p" 2>/dev/null || true; done; }
+	ps4_ensure_boot_tree() {
+		ps4_ensure_dir /dev /run /tmp /proc /sys /etc/ps4-splash /ps4hdd/system/boot /data/linux/boot /var/lib/ps4-linux-boot /var/run
+		ps4_ensure_node /dev/null c 1 3 666
+		ps4_ensure_node /dev/zero c 1 5 666
+	}
+fi
+# Lightweight — do NOT remount proc/sys/dev (already up); do NOT cp 6MB initramfs.
+ps4_ensure_dir /ps4hdd/system/boot /data/linux/boot /run /tmp
+HEALTH=/ps4hdd/system/boot/ps4-boot-health
+LIVE=/ps4hdd/system/boot/initramfs.cpio.gz
+[ -s /data/linux/boot/initramfs.cpio.gz ] && LIVE=/data/linux/boot/initramfs.cpio.gz
+LOOP_COUNT_FILE=/ps4hdd/system/boot/ps4-boot-loop-count
+LOOP_COUNT_DATA=/data/linux/boot/ps4-boot-loop-count
+MAX_BOOT_LOOPS=3
+PREV_HEALTH=$(cat "$HEALTH" 2>/dev/null | tr -d ' \n\r\t')
+[ -n "$PREV_HEALTH" ] || PREV_HEALTH=$(cat /data/linux/boot/ps4-boot-health 2>/dev/null | tr -d ' \n\r\t')
+LKG=""
+[ -s /ps4hdd/system/boot/initramfs.cpio.gz.known-good ] && LKG=/ps4hdd/system/boot/initramfs.cpio.gz.known-good
+[ -z "$LKG" ] && [ -s /data/linux/boot/initramfs.cpio.gz.known-good ] && LKG=/data/linux/boot/initramfs.cpio.gz.known-good
+health_set() {
+	ps4_ensure_dir /ps4hdd/system/boot /data/linux/boot
+	ps4_write "$HEALTH" "$1"
+	ps4_write /data/linux/boot/ps4-boot-health "$1"
+}
+ps4_status() {
+	ps4_ensure_dir /run
+	ps4_write /run/ps4-boot-status "$*"
+	[ -x /bin/ps4-fbstatus.sh ] && /bin/ps4-fbstatus.sh set "$*" 2>/dev/null || true
+}
+loop_get() {
+	_c=$(cat "$LOOP_COUNT_FILE" 2>/dev/null | tr -d ' \n\r\t')
+	[ -n "$_c" ] || _c=$(cat "$LOOP_COUNT_DATA" 2>/dev/null | tr -d ' \n\r\t')
+	case $_c in ''|*[!0-9]*) _c=0 ;; esac
+	echo "$_c"
+}
+loop_set() {
+	ps4_ensure_dir /ps4hdd/system/boot /data/linux/boot
+	ps4_write "$LOOP_COUNT_FILE" "$1"
+	ps4_write "$LOOP_COUNT_DATA" "$1"
+}
+ps4_fail_log() {
+	ps4_append /ps4hdd/system/boot/ps4-boot-fail.log "$*"
+	ps4_append /data/linux/boot/ps4-boot-fail.log "$*"
+}
+ps4_blog() {
+	_blog=${INIT_LOG:-/ps4hdd/system/boot/ps4-initramfs-console.log}
+	ps4_ensure_parent "$_blog"
+	printf '%s\n' "$*" >>"$_blog" 2>/dev/null || true
+	# Splash-first: HDMI console only after /run/ps4-console-live (P5 logs handoff).
+	if [ -f /run/ps4-console-live ]; then
+		printf '%s\n' "$*" >/dev/console 2>/dev/null || printf '%s\n' "$*" || true
+		ps4_ensure_dir /run
+		ps4_write /run/ps4-boot-status "$*"
+	elif [ "${PS4_BOOT_DISPLAY:-}" = "logs" ]; then
+		ps4_ensure_dir /run
+		ps4_write /run/ps4-boot-status "$*"
+	else
+		ps4_status "$*"
+	fi
+}
+# NEVER-AGAIN 2026-12-16: initramfs post-UFS "failsafe" (LKG cmp/cp/Orbis reboot)
+# made Boot worse than stock — freeze/flash/XMB. Working builds skipped this UX.
+# Health file only; Arch-side heal/failsafe can still repair configs later.
+# Splash-first: never dump status to HDMI console here (file/kmsg only).
+printf 'ps4-linux: health=%s — e2fsck/Arch next (no LKG step)\n' "${PREV_HEALTH:-empty}" >/dev/kmsg 2>/dev/null || true
+if [ "$PREV_HEALTH" = "SUCCESS" ]; then
+	rm -f /ps4hdd/system/boot/ps4-NEED_REPAIR /data/linux/boot/ps4-NEED_REPAIR 2>/dev/null || true
+fi
+loop_set 0
+ps4_write /ps4hdd/system/boot/ps4-boot-watchdog-sec.txt "300"
+ps4_write /data/linux/boot/ps4-boot-watchdog-sec.txt "300"
+health_set BOOTING
+printf 'ps4-linux: cmdline=%s\n' "$(cat /proc/cmdline 2>/dev/null)" >/dev/kmsg 2>/dev/null || true
+
+
+# PS4_BOOT_ORDER:P4 — display products are SEPARATE (ps4-boot-display.sh).
+#   logs  → apply-logs (console from t=0; never touches splash tuning)
+#   anim  → apply-anim (splash only; tune frames/fps in ps4-init-splash.sh)
+if [ -x /bin/ps4-boot-display.sh ]; then
+	PS4_BOOT_DISPLAY=$(/bin/ps4-boot-display.sh resolve)
+	export PS4_BOOT_DISPLAY
+	/bin/ps4-boot-display.sh apply >/dev/null 2>&1 || true
+else
+	# Minimal fallback if script missing from old initramfs
+	PS4_BOOT_DISPLAY=animation
+	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && PS4_BOOT_DISPLAY=logs
+	export PS4_BOOT_DISPLAY
+fi
+
+ps4_ensure_dir /ps4hdd/system/boot /data/linux/boot /run /tmp
+INIT_LOG=/ps4hdd/system/boot/ps4-initramfs-console.log
+ps4_ensure_parent "$INIT_LOG"
+: >>"$INIT_LOG" 2>/dev/null || INIT_LOG=/tmp/ps4-initramfs-console.log
+ps4_ensure_parent "$INIT_LOG"
+: >>"$INIT_LOG" 2>/dev/null || true
+: >"$INIT_LOG" 2>/dev/null || true
+
+ps4_blog "starting boot (display=${PS4_BOOT_DISPLAY})..."
+if command -v ps4_watchdog_start_postufs >/dev/null 2>&1; then
+	ps4_watchdog_start_postufs 300
+elif [ -x /bin/ps4-boot-watchdog.sh ]; then
+	if command -v ps4_watchdog_handoff_kill >/dev/null 2>&1; then
+		ps4_watchdog_handoff_kill
+		ps4_watchdog_cancel_clear
+	else
+		touch /run/ps4-boot-watchdog-cancel 2>/dev/null || true
+		[ -f /run/ps4-boot-watchdog-early.pid ] && kill "$(cat /run/ps4-boot-watchdog-early.pid)" 2>/dev/null || true
+		[ -f /run/ps4-boot-watchdog.pid ] && kill "$(cat /run/ps4-boot-watchdog.pid)" 2>/dev/null || true
+		rm -f /run/ps4-boot-watchdog-cancel /run/ps4-boot-success \
+			/ps4hdd/system/boot/ps4-boot-watchdog-cancel \
+			/data/linux/boot/ps4-boot-watchdog-cancel 2>/dev/null || true
+	fi
+	PS4_WATCHDOG_SEC=300 /bin/ps4-boot-watchdog.sh >/dev/null 2>&1 &
+	echo $! >/run/ps4-boot-watchdog.pid 2>/dev/null || true
+fi
+
+# NEVER-AGAIN: no SSH/dropbear during initramfs boot (spam, /dev/null races, wasted time).
+# Distro sshd after desktop is fine; do not start networking SSH here.
+
+# Multi-slot: honor app install/reinstall even when Arch.img already exists.
+# shellcheck disable=SC1091
+[ -f /bin/ps4-linux-slot.sh ] && . /bin/ps4-linux-slot.sh
+if command -v ps4_slot_load_intent >/dev/null 2>&1; then
+	ps4_slot_load_intent
+else
+	PS4_LAUNCH_INTENT=
+	PS4_ACTIVE_IMG=/ps4hdd/home/Arch.img
+	PS4_DISTRO=psxitarch
+fi
+
+case "$PS4_LAUNCH_INTENT" in
+install|reinstall)
+	touch /run/ps4-splash-stop 2>/dev/null || true
+	ps4_blog "intent=${PS4_LAUNCH_INTENT} distro=${PS4_DISTRO} — starting installer"
+	[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh warn "installing ${PS4_DISTRO}…" || true
+	[ -e /proc/sys/kernel/printk ] && printf '%s' '4' >/proc/sys/kernel/printk || true
+	exec sh /bin/install-HDD.sh
+	;;
+esac
+
+PS4_ROOT_IMG=${PS4_ACTIVE_IMG:-/ps4hdd/home/Arch.img}
+if [ ! -f "$PS4_ROOT_IMG" ]; then
+	# Fall back to any existing slot before forcing install.
+	if [ -f /ps4hdd/home/Arch.img ]; then
+		PS4_ROOT_IMG=/ps4hdd/home/Arch.img
+		PS4_ACTIVE_SLOT=psxitarch
+	elif [ -f /ps4hdd/home/Ubuntu.img ]; then
+		PS4_ROOT_IMG=/ps4hdd/home/Ubuntu.img
+		PS4_ACTIVE_SLOT=ubuntu
+	fi
+fi
+if [ ! -f "$PS4_ROOT_IMG" ]; then
+	touch /run/ps4-splash-stop 2>/dev/null || true
+	ps4_blog "no root image — installer"
+	[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh warn "no root image — starting installer" || true
+	[ -e /proc/sys/kernel/printk ] && printf '%s' '4' >/proc/sys/kernel/printk || true
+	exec sh /bin/install-HDD.sh
+fi
+
+# Timed e2fsck only (never -f on 100GB in init — that hung splash forever).
+ps4_status "e2fsck ${PS4_ROOT_IMG##*/}..."
+ps4_blog "e2fsck ${PS4_ROOT_IMG}..."
+if [ -x /bin/ps4-e2fsck-arch.sh ]; then
+	/bin/ps4-e2fsck-arch.sh >>"$INIT_LOG" 2>&1 && ps4_blog "e2fsck done" || ps4_blog "e2fsck finished (non-fatal)"
+fi
+# Splash-first: keep hush through e2fsck/mount; P5 raises console for logs mode.
+[ -e /proc/sys/kernel/printk ] && printf '0 4 1 7' >/proc/sys/kernel/printk || true
+[ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh printk || true
+
+# Mount active slot image RW — on failure STOP (do not keep animating / fall through)
+ps4_blog "mounting ${PS4_ROOT_IMG}..."
+if ! mount -o rw,loop,errors=continue "$PS4_ROOT_IMG" /newroot 2>>"$INIT_LOG"; then
+	if ! mount -o rw,loop "$PS4_ROOT_IMG" /newroot 2>>"$INIT_LOG"; then
+		touch /run/ps4-splash-stop 2>/dev/null || true
+		health_set FAILED
+		ps4_blog "FAIL: cannot mount ${PS4_ROOT_IMG}"
+		[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fail "cannot mount root image — STOPPED"
+		while true; do sleep 60; done
+	fi
+fi
+mount -o remount,rw,errors=continue /newroot 2>>"$INIT_LOG" || mount -o remount,rw /newroot 2>>"$INIT_LOG" || true
+ps4_blog "root image mounted (${PS4_ROOT_IMG})"
+if [ ! -d /newroot/etc ] && [ ! -d /newroot/sbin ] && [ ! -d /newroot/usr ]; then
+	touch /run/ps4-splash-stop 2>/dev/null || true
+	health_set FAILED
+	ps4_blog "FAIL: root image empty/corrupt"
+	[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fail "root image mounted but empty/corrupt — STOPPED"
+	while true; do sleep 60; done
+fi
+ps4_ensure_dir /newroot /newroot/tmp /newroot/etc /newroot/usr/local/sbin /newroot/var/log
+[ -d /newroot/home/psxita ] && ps4_ensure_dir /newroot/home/psxita
+[ -d /newroot/home/ps4linux ] && ps4_ensure_dir /newroot/home/ps4linux
+chmod 1777 /newroot/tmp 2>/dev/null || true
+
+# NEVER-AGAIN 2026-12-16: MINIMAL heal only (psxitarch). Ubuntu gets fstab-only heal.
+# Fat heal (failsafe repair/chroot, splash install, jwm patch, dual-net rewrite)
+# made Boot worse — freeze after "heal Xorg / home…", splash unmask, Orbis noise.
+# Keep ONLY: fstab continue, safe xserverrc, clear X junk, getty→startx hook, splash mask.
+if [ -d /newroot/home/psxita ] || { [ -d /newroot/etc ] && [ ! -f /newroot/etc/os-release ]; }; then
+	ps4_blog "heal (minimal)..."
+	ps4_ensure_dir /ps4hdd/system/boot /newroot/tmp
+	HEAL_LOG=/ps4hdd/system/boot/ps4-init-heal.log
+	ps4_ensure_parent "$HEAL_LOG"
+	: >"$HEAL_LOG" 2>/dev/null || HEAL_LOG=/newroot/tmp/ps4-init-heal.log
+	ps4_ensure_parent "$HEAL_LOG"
+	: >"$HEAL_LOG" 2>/dev/null || true
+	{
+	echo "=== ps4-linux: minimal heal (no failsafe/splash/jwm) ==="
+	# 1) Dirty root must not remount-ro
+	if [ -f /newroot/etc/fstab ]; then
+		sed -i 's/errors=remount-ro/errors=continue/g' /newroot/etc/fstab 2>/dev/null || true
+	fi
+	# 2) Clear stale X auth/logs (never chown -R)
+	ps4_ensure_dir /newroot/tmp /newroot/tmp/psxita-xdg/share/xorg \
+		/newroot/home/psxita/.local/share/xorg /newroot/etc/X11/xinit /newroot/usr/local/sbin
+	chmod 1777 /newroot/tmp /newroot/tmp/psxita-xdg/share/xorg 2>/dev/null || true
+	chmod 1777 /newroot/home/psxita/.local/share/xorg 2>/dev/null || true
+	rm -f /newroot/home/psxita/.Xauthority \
+		/newroot/home/psxita/.Xauthority-c \
+		/newroot/home/psxita/.Xauthority-l \
+		/newroot/home/psxita/.Xauthority-n \
+		/newroot/home/psxita/.local/share/xorg/Xorg.*.log \
+		/newroot/home/psxita/.local/share/xorg/Xorg.*.log.old \
+		/newroot/var/log/Xorg.*.log /newroot/var/log/Xorg.*.log.old \
+		/newroot/tmp/Xorg.*.log /newroot/tmp/serverauth.* 2>/dev/null || true
+	: >/newroot/home/psxita/.Xauthority
+	chmod 600 /newroot/home/psxita/.Xauthority
+	chown 1000:1000 /newroot/home/psxita /newroot/tmp/psxita-xdg \
+		/newroot/home/psxita/.Xauthority /newroot/home/psxita/.local \
+		/newroot/home/psxita/.local/share /newroot/home/psxita/.local/share/xorg 2>/dev/null || true
+	# 3) Real Xorg ELF — NEVER -logfile (wrap+logfile = freeze)
+	cat >/newroot/home/psxita/.xserverrc <<'XRC'
+#!/bin/sh
+XBIN=
+[ -x /usr/lib/Xorg ] && XBIN=/usr/lib/Xorg
+[ -z "$XBIN" ] && [ -x /usr/lib/xorg/Xorg ] && XBIN=/usr/lib/xorg/Xorg
+[ -z "$XBIN" ] && [ -x /usr/libexec/Xorg ] && XBIN=/usr/libexec/Xorg
+[ -z "$XBIN" ] && [ -x /usr/lib/xorg-server/Xorg ] && XBIN=/usr/lib/xorg-server/Xorg
+if [ -z "$XBIN" ] && [ -x /usr/bin/Xorg ]; then
+	case "$(head -c 4 /usr/bin/Xorg 2>/dev/null)" in
+	$'\x7fELF') XBIN=/usr/bin/Xorg ;;
+	esac
+fi
+[ -n "$XBIN" ] || XBIN=/usr/bin/X
+exec "$XBIN" -nolisten tcp "$@"
+XRC
+	cp -f /newroot/home/psxita/.xserverrc /newroot/etc/X11/xinit/xserverrc
+	chmod 755 /newroot/home/psxita/.xserverrc /newroot/etc/X11/xinit/xserverrc
+	chown 1000:1000 /newroot/home/psxita/.xserverrc
+	# 4) getty@tty1 autologin → startx-once (stock desktop path)
+	if [ -f /ps4hdd/system/boot/ps4-startx-once.sh ]; then
+		cp -f /ps4hdd/system/boot/ps4-startx-once.sh /newroot/home/psxita/.ps4-startx-once
+	elif [ -f /data/linux/boot/ps4-startx-once.sh ]; then
+		cp -f /data/linux/boot/ps4-startx-once.sh /newroot/home/psxita/.ps4-startx-once
+	elif [ -f /bin/ps4-startx-once.sh ]; then
+		cp -f /bin/ps4-startx-once.sh /newroot/home/psxita/.ps4-startx-once
+	else
+		printf '%s\n' '#!/bin/bash' \
+			'echo "startx-once: enter" >>/ps4hdd/system/boot/ps4-startx.log' \
+			'exec startx -- /usr/lib/Xorg -nolisten tcp' \
+			>/newroot/home/psxita/.ps4-startx-once
+	fi
+	chmod 755 /newroot/home/psxita/.ps4-startx-once
+	chown 1000:1000 /newroot/home/psxita/.ps4-startx-once
+	for pf in /newroot/home/psxita/.bash_profile /newroot/home/psxita/.profile; do
+		if [ ! -f "$pf" ]; then
+			printf '%s\n' '[[ -f ~/.ps4-startx-once ]] && source ~/.ps4-startx-once' >"$pf"
+		else
+			sed -i 's/^[[:space:]]*startx/# startx (ps4)/' "$pf" 2>/dev/null || true
+			grep -q 'ps4-startx-once' "$pf" 2>/dev/null || \
+				printf '\n[[ -f ~/.ps4-startx-once ]] && source ~/.ps4-startx-once\n' >>"$pf"
+		fi
+		chown 1000:1000 "$pf" 2>/dev/null || true
+	done
+	ps4_ensure_dir /newroot/etc/systemd/system/getty@tty1.service.d
+	_agetty=/sbin/agetty
+	[ -x /newroot/usr/bin/agetty ] && _agetty=/usr/bin/agetty
+	cat >/newroot/etc/systemd/system/getty@tty1.service.d/override.conf <<GETTY
+[Service]
+ExecStart=
+ExecStart=-${_agetty} --autologin psxita --noclear %I \$TERM
+GETTY
+	rm -f /newroot/etc/systemd/system/getty@tty1.service 2>/dev/null || true
+	# 5) Mask units that steal seat / paint splash — do NOT run failsafe repair
+	ln -sf /dev/null /newroot/etc/systemd/system/ps4-desktop.service 2>/dev/null || true
+	rm -f /newroot/etc/systemd/system/multi-user.target.wants/ps4-desktop.service 2>/dev/null || true
+	if [ "$PS4_BOOT_DISPLAY" = "logs" ]; then
+		ln -sf /dev/null /newroot/etc/systemd/system/ps4-boot-splash.service 2>/dev/null || true
+		rm -f /newroot/etc/systemd/system/multi-user.target.wants/ps4-boot-splash.service \
+			/newroot/etc/systemd/system/graphical.target.wants/ps4-boot-splash.service 2>/dev/null || true
+		: >/ps4hdd/system/boot/ps4-no-boot-anim 2>/dev/null || true
+		: >/data/linux/boot/ps4-no-boot-anim 2>/dev/null || true
+		# Drop LKG splash so Arch failsafe boot cannot unmask
+		rm -f /newroot/var/lib/ps4-linux-boot/known-good/files/etc/systemd/system/ps4-boot-splash.service \
+			/newroot/var/lib/ps4-linux-boot/known-good/files/usr/local/sbin/ps4-boot-splash.sh 2>/dev/null || true
+	fi
+	# Thin helpers from HDD/initramfs
+	for _hf in ps4-desktop-pre.sh ps4-desktop-launch.sh ps4-startx-once.sh ps4-hush-console.sh; do
+		_src=
+		[ -f "/bin/$_hf" ] && _src="/bin/$_hf"
+		[ -f "/data/linux/boot/$_hf" ] && _src="/data/linux/boot/$_hf"
+		[ -f "/ps4hdd/system/boot/$_hf" ] && _src="/ps4hdd/system/boot/$_hf"
+		[ -n "$_src" ] || continue
+		cp -f "$_src" "/newroot/usr/local/sbin/$_hf" 2>/dev/null || true
+		chmod 755 "/newroot/usr/local/sbin/$_hf" 2>/dev/null || true
+	done
+	# NEVER-AGAIN 2026-12-16: enabling ps4-startx.service (Conflicts=getty@tty1) from heal
+	# correlated with HDMI no-signal + hard freeze after switch_root. Keep getty path only.
+	rm -f /newroot/etc/systemd/system/multi-user.target.wants/ps4-startx.service 2>/dev/null || true
+	rm -f /newroot/etc/systemd/system/getty.target.wants/ps4-startx.service 2>/dev/null || true
+	ln -sf /dev/null /newroot/etc/systemd/system/ps4-startx.service 2>/dev/null || true
+	echo "heal: masked ps4-startx.service (HDMI-safe getty path)"
+	# NEVER-AGAIN: no boot-time SSH (initramfs dropbear / ps4-early-ssh). Mask leftovers on Arch.
+	rm -f /newroot/etc/systemd/system/multi-user.target.wants/ps4-early-ssh.service 2>/dev/null || true
+	rm -f /newroot/etc/systemd/system/sysinit.target.wants/ps4-early-ssh.service 2>/dev/null || true
+	ln -sf /dev/null /newroot/etc/systemd/system/ps4-early-ssh.service 2>/dev/null || true
+	echo "heal: masked ps4-early-ssh.service (no SSH during boot)"
+	# NEVER-AGAIN: old Arch hush UNCONDITIONALLY unbound vtcon → dummy console
+	# right after switch_root (looked like "watchdog killed" freeze). Always install
+	# mode-aware hush; in logs mode force rebind + never unbind.
+	if [ ! -f /newroot/usr/local/sbin/ps4-hush-console.sh ] || [ "$PS4_BOOT_DISPLAY" = "logs" ]; then
+		cat >/newroot/usr/local/sbin/ps4-hush-console.sh <<'HUSH'
+#!/bin/sh
+MODE=anim
+grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && MODE=logs
+[ -f /ps4hdd/system/boot/ps4-no-boot-anim ] || [ -f /data/linux/boot/ps4-no-boot-anim ] && MODE=logs
+grep -qiE '^(logs|log)$' /ps4hdd/system/boot/ps4-boot-display.txt 2>/dev/null && MODE=logs
+case "${1:-}" in logs|printk|quiet) MODE=logs ;; esac
+sysw() { [ -e "$1" ] || return 0; printf '%s' "$2" >"$1" || true; }
+sysw /sys/class/graphics/fb0/blank 0
+if [ "$MODE" = "logs" ]; then
+	sysw /proc/sys/kernel/printk "6 4 1 7"
+	dmesg -n 6 2>/dev/null || true
+	# NEVER bind dummy vtcon (black HDMI 2026-12-16) — only frame buffer device
+	for v in /sys/class/vtconsole/vtcon[0-9] /sys/class/vtconsole/vtcon[0-9][0-9]; do
+		[ -e "$v/name" ] || continue
+		case "$(cat "$v/name" 2>/dev/null)" in
+			*dummy*) sysw "$v/bind" 0 ;;
+			*'frame buffer'*) sysw "$v/bind" 1 ;;
+		esac
+	done
+	exit 0
+fi
+sysw /proc/sys/kernel/printk "0 4 1 7"
+for v in /sys/class/vtconsole/vtcon[0-9] /sys/class/vtconsole/vtcon[0-9][0-9]; do
+	[ -e "$v/bind" ] && sysw "$v/bind" 0
+done
+exit 0
+HUSH
+		chmod 755 /newroot/usr/local/sbin/ps4-hush-console.sh
+	fi
+	if [ "$PS4_BOOT_DISPLAY" = "logs" ]; then
+		# Force hush unit to logs mode (keep console); never leave old unbind script
+		cat >/newroot/etc/systemd/system/ps4-hush-console.service <<'HU'
+[Unit]
+Description=PS4 console mode (logs=keep fbcon; anim=unbind)
+DefaultDependencies=no
+After=local-fs.target
+Before=getty@tty1.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sudo -n /usr/local/sbin/ps4-hush-console.sh logs
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+HU
+		ln -sf ../ps4-hush-console.service \
+			/newroot/etc/systemd/system/multi-user.target.wants/ps4-hush-console.service 2>/dev/null || true
+	fi
+	# profile.d backup so startx runs even if .bash_profile skipped
+	ps4_ensure_dir /newroot/etc/profile.d
+	cat >/newroot/etc/profile.d/ps4-startx.sh <<'P'
+# PS4: autostart X on tty1 for psxita
+[ "$(id -u 2>/dev/null)" = "1000" ] || return 0 2>/dev/null || exit 0
+case "$(tty 2>/dev/null)" in /dev/tty1) ;; *) return 0 2>/dev/null || exit 0 ;; esac
+[ -n "${DISPLAY:-}" ] && return 0 2>/dev/null || exit 0
+[ -f /home/psxita/.ps4-startx-once ] || return 0 2>/dev/null || exit 0
+# shellcheck disable=SC1090
+. /home/psxita/.ps4-startx-once
+P
+	chmod 644 /newroot/etc/profile.d/ps4-startx.sh
+	if [ -x /newroot/usr/local/sbin/ps4-desktop-pre.sh ]; then
+		cat >/newroot/etc/systemd/system/ps4-desktop-prep.service <<'DESK'
+[Unit]
+Description=PS4 desktop prep; getty owns startx
+DefaultDependencies=no
+After=local-fs.target ps4-hush-console.service
+Before=getty@tty1.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sudo -n /usr/local/sbin/ps4-desktop-pre.sh
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+DESK
+		ln -sf ../ps4-desktop-prep.service \
+			/newroot/etc/systemd/system/multi-user.target.wants/ps4-desktop-prep.service 2>/dev/null || true
+	fi
+	# Health marker only — NEVER chroot failsafe repair here
+	printf 'BOOTING\n' >/ps4hdd/system/boot/ps4-boot-health 2>/dev/null || true
+	printf 'BOOTING\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
+	echo "=== minimal heal done ==="
+	} >>"$HEAL_LOG" 2>&1
+	ps4_blog "heal done"
+elif [ -f /newroot/etc/os-release ] && grep -qi '^ID=ubuntu' /newroot/etc/os-release 2>/dev/null; then
+	# Ubuntu slot: never run psxitarch getty/startx heal — only keep root from remount-ro.
+	ps4_blog "heal (ubuntu minimal)..."
+	if [ -f /newroot/etc/fstab ]; then
+		sed -i 's/errors=remount-ro/errors=continue/g' /newroot/etc/fstab 2>/dev/null || true
+	fi
+	# Seed first-boot postinstall marker if missing.
+	ps4_ensure_dir /newroot/etc/ps4-linux
+	[ -f /newroot/etc/ps4-linux/first-boot ] || printf 'pending\n' >/newroot/etc/ps4-linux/first-boot 2>/dev/null || true
+	ps4_blog "heal ubuntu done"
+fi
+
+# Stop splash. Hand off guardrail to Arch systemd watchdog BEFORE switch_root:
+# initramfs /bin/busybox vanishes after switch_root; a leftover initramfs watchdog
+# then spins (`busybox: not found`) and false-TIMEOUT → FAILED → LKG wipe.
+# Arch ps4-boot-watchdog.service is WantedBy=sysinit.target (starts ASAP).
+ps4_blog "switch_root to Arch..."
+# P5 handoff — separate products (never share splash/log steps).
+if [ -x /bin/ps4-boot-display.sh ]; then
+	/bin/ps4-boot-display.sh handoff >/dev/null 2>&1 || true
+	ps4_blog "display=${PS4_BOOT_DISPLAY} — handoff done; Arch desktop next"
+elif [ "$PS4_BOOT_DISPLAY" = "logs" ]; then
+	touch /run/ps4-console-live 2>/dev/null || true
+	[ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk || true
+else
+	touch /run/ps4-splash-stop 2>/dev/null || true
+	[ -f /run/ps4-splash.pid ] && kill -9 "$(cat /run/ps4-splash.pid)" 2>/dev/null || true
+fi
+# MUST kill initramfs WD before switch_root. /run cancel alone is wiped when
+# rootfs is replaced; survivor loses /bin/busybox → false TIMEOUT → LKG thrash.
+if command -v ps4_watchdog_handoff_kill >/dev/null 2>&1; then
+	ps4_watchdog_handoff_kill
+else
+	touch /run/ps4-boot-watchdog-cancel 2>/dev/null || true
+	touch /ps4hdd/system/boot/ps4-boot-watchdog-cancel 2>/dev/null || true
+	touch /data/linux/boot/ps4-boot-watchdog-cancel 2>/dev/null || true
+	[ -f /run/ps4-boot-watchdog.pid ] && kill -9 "$(cat /run/ps4-boot-watchdog.pid)" 2>/dev/null || true
+	[ -f /run/ps4-boot-watchdog-early.pid ] && kill -9 "$(cat /run/ps4-boot-watchdog-early.pid)" 2>/dev/null || true
+fi
+command -v ps4_locks_reset >/dev/null 2>&1 && ps4_locks_reset
+# Keep console readable in logs mode through switch_root; hush only for animation
+if [ "$PS4_BOOT_DISPLAY" = "logs" ]; then
+	[ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk || true
+	touch /run/ps4-console-live 2>/dev/null || true
+else
+	[ -e /proc/sys/kernel/printk ] && printf '%s' '0' >/proc/sys/kernel/printk || true
+fi
+# Prove handoff in console log (GoldHEN diagnosis)
+# INTENTIONAL handoff — not a crash. Leftover initramfs WD after switch_root
+# loses /bin/busybox and false-TIMEOUT; we kill it HERE on purpose.
+ps4_blog "initramfs WD handoff OK (intentional) — switch_root to Arch…"
+
+# Fall through to Nazky's normal mount/switch_root of /newroot (already mounted).
+# If Nazky remounts Arch.img again, skip duplicate — marker for patched layouts:
+# cursor-setup: Arch.img ready (never-again heal applied)

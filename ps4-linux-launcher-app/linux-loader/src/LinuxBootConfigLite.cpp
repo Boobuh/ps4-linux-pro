@@ -43,6 +43,17 @@ int LinuxBootConfig::ClampArchGb(int gb) {
   return gb;
 }
 
+const char *LinuxBootConfig::DistroId(DistroKind d) {
+  return d == DistroKind::Ubuntu ? "ubuntu" : "psxitarch";
+}
+
+DistroKind LinuxBootConfig::DistroFromId(const char *id) {
+  if (id != nullptr && (std::strcmp(id, "ubuntu") == 0 || std::strcmp(id, "Ubuntu") == 0)) {
+    return DistroKind::Ubuntu;
+  }
+  return DistroKind::Psxitarch;
+}
+
 void LinuxBootConfig::Normalize() {
   archGb = ClampArchGb(archGb);
   if (vramMb != 512 && vramMb != 1024 && vramMb != 2048 && vramMb != 4096) {
@@ -124,6 +135,18 @@ void LinuxBootConfig::Load() {
   if (readQuotedField(raw, "install_target", &targetStr)) {
     installTarget = (targetStr == "usb") ? InstallTarget::UsbStick : InstallTarget::InternalHdd;
   }
+  std::string distroStr;
+  if (readQuotedField(raw, "distro", &distroStr)) {
+    distro = DistroFromId(distroStr.c_str());
+  }
+  std::string modeStr;
+  if (readQuotedField(raw, "install_mode", &modeStr)) {
+    installMode = (modeStr == "new_slot") ? InstallModeKind::NewSlot : InstallModeKind::Replace;
+  }
+  std::string slotStr;
+  if (readQuotedField(raw, "active_slot", &slotStr)) {
+    activeSlot = DistroFromId(slotStr.c_str());
+  }
   Normalize();
 }
 
@@ -140,11 +163,15 @@ bool LinuxBootConfig::Save() const {
     break;
   }
   const char *targetStr = (installTarget == InstallTarget::UsbStick) ? "usb" : "internal_hdd";
-  char buf[512];
-  const int n = std::snprintf(buf, sizeof(buf),
-                              "{\n  \"vram_mb\": %d,\n  \"arch_gb\": %d,\n  \"verbose_boot\": %s,\n  "
-                              "\"payload\": \"%s\",\n  \"install_target\": \"%s\"\n}\n",
-                              vramMb, archGb, verboseBoot ? "true" : "false", payloadStr, targetStr);
+  const char *modeStr = (installMode == InstallModeKind::NewSlot) ? "new_slot" : "replace";
+  char buf[768];
+  const int n = std::snprintf(
+      buf, sizeof(buf),
+      "{\n  \"vram_mb\": %d,\n  \"arch_gb\": %d,\n  \"verbose_boot\": %s,\n  "
+      "\"payload\": \"%s\",\n  \"install_target\": \"%s\",\n  \"distro\": \"%s\",\n  "
+      "\"install_mode\": \"%s\",\n  \"active_slot\": \"%s\"\n}\n",
+      vramMb, archGb, verboseBoot ? "true" : "false", payloadStr, targetStr, DistroId(distro), modeStr,
+      DistroId(activeSlot));
   if (n <= 0 || static_cast<size_t>(n) >= sizeof(buf)) {
     return false;
   }
@@ -168,6 +195,14 @@ std::string LinuxBootConfig::PayloadProfileLabel() const {
 
 std::string LinuxBootConfig::InstallTargetLabel() const {
   return (installTarget == InstallTarget::UsbStick) ? "USB stick (not synced)" : "Internal HDD";
+}
+
+std::string LinuxBootConfig::DistroLabel() const {
+  return distro == DistroKind::Ubuntu ? "Ubuntu 24.04 XFCE" : "psxitarch (Arch)";
+}
+
+std::string LinuxBootConfig::InstallModeLabel() const {
+  return installMode == InstallModeKind::NewSlot ? "Allocate new slot" : "Replace existing";
 }
 
 std::string LinuxBootConfig::ResolvePayloadPath() const {
@@ -221,6 +256,24 @@ static bool writeInstallGbOrUseExisting(const std::string &gb) {
   return false;
 }
 
+bool LinuxBootConfig::WriteDistroMarkers() const {
+  std::string distroLine = DistroId(distro);
+  distroLine += "\n";
+  std::string modeLine = (installMode == InstallModeKind::NewSlot) ? "new_slot\n" : "replace\n";
+  std::string slotLine = DistroId(activeSlot);
+  slotLine += "\n";
+  bool ok = false;
+  const char *dirs[] = {"/data/linux/boot/", "/user/system/boot/"};
+  for (const char *dir : dirs) {
+    ok = Utility::WriteTextFile(std::string(dir) + "ps4-linux-distro.txt", distroLine) || ok;
+    ok = Utility::WriteTextFile(std::string(dir) + "ps4-linux-install-mode.txt", modeLine) || ok;
+    ok = Utility::WriteTextFile(std::string(dir) + "ps4-linux-active-slot.txt", slotLine) || ok;
+  }
+  APP_LOG_INFO("WriteDistroMarkers distro=%s mode=%s active=%s ok=%d", DistroId(distro),
+               installMode == InstallModeKind::NewSlot ? "new_slot" : "replace", DistroId(activeSlot), ok ? 1 : 0);
+  return ok;
+}
+
 bool LinuxBootConfig::WriteLaunchIntent(const char *intent) const {
   if (intent == nullptr || intent[0] == '\0') {
     return false;
@@ -233,6 +286,7 @@ bool LinuxBootConfig::WriteLaunchIntent(const char *intent) const {
   ok = Utility::WriteTextFile("/user/system/boot/ps4-linux-launch-intent.txt", line) || ok;
   ok = Utility::WriteTextFile("/user/home/ps4-linux-launch-intent.txt", line) || ok;
   ok = Utility::WriteTextFile("/data/pkg/ps4-linux-launch-intent.txt", line) || ok;
+  (void)WriteDistroMarkers();
   if (!ok) {
     APP_LOG_WARN("WriteLaunchIntent: could not write ps4-linux-launch-intent.txt");
   } else {
@@ -278,9 +332,11 @@ bool LinuxBootConfig::WriteBootFiles() const {
   if (!writeOrbisUtcStamp()) {
     APP_LOG_WARN("WriteBootFiles: ps4-linux-orbis-utc.txt not written (install logs may show 1970)");
   }
+  (void)WriteDistroMarkers();
   if (!Save()) {
     return false;
   }
-  APP_LOG_INFO("WriteBootFiles OK vram=%d arch_gb=%d verbose=%d", vramMb, archGb, verboseBoot ? 1 : 0);
+  APP_LOG_INFO("WriteBootFiles OK vram=%d arch_gb=%d verbose=%d distro=%s", vramMb, archGb, verboseBoot ? 1 : 0,
+               DistroId(distro));
   return true;
 }

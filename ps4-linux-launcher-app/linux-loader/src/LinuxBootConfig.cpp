@@ -47,6 +47,17 @@ int LinuxBootConfig::ClampArchGb(int gb) {
   return gb;
 }
 
+const char *LinuxBootConfig::DistroId(DistroKind d) {
+  return d == DistroKind::Ubuntu ? "ubuntu" : "psxitarch";
+}
+
+DistroKind LinuxBootConfig::DistroFromId(const char *id) {
+  if (id != nullptr && (id[0] == 'u' || id[0] == 'U')) {
+    return DistroKind::Ubuntu;
+  }
+  return DistroKind::Psxitarch;
+}
+
 void LinuxBootConfig::Normalize() {
   archGb = ClampArchGb(archGb);
   if (vramMb != 512 && vramMb != 1024 && vramMb != 2048 && vramMb != 4096) {
@@ -87,6 +98,16 @@ void LinuxBootConfig::Load() {
     const std::string t = j["install_target"].get<std::string>();
     installTarget = (t == "usb") ? InstallTarget::UsbStick : InstallTarget::InternalHdd;
   }
+  if (j.contains("distro")) {
+    distro = DistroFromId(j["distro"].get<std::string>().c_str());
+  }
+  if (j.contains("install_mode")) {
+    installMode = (j["install_mode"].get<std::string>() == "new_slot") ? InstallModeKind::NewSlot
+                                                                        : InstallModeKind::Replace;
+  }
+  if (j.contains("active_slot")) {
+    activeSlot = DistroFromId(j["active_slot"].get<std::string>().c_str());
+  }
   Normalize();
 }
 
@@ -95,6 +116,9 @@ bool LinuxBootConfig::Save() const {
   j["vram_mb"] = vramMb;
   j["arch_gb"] = archGb;
   j["verbose_boot"] = verboseBoot;
+  j["distro"] = DistroId(distro);
+  j["install_mode"] = (installMode == InstallModeKind::NewSlot) ? "new_slot" : "replace";
+  j["active_slot"] = DistroId(activeSlot);
   switch (payload) {
   case PayloadProfile::ProBaikal1Gb:
     j["payload"] = "pro_baikal_1gb";
@@ -128,6 +152,14 @@ std::string LinuxBootConfig::PayloadProfileLabel() const {
 
 std::string LinuxBootConfig::InstallTargetLabel() const {
   return (installTarget == InstallTarget::UsbStick) ? "USB stick (not synced)" : "Internal HDD";
+}
+
+std::string LinuxBootConfig::DistroLabel() const {
+  return distro == DistroKind::Ubuntu ? "Ubuntu 24.04 XFCE" : "psxitarch (Arch)";
+}
+
+std::string LinuxBootConfig::InstallModeLabel() const {
+  return installMode == InstallModeKind::NewSlot ? "Allocate new slot" : "Replace existing";
 }
 
 std::string LinuxBootConfig::ResolvePayloadPath() const {
@@ -182,6 +214,21 @@ static bool writeInstallGbOrUseExisting(const std::string &gb) {
   return false;
 }
 
+bool LinuxBootConfig::WriteDistroMarkers() const {
+  std::string distroLine = DistroId(distro);
+  distroLine += "\n";
+  std::string modeLine = (installMode == InstallModeKind::NewSlot) ? "new_slot\n" : "replace\n";
+  std::string slotLine = DistroId(activeSlot);
+  slotLine += "\n";
+  bool ok = false;
+  for (const char *dir : {"/data/linux/boot/", "/user/system/boot/"}) {
+    ok = Utility::WriteTextFile(std::string(dir) + "ps4-linux-distro.txt", distroLine) || ok;
+    ok = Utility::WriteTextFile(std::string(dir) + "ps4-linux-install-mode.txt", modeLine) || ok;
+    ok = Utility::WriteTextFile(std::string(dir) + "ps4-linux-active-slot.txt", slotLine) || ok;
+  }
+  return ok;
+}
+
 bool LinuxBootConfig::WriteLaunchIntent(const char *intent) const {
   if (intent == nullptr || intent[0] == '\0') {
     return false;
@@ -194,6 +241,7 @@ bool LinuxBootConfig::WriteLaunchIntent(const char *intent) const {
   ok = Utility::WriteTextFile("/user/system/boot/ps4-linux-launch-intent.txt", line) || ok;
   ok = Utility::WriteTextFile("/user/home/ps4-linux-launch-intent.txt", line) || ok;
   ok = Utility::WriteTextFile("/data/pkg/ps4-linux-launch-intent.txt", line) || ok;
+  (void)WriteDistroMarkers();
   if (!ok) {
     APP_LOG_WARN("WriteLaunchIntent: could not write ps4-linux-launch-intent.txt");
   } else {
@@ -234,10 +282,12 @@ bool LinuxBootConfig::WriteBootFiles() const {
   if (!writeOrbisUtcStamp()) {
     APP_LOG_WARN("WriteBootFiles: ps4-linux-orbis-utc.txt not written (install logs may show 1970)");
   }
+  (void)WriteDistroMarkers();
   if (!Save()) {
     return false;
   }
-  APP_LOG_INFO("WriteBootFiles OK vram=%d arch_gb=%d verbose=%d", vramMb, archGb, verboseBoot ? 1 : 0);
+  APP_LOG_INFO("WriteBootFiles OK vram=%d arch_gb=%d verbose=%d distro=%s", vramMb, archGb, verboseBoot ? 1 : 0,
+               DistroId(distro));
   return true;
 }
 

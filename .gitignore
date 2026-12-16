@@ -48,3 +48,8 @@ tmp/
 # Raw framebuffer dumps (regenerate from PNG / generate-boot-splash)
 assets/boot-splash/*.fbraw
 assets/boot-splash/frames/*.fbraw
+
+# Track initramfs overlay SoT (rest of downloads/ stays ignored)
+!downloads/ps4-linux-baikal/
+!downloads/ps4-linux-baikal/overlays/
+!downloads/ps4-linux-baikal/overlays/**
