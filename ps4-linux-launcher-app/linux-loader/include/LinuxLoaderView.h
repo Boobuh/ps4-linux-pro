@@ -30,6 +30,7 @@ private:
   std::string m_StatusLine;
   std::string m_BootCheckLine;
   std::string m_HardwareLine;
+  std::string m_KernelLabel; // autodetected name + version for Kernel menu
   enum class LaunchIntent { Boot, Install, Reinstall };
   LaunchIntent m_LastLaunchIntent = LaunchIntent::Install;
   bool m_Launching;
@@ -48,7 +49,7 @@ private:
     InstallGb,
     Vram,
     BootDisplay,
-    DownloadKernel,
+    Kernel,
     Refresh
   };
   SubScreen m_SubScreen;

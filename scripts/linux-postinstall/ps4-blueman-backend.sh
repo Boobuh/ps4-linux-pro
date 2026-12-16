@@ -1,6 +1,7 @@
 #!/bin/bash
-# Start blueman-applet for DBus; suppress blueman-tray Dock icon.
-# Always returns quickly (watchdog is nohup'd) so SSH/runuser callers do not hang.
+# Start blueman-applet for DBus (manager / pairing).
+# Tray icon is owned by ps4-tray-order-lock (blueman-tray) — do NOT reap it here.
+# Always returns quickly so SSH/runuser callers do not hang.
 export DISPLAY="${DISPLAY:-:0}"
 uid=$(id -u)
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$uid}"
@@ -9,6 +10,11 @@ export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$uid}"
 done
 [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" && -S /run/user/$uid/bus ]] && \
   export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
+
+# Avoid blueman "Failed to apply network settings" (dnsmasq/NAP + broken resolv.conf)
+if command -v gsettings >/dev/null 2>&1; then
+  gsettings set org.blueman.network nap-enable false >/dev/null 2>&1 || true
+fi
 
 skip_applet_taskbar() {
   local id
@@ -22,14 +28,12 @@ if ! pgrep -u "$uid" -f /usr/bin/blueman-applet >/dev/null 2>&1; then
   nohup blueman-applet >/dev/null 2>&1 &
 fi
 
-# Brief reap while StatusIcon spawns tray; hide applet from JWM taskbar
-for i in 1 2 3 4 5 6 7 8; do
-  sleep 0.3
-  pkill -u "$uid" -f blueman-tray 2>/dev/null || true
+for i in 1 2 3 4; do
+  sleep 0.25
   skip_applet_taskbar
 done
 
-# One watchdog per session
+# Keep applet alive + skip taskbar — never pkill blueman-tray (tray SoT owns it)
 if ! pgrep -u "$uid" -f 'ps4-blueman-tray-watch' >/dev/null 2>&1; then
   nohup bash -c '
     # ps4-blueman-tray-watch
@@ -42,8 +46,8 @@ if ! pgrep -u "$uid" -f 'ps4-blueman-tray-watch' >/dev/null 2>&1; then
       done
     }
     while pgrep -u "$uid" -x jwm >/dev/null 2>&1; do
-      pkill -u "$uid" -f blueman-tray 2>/dev/null || true
       if ! pgrep -u "$uid" -f /usr/bin/blueman-applet >/dev/null 2>&1; then
+        gsettings set org.blueman.network nap-enable false >/dev/null 2>&1 || true
         nohup blueman-applet >/dev/null 2>&1 &
         sleep 1
       fi

@@ -1,0 +1,469 @@
+#!/usr/bin/env bash
+# Failsafe: validate start menu + tray SoT; restore saved default when anything is wrong.
+#
+# Safe default covers:
+#   - Start menu (RootMenu 8, favorites, Applications include, tray start button)
+#   - Tray SoT (ps4-tray-order-lock once, no per-icon StartupCommand / TrayButtons)
+#   - ps4-tray.conf (order, height, icon_size)
+#
+# Restores from ~/.ps4-linux-pro-ui-safe / HDD /usr share when bad, then
+# re-applies tray order. Soft-restarts jwm when X is up.
+#
+# Usage:
+#   sudo ps4-jwmrc-failsafe.sh [user]          # check + restore if needed
+#   sudo ps4-jwmrc-failsafe.sh check [user]    # check only (exit 1 if bad)
+#   sudo ps4-jwmrc-failsafe.sh status [user]   # print/write status only
+#   sudo ps4-jwmrc-failsafe.sh snapshot [user] # if good, refresh saved default
+#   sudo ps4-jwmrc-failsafe.sh install [user]  # units + hooks
+set -euo pipefail
+
+MIN_BYTES=10000
+CMD=run
+U=psxita
+case "${1:-}" in
+  install|check|status|snapshot|run|"")
+    [[ -n "${1:-}" && "${1}" != "run" ]] && CMD=$1
+    U="${2:-psxita}"
+    ;;
+  *)
+    U="${1:-psxita}"
+    CMD=run
+    ;;
+esac
+
+if [[ "$(id -u)" -ne 0 ]]; then
+  exec /usr/bin/sudo -n /bin/bash "$0" "$@"
+fi
+
+H=$(getent passwd "$U" | cut -d: -f6)
+[[ -n "$H" && -d "$H" ]] || H=/home/psxita
+SAFE_HOME="$H/.ps4-linux-pro-ui-safe"
+HDD=/ps4hdd/system/boot
+LOG=/var/log/ps4-jwmrc-failsafe.log
+STATUS_HDD=$HDD/ps4-start-menu-status.txt
+STATUS_TMP=/tmp/ps4-start-menu-status.txt
+TRAY_CONF_LIVE=/usr/local/share/ps4/ps4-tray.conf
+TRAY_CONF_SAFE=$SAFE_HOME/ps4-tray.conf
+TRAY_CONF_HDD=$HDD/ps4-tray.conf
+
+log() { echo "$(date -Is 2>/dev/null || date) $*" | tee -a "$LOG" >/dev/null; echo "$*"; }
+
+# Structural start-menu + tray SoT gate — not just size.
+is_good_jwmrc() {
+  local f=$1
+  [[ -f "$f" ]] || return 1
+  python3 - "$f" "$MIN_BYTES" <<'PY'
+import re, sys
+path, min_b = sys.argv[1], int(sys.argv[2])
+try:
+    t = open(path, encoding="utf-8", errors="replace").read()
+except OSError:
+    sys.exit(1)
+if len(t) < min_b:
+    sys.exit(1)
+need = [
+    "</Tray>",
+    "</JWM>",
+    'RootMenu onroot="8"',
+    "ps4-jwm-xdgmenu",
+    "PS4-START-FAVORITES-BEGIN",
+    "PS4-START-FAVORITES-END",
+    'label="Applications"',  # xdg categories must be nested, not flat
+    # Tray SoT — only order-lock starts locked icons
+    "ps4-tray-order-lock.sh",
+    'Tray height="',
+]
+for n in need:
+    if n not in t:
+        sys.exit(1)
+# Flat dump of categories into RootMenu = the tall broken menu
+if 'label="Accessories"' in t and 'label="Applications"' in t:
+    root = re.search(r'<RootMenu onroot="8">(.*?)</RootMenu>', t, re.S)
+    if root and 'label="Accessories"' in root.group(1) and 'Include>exec: /usr/local/bin/ps4-jwm-xdgmenu' in root.group(1):
+        body = root.group(1)
+        static = re.sub(r"<Include>.*?</Include>", "", body, flags=re.S)
+        if 'label="Accessories"' in static:
+            sys.exit(1)
+# Start tray button → root:8
+if not re.search(r'<TrayButton[^>]*>\s*root:8\s*</TrayButton>', t):
+    if "psxita-tray" not in t or "root:8" not in t:
+        sys.exit(1)
+# Orphan BEGIN without END (next sed would wipe start menu)
+for m in re.finditer(r"<!-- (PS4-[A-Z0-9-]+)-BEGIN -->", t):
+    name = m.group(1)
+    end = f"<!-- {name}-END -->"
+    if end not in t[m.start():]:
+        sys.exit(1)
+# Reject per-icon tray starters (race / order drift) — SoT owns these
+startup = re.search(r"<StartupCommand>(.*?)</StartupCommand>", t, re.S)
+if startup:
+    banned = re.compile(
+        r"(ps4-pasystray|ps4-nm-applet|ps4-lan-tray|ps4-lightshot-tray|ps4-kb-tray-applet|"
+        r"ps4-lan-tray-applet|ps4-lightshot-tray-applet|ps4-blueman-backend|/usr/bin/pasystray|"
+        r"/usr/bin/nm-applet|/usr/bin/blueman-tray)"
+    )
+    for line in startup.group(1).splitlines():
+        if "ps4-tray-order-lock" in line:
+            continue
+        if "ps4-kb-layout" in line:
+            continue
+        # bare ps4-kb-tray / ps4-lan-tray wrappers (not applet name already covered)
+        if re.search(r"ps4-kb-tray(\s|&)", line) or banned.search(line):
+            sys.exit(1)
+# No live TrayButton for lightshot/language (stubs only)
+if re.search(r"<TrayButton[^>]*(lightshot|ps4-kb-tray|kb-tray)", t, re.I):
+    sys.exit(1)
+sys.exit(0)
+PY
+}
+
+is_good_tray_conf() {
+  local f=${1:-$TRAY_CONF_LIVE}
+  [[ -f "$f" ]] || return 1
+  grep -qE '^height=' "$f" || return 1
+  grep -qE '^icon_size=' "$f" || return 1
+  grep -qE '^sound\|' "$f" || return 1
+  grep -qE '^language\|' "$f" || return 1
+  grep -qE '^lightshot\|' "$f" || return 1
+  # lan is optional so older safe snapshots still validate
+  return 0
+}
+
+describe_start_menu() {
+  local f=$1
+  python3 - "$f" <<'PY'
+import hashlib, re, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+if not path.is_file():
+    print("state=MISSING")
+    print("path=%s" % path)
+    print("reason=no ~/.jwmrc")
+    raise SystemExit(0)
+t = path.read_text(encoding="utf-8", errors="replace")
+sha = hashlib.sha256(t.encode()).hexdigest()[:16]
+issues = []
+if len(t) < 10000:
+    issues.append("too_small=%d" % len(t))
+for n in ("</Tray>", "</JWM>", 'RootMenu onroot="8"', "ps4-jwm-xdgmenu",
+          "PS4-START-FAVORITES-BEGIN", "PS4-START-FAVORITES-END"):
+    if n not in t:
+        issues.append("missing:%s" % n.replace(" ", "_"))
+if not re.search(r"root:8", t):
+    issues.append("missing:tray_root8")
+for m in re.finditer(r"<!-- (PS4-[A-Z0-9-]+)-BEGIN -->", t):
+    name = m.group(1)
+    if f"<!-- {name}-END -->" not in t[m.start():]:
+        issues.append("orphan_begin:%s" % name)
+m = re.search(r'<RootMenu onroot="8">(.*?)</RootMenu>', t, re.S)
+progs = menus = 0
+has_inc = False
+if m:
+    body = m.group(1)
+    progs = body.count("<Program")
+    menus = body.count("<Menu")
+    has_inc = "Include" in body
+else:
+    issues.append("no_rootmenu_8")
+state = "OK" if not issues else "BAD"
+print("state=%s" % state)
+print("path=%s" % path)
+print("bytes=%d" % len(t))
+print("sha256_16=%s" % sha)
+print("root8_programs=%d" % progs)
+print("root8_menus=%d" % menus)
+print("apps_include=%s" % ("yes" if has_inc else "no"))
+print("favorites=%s" % ("yes" if "PS4-START-FAVORITES-BEGIN" in t else "no"))
+print("tray_start=%s" % ("yes" if "psxita-tray" in t and "root:8" in t else "no"))
+print("tray_sot=%s" % ("yes" if "ps4-tray-order-lock.sh" in t else "no"))
+print("tray_height=%s" % ("yes" if 'Tray height="' in t else "no"))
+if issues:
+    print("issues=%s" % ",".join(issues))
+else:
+    print("issues=none")
+print("menu_id=jwm-root8-tray-safe-default")
+PY
+}
+
+write_status() {
+  local f=$H/.jwmrc out
+  out=$(describe_start_menu "$f" 2>/dev/null || echo -e "state=ERROR\npath=$f")
+  {
+    echo "# PS4 start menu status — $(date -Is 2>/dev/null || date)"
+    echo "$out"
+    if is_good_jwmrc "$f" 2>/dev/null; then
+      echo "validated=yes"
+      echo "action=none"
+    else
+      echo "validated=no"
+    fi
+  } | tee "$STATUS_TMP" >"$STATUS_HDD" 2>/dev/null || tee "$STATUS_TMP" >/dev/null
+  # also mirror for easy SSH
+  cp -f "$STATUS_TMP" "$H/ps4-start-menu-status.txt" 2>/dev/null || true
+  chown "$U:$U" "$H/ps4-start-menu-status.txt" 2>/dev/null || true
+  echo "$out"
+}
+
+pick_source() {
+  local c
+  for c in \
+    "$SAFE_HOME/.jwmrc" \
+    "$HDD/jwmrc-safe-default.xml" \
+    /usr/local/share/ps4-linux-pro/jwmrc-safe-default.xml \
+    /home/psxita/dev/ps4-linux-pro/scripts/linux-postinstall/assets/psxitarch-safe-default/jwmrc-default.xml
+  do
+    is_good_jwmrc "$c" || continue
+    echo "$c"
+    return 0
+  done
+  return 1
+}
+
+snapshot_good() {
+  local f=$H/.jwmrc
+  is_good_jwmrc "$f" || { log "snapshot SKIP — current jwmrc not good"; return 1; }
+  mkdir -p "$SAFE_HOME" /usr/local/share/ps4-linux-pro /usr/local/share/ps4
+  cp -a "$f" "$SAFE_HOME/.jwmrc"
+  cp -a "$f" "$SAFE_HOME/.jwmrc-en_US" 2>/dev/null || true
+  cp -a "$f" "$SAFE_HOME/.jwmrc-uk_UA" 2>/dev/null || true
+  cp -a "$f" "$HDD/jwmrc-safe-default.xml" 2>/dev/null || true
+  cp -a "$f" /usr/local/share/ps4-linux-pro/jwmrc-safe-default.xml 2>/dev/null || true
+  # Tray SoT conf
+  if is_good_tray_conf "$TRAY_CONF_LIVE"; then
+    cp -a "$TRAY_CONF_LIVE" "$TRAY_CONF_SAFE"
+    cp -a "$TRAY_CONF_LIVE" "$TRAY_CONF_HDD" 2>/dev/null || true
+    cp -a "$TRAY_CONF_LIVE" /usr/local/share/ps4-linux-pro/ps4-tray.conf 2>/dev/null || true
+  elif is_good_tray_conf "$TRAY_CONF_HDD"; then
+    cp -a "$TRAY_CONF_HDD" "$TRAY_CONF_SAFE"
+    install -m644 "$TRAY_CONF_HDD" "$TRAY_CONF_LIVE"
+  else
+    log "snapshot WARN — no good ps4-tray.conf"
+  fi
+  {
+    echo "snapshot=$(date -Is 2>/dev/null || date)"
+    echo "covers=start-menu,tray-sot"
+    echo -n "tray_order_rtl="
+    awk -F'|' '/^(sound|bluetooth|wifi|lan|lightshot|language)\|/{printf "%s%s", (n++?",":""), $1}' "$TRAY_CONF_LIVE" 2>/dev/null || true
+    echo
+    echo "height=$(awk -F= '/^height=/{print $2; exit}' "$TRAY_CONF_LIVE" 2>/dev/null || echo 48)"
+    echo "restore=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh"
+    echo "resnapshot=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh snapshot"
+  } >"$SAFE_HOME/TRAY-SAFE-MANIFEST.txt"
+  chown -R "$U:$U" "$SAFE_HOME" 2>/dev/null || true
+  log "SNAPSHOT saved start-menu+tray default ($(wc -c <"$f" | tr -d ' ')B)"
+}
+
+restart_jwm_if_up() {
+  pgrep -x Xorg >/dev/null 2>&1 || return 0
+  local auth=
+  for a in "$H/.Xauthority" /tmp/serverauth.*; do
+    [[ -f $a ]] || continue
+    auth=$a
+    break
+  done
+  if pgrep -u "$U" -x jwm >/dev/null 2>&1; then
+    runuser -u "$U" -- env DISPLAY=:0 ${auth:+XAUTHORITY="$auth"} HOME="$H" \
+      jwm -restart >/tmp/ps4-jwm-failsafe-restart.log 2>&1 || true
+    log "jwm -restart after restore"
+  else
+    # X up but no WM — leave to desktop-ensure
+    log "X up but jwm missing — desktop-ensure should relaunch"
+  fi
+}
+
+restore_tray_conf() {
+  local src=
+  for src in "$TRAY_CONF_SAFE" "$TRAY_CONF_HDD" /usr/local/share/ps4-linux-pro/ps4-tray.conf; do
+    is_good_tray_conf "$src" || continue
+    install -d /usr/local/share/ps4
+    install -m644 "$src" "$TRAY_CONF_LIVE"
+    cp -f "$src" "$TRAY_CONF_HDD" 2>/dev/null || true
+    log "RESTORE tray.conf from $src"
+    return 0
+  done
+  log "WARN: no good tray.conf to restore"
+  return 1
+}
+
+reapply_tray_after_restore() {
+  local auth=
+  for a in "$H/.Xauthority" /tmp/serverauth.*; do
+    [[ -f $a ]] || continue
+    auth=$a
+    break
+  done
+  if [[ -x /usr/local/sbin/ps4-tray-apply.sh ]]; then
+    /usr/local/sbin/ps4-tray-apply.sh "$U" >/tmp/ps4-tray-apply-failsafe.log 2>&1 || true
+  elif [[ -x /usr/local/sbin/ps4-tray-order-lock.sh ]] && pgrep -u "$U" -x jwm >/dev/null 2>&1; then
+    runuser -u "$U" -- env DISPLAY=:0 ${auth:+XAUTHORITY="$auth"} HOME="$H" \
+      XDG_RUNTIME_DIR=/run/user/"$(id -u "$U")" \
+      /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once.log 2>&1 || true
+  fi
+}
+
+restore_all() {
+  local src stamp
+  src=$(pick_source) || { log "ERROR: no good safe-default jwmrc"; write_status >/dev/null || true; return 1; }
+  stamp=$(date +%Y%m%d%H%M%S)
+  log "RESTORE start-menu+tray from $src"
+  mkdir -p "$SAFE_HOME"
+  for f in "$H/.jwmrc" "$H"/.jwmrc-en_US "$H"/.jwmrc-uk_UA \
+           "$H"/.jwmrc-de_DE "$H"/.jwmrc-es_ES "$H"/.jwmrc-fr_FR "$H"/.jwmrc-it_IT; do
+    base=$(basename "$f")
+    case "$base" in *.bak-*|*.broken*|*-status*) continue ;; esac
+    if [[ -f "$f" ]] && ! is_good_jwmrc "$f"; then
+      cp -a "$f" "$f.broken-$stamp" 2>/dev/null || true
+    fi
+    if [[ "$(readlink -f "$src" 2>/dev/null || echo "$src")" != "$(readlink -f "$f" 2>/dev/null || echo "$f")" ]]; then
+      cp -a "$src" "$f"
+    fi
+  done
+  chown -R "$U:$U" "$H/.jwmrc" "$H"/.jwmrc-* 2>/dev/null || true
+  chown -h "$U:$U" "$H/.jwmrc" 2>/dev/null || true
+  restore_tray_conf || true
+  log "OK restored profiles for $U"
+  {
+    write_status
+    echo "action=restored_from_saved_default"
+    echo "source=$src"
+    echo "tray_conf=$(is_good_tray_conf && echo ok || echo missing)"
+  } >"$STATUS_HDD" 2>/dev/null || true
+  cp -f "$STATUS_HDD" "$STATUS_TMP" 2>/dev/null || true
+  restart_jwm_if_up
+  reapply_tray_after_restore
+}
+
+cmd_check() {
+  local bad=0 f
+  for f in "$H/.jwmrc" "$H"/.jwmrc-en_US "$H"/.jwmrc-uk_UA; do
+    [[ -e "$f" ]] || continue
+    if is_good_jwmrc "$f"; then
+      log "OK $f ($(wc -c <"$f" | tr -d ' ')B) start-menu+tray=valid"
+    else
+      log "BAD $f ($(wc -c <"$f" 2>/dev/null | tr -d ' ' || echo 0)B) start-menu+tray=invalid"
+      bad=1
+    fi
+  done
+  if is_good_tray_conf; then
+    log "OK tray.conf height=$(awk -F= '/^height=/{print $2; exit}' "$TRAY_CONF_LIVE")"
+  else
+    log "BAD tray.conf missing/invalid"
+    bad=1
+  fi
+  write_status >/dev/null || true
+  return "$bad"
+}
+
+cmd_install() {
+  install -d /usr/local/sbin /usr/local/share/ps4-linux-pro /etc/systemd/system
+  self=$(readlink -f "$0" 2>/dev/null || echo "$0")
+  dest=$(readlink -f /usr/local/sbin/ps4-jwmrc-failsafe.sh 2>/dev/null || echo /usr/local/sbin/ps4-jwmrc-failsafe.sh)
+  if [[ "$self" != "$dest" ]]; then
+    install -m755 "$0" /usr/local/sbin/ps4-jwmrc-failsafe.sh
+  else
+    chmod 755 /usr/local/sbin/ps4-jwmrc-failsafe.sh
+  fi
+  cp -f /usr/local/sbin/ps4-jwmrc-failsafe.sh "$HDD/ps4-jwmrc-failsafe.sh" 2>/dev/null || true
+
+  cat >/usr/local/sbin/ps4-jwmrc-safe-sed.sh <<'EOF'
+#!/usr/bin/env bash
+# Source me:  source /usr/local/sbin/ps4-jwmrc-safe-sed.sh
+# safe_block_delete FILE 'PS4-FOO'  — only if BEGIN and END both exist
+safe_block_delete() {
+  local f=$1 name=$2
+  [[ -f "$f" ]] || return 0
+  local b="<!-- ${name}-BEGIN -->" e="<!-- ${name}-END -->"
+  grep -qF "$b" "$f" || return 0
+  if ! grep -qF "$e" "$f"; then
+    echo "ps4-jwmrc-safe-sed: SKIP delete $name in $f (BEGIN without END — would truncate)" >&2
+    return 0
+  fi
+  python3 - "$f" "$b" "$e" <<'PY' || true
+import sys
+path, begin, end = sys.argv[1], sys.argv[2], sys.argv[3]
+text = open(path, encoding="utf-8", errors="replace").read()
+out = []
+i = 0
+while True:
+    a = text.find(begin, i)
+    if a < 0:
+        out.append(text[i:])
+        break
+    out.append(text[i:a])
+    b = text.find(end, a)
+    if b < 0:
+        out.append(text[a:])
+        break
+    i = b + len(end)
+open(path, "w", encoding="utf-8").write("".join(out))
+PY
+}
+
+jwmrc_guard_after() {
+  local f=$1
+  [[ -f "$f" ]] || return 0
+  if ! /usr/local/sbin/ps4-jwmrc-failsafe.sh check >/dev/null 2>&1; then
+    echo "ps4-jwmrc-safe-sed: start menu invalid after patch — restoring default" >&2
+    /usr/local/sbin/ps4-jwmrc-failsafe.sh >/dev/null 2>&1 || true
+  fi
+}
+EOF
+  chmod 755 /usr/local/sbin/ps4-jwmrc-safe-sed.sh
+
+  cat >/etc/systemd/system/ps4-jwmrc-failsafe.service <<'EOF'
+[Unit]
+Description=PS4 JWM start-menu failsafe (before desktop)
+DefaultDependencies=no
+After=local-fs.target
+Before=ps4-desktop-prep.service getty@tty1.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ps4-jwmrc-failsafe.sh psxita
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+  cat >/etc/systemd/system/ps4-jwmrc-failsafe-after-prep.service <<'EOF'
+[Unit]
+Description=PS4 JWM start-menu failsafe (after desktop-prep patches)
+After=ps4-desktop-prep.service
+Wants=ps4-desktop-prep.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ps4-jwmrc-failsafe.sh psxita
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+  systemctl daemon-reload
+  systemctl enable ps4-jwmrc-failsafe.service ps4-jwmrc-failsafe-after-prep.service 2>/dev/null || true
+
+  # Seed / refresh saved default if current is good
+  if is_good_jwmrc "$H/.jwmrc" && is_good_tray_conf; then
+    snapshot_good || true
+  else
+    restore_all || true
+  fi
+  log "installed failsafe units + start-menu/tray status"
+}
+
+case "$CMD" in
+  install) cmd_install ;;
+  check) cmd_check ;;
+  status) write_status ;;
+  snapshot) snapshot_good; write_status >/dev/null || true ;;
+  *)
+    if ! cmd_check; then
+      restore_all
+    else
+      # Keep saved default in sync with known-good live menu+tray
+      snapshot_good >/dev/null || true
+    fi
+    ;;
+esac

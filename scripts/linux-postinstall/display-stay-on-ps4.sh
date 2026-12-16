@@ -9,8 +9,9 @@
 #
 # Installs:
 #   - DPMS off + logind ignore idle
-#   - stay-on loop + ps4-hdmi-guard (ELD watch + HPD cycle)
-#   - udev DRM change → HPD cycle (rate-limited)
+#   - stay-on loop (safe)
+#   - soft Bravia heal (Monitor Off → soft retrain; optional rare HPD)
+# NEVER enable the old 10Hz ELD/udev HPD guard (clock-recovery brick).
 # Run as root.
 set -euo pipefail
 [[ "$(id -u)" -eq 0 ]] || { echo root only >&2; exit 1; }
@@ -328,7 +329,8 @@ chmod 755 /usr/local/sbin/ps4-hdmi-guard.sh
 # Keep oneshot watchdog as thin fallback (no proactive spam)
 cat >/usr/local/sbin/ps4-display-watchdog.sh <<'EOF'
 #!/bin/bash
-# Fallback tick: DPMS stay-on only. Bravia recover is ps4-hdmi-guard.service.
+# Fallback tick: DPMS stay-on + babysit soft Bravia heal.
+# NEVER start ps4-hdmi-guard (masked — HPD feedback bricks amdgpu).
 set -u
 export DISPLAY="${DISPLAY:-:0}"
 for a in /home/psxita/.Xauthority /root/.Xauthority; do
@@ -336,12 +338,98 @@ for a in /home/psxita/.Xauthority /root/.Xauthority; do
 done
 pgrep -x Xorg >/dev/null 2>&1 || exit 0
 /usr/local/sbin/ps4-display-stay-on.sh >/dev/null 2>&1 || true
-# If guard unit inactive, start it (flock prevents stacking)
-if ! systemctl is-active --quiet ps4-hdmi-guard.service 2>/dev/null; then
-  systemctl start ps4-hdmi-guard.service 2>/dev/null || true
+# Ensure old guard stays dead
+systemctl stop ps4-hdmi-guard.service 2>/dev/null || true
+if ! systemctl is-active --quiet ps4-hdmi-bravia-heal.service 2>/dev/null; then
+  systemctl start ps4-hdmi-bravia-heal.service 2>/dev/null || true
 fi
 EOF
 chmod 755 /usr/local/sbin/ps4-display-watchdog.sh
+
+# --- SAFE Bravia heal (replaces looping HPD guard) ---
+cat >/usr/local/sbin/ps4-hdmi-bravia-heal.sh <<'EOF'
+#!/bin/bash
+# Soft-first heal for Bravia Sync / TV input return.
+# Baikal has no CEC; ELD often stays 1. We only react to "picture really dead":
+#   xset Monitor Off  OR  xrandr link-status Bad
+# Soft unblank first; HPD (debugfs force) only after soft fails, with long gap.
+# Env: PS4_BRAVIA_ALLOW_HPD=1 (default)  PS4_BRAVIA_HPD_GAP=90
+set -u
+mkdir -p /var/lib/ps4-linux-pro /run
+echo $$ >/run/ps4-hdmi-bravia-heal.pid
+ALLOW_HPD="${PS4_BRAVIA_ALLOW_HPD:-1}"
+HPD_GAP="${PS4_BRAVIA_HPD_GAP:-90}"
+BAD_NEED=3
+bad=0
+
+export DISPLAY="${DISPLAY:-:0}"
+for a in /home/psxita/.Xauthority /root/.Xauthority; do
+  [[ -f "$a" ]] && export XAUTHORITY="$a" && break
+done
+
+picture_bad() {
+  pgrep -x Xorg >/dev/null 2>&1 || return 1
+  if xset q 2>/dev/null | grep -q 'Monitor is Off'; then
+    return 0
+  fi
+  local ls
+  ls=$(xrandr --verbose 2>/dev/null | awk '/link-status:/{print $2; exit}')
+  [[ "$ls" == "Bad" ]] && return 0
+  return 1
+}
+
+clock_hot() {
+  local t now
+  t=$(cat /var/lib/ps4-linux-pro/hdmi-clock-fail-ts 2>/dev/null || echo 0)
+  now=$(date +%s)
+  [[ $((now - t)) -lt 45 ]]
+}
+
+mark_clock() {
+  local c pc
+  c=$(dmesg 2>/dev/null | grep -c 'clock recovery failed' || echo 0)
+  pc=$(cat /var/lib/ps4-linux-pro/hdmi-clock-fail-count 2>/dev/null || echo 0)
+  if [[ "$c" =~ ^[0-9]+$ && "$pc" =~ ^[0-9]+$ && "$c" -gt "$pc" ]]; then
+    date +%s >/var/lib/ps4-linux-pro/hdmi-clock-fail-ts
+    echo "$c" >/var/lib/ps4-linux-pro/hdmi-clock-fail-count
+    logger -t ps4-hdmi-bravia "clock recovery failed — skip HPD"
+  fi
+}
+
+last_hpd=0
+logger -t ps4-hdmi-bravia "start soft-first heal (HPD gap=${HPD_GAP}s allow=${ALLOW_HPD})"
+
+while true; do
+  mark_clock
+  /usr/local/sbin/ps4-display-stay-on.sh >/dev/null 2>&1 || true
+
+  if picture_bad; then
+    bad=$((bad + 1))
+  else
+    bad=0
+  fi
+
+  if [[ "$bad" -ge "$BAD_NEED" ]]; then
+    logger -t ps4-hdmi-bravia "picture bad ×${bad} — soft unblank"
+    /usr/local/sbin/ps4-hdmi-unblank.sh >/dev/null 2>&1 || true
+    sleep 3
+    if picture_bad && [[ "$ALLOW_HPD" == "1" ]] && ! clock_hot; then
+      now=$(date +%s)
+      if [[ $((now - last_hpd)) -ge "$HPD_GAP" ]]; then
+        logger -t ps4-hdmi-bravia "soft failed — one HPD cycle"
+        PS4_HPD_MIN_GAP="$HPD_GAP" PS4_HPD_OFF_SEC=2.5 \
+          /usr/local/sbin/ps4-hdmi-hpd-cycle.sh >/dev/null 2>&1 || true
+        last_hpd=$now
+        echo "$now" >/var/lib/ps4-linux-pro/hdmi-last-bravia-hpd
+      fi
+    fi
+    bad=0
+    sleep 5
+  fi
+  sleep 2
+done
+EOF
+chmod 755 /usr/local/sbin/ps4-hdmi-bravia-heal.sh
 
 # Single stay-on loop via systemd (replaces multi jwm copies)
 cat >/etc/systemd/system/ps4-display-stay-on.service <<'EOF'
@@ -362,7 +450,7 @@ EOF
 
 cat >/etc/systemd/system/ps4-hdmi-guard.service <<'EOF'
 [Unit]
-Description=PS4 HDMI Bravia Sync guard (ELD + HPD cycle)
+Description=PS4 HDMI Bravia Sync guard (ELD + HPD cycle) — DO NOT ENABLE
 After=graphical.target sound.target
 ConditionPathExists=/usr/local/sbin/ps4-hdmi-guard.sh
 
@@ -372,6 +460,22 @@ Type=simple
 ExecStart=/usr/bin/flock -n /run/ps4-hdmi-guard.lock /usr/local/sbin/ps4-hdmi-guard.sh
 Restart=always
 RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+cat >/etc/systemd/system/ps4-hdmi-bravia-heal.service <<'EOF'
+[Unit]
+Description=PS4 HDMI Bravia soft-first heal (rare HPD)
+After=graphical.target ps4-display-stay-on.service
+ConditionPathExists=/usr/local/sbin/ps4-hdmi-bravia-heal.sh
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/flock -n /run/ps4-hdmi-bravia-heal.lock /usr/local/sbin/ps4-hdmi-bravia-heal.sh
+Restart=always
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
@@ -442,13 +546,15 @@ done
 
 systemctl daemon-reload
 systemctl enable --now ps4-display-stay-on.service 2>/dev/null || true
-# NEVER auto-enable ps4-hdmi-guard: its HPD cycles feedback-loop and brick
-# amdgpu link training (clock recovery failed) until physical HDMI unplug.
+# NEVER auto-enable old ps4-hdmi-guard: 10Hz ELD/udev HPD feedback-loops and
+# bricks amdgpu (clock recovery failed) until physical HDMI unplug.
 systemctl stop ps4-hdmi-guard.service 2>/dev/null || true
 systemctl disable ps4-hdmi-guard.service 2>/dev/null || true
 systemctl mask ps4-hdmi-guard.service 2>/dev/null || true
 systemctl mask ps4-hdmi-hotplug.service 2>/dev/null || true
-systemctl disable --now ps4-display-watchdog.timer 2>/dev/null || true
+# Soft-first Bravia heal (rare HPD only when picture stays dead)
+systemctl enable --now ps4-hdmi-bravia-heal.service 2>/dev/null || true
+systemctl enable --now ps4-display-watchdog.timer 2>/dev/null || true
 udevadm control --reload 2>/dev/null || true
 /usr/local/sbin/ps4-cec-ignore.sh || true
 
@@ -473,6 +579,7 @@ cp -f /usr/local/sbin/ps4-display-stay-on.sh "$HDD/" 2>/dev/null || true
 cp -f /usr/local/sbin/ps4-hdmi-unblank.sh "$HDD/" 2>/dev/null || true
 cp -f /usr/local/sbin/ps4-hdmi-hpd-cycle.sh "$HDD/" 2>/dev/null || true
 cp -f /usr/local/sbin/ps4-hdmi-guard.sh "$HDD/" 2>/dev/null || true
+cp -f /usr/local/sbin/ps4-hdmi-bravia-heal.sh "$HDD/" 2>/dev/null || true
 cp -f /usr/local/sbin/ps4-display-watchdog.sh "$HDD/" 2>/dev/null || true
 install -m755 "$0" /usr/local/sbin/display-stay-on-ps4.sh 2>/dev/null || true
 
@@ -482,9 +589,10 @@ if pgrep -x Xorg >/dev/null 2>&1 || pgrep -x X >/dev/null 2>&1; then
 fi
 
 cat <<'EOF'
-OK — Bravia Sync HDMI guard installed.
-  - Baikal has no CEC; ELD often stays 1 across Bravia input switches
-  - 10Hz DRM/ELD/link poll + udev → 2.5s debugfs force off→on (cable yank)
-  - Ctrl+Alt+H = manual HPD cycle; never xrandr --off
+OK — HDMI stay-on + soft-first Bravia heal.
+  - DPMS stay-on loop always on
+  - Old 10Hz HPD guard stays MASKED (bricks link)
+  - New heal: Monitor Off/Bad → soft unblank → one HPD every ≥90s if still dead
+  - Right now if no signal: unplug HDMI ~5s (or Ctrl+Alt+H once picture returns)
   Manual: sudo ps4-hdmi-hpd-cycle.sh
 EOF

@@ -18,3 +18,5 @@ swift tools/ps4-linux-remote.swift screenshot --host 10.0.1.11 tmp/ps4-hdmi-scre
 3. Do not thrash `pcmanfm`/jwm between capture and claim — that blanks the wallpaper (`desktop_bg=#000000`).
 
 Prefer `/tmp/lightshot-now.png` on the console (`scripts/linux-postinstall/ps4-hdmi-screenshot.sh`). Fallback order is already in `ps4-linux-remote.swift screenshot`.
+
+**Full UI gate** (quantity / positions / quality / items / re-shot until pass): see `ps4-ui-screenshot-validate.mdc`.

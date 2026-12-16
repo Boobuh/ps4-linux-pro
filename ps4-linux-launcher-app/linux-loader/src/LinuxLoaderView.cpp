@@ -16,6 +16,7 @@
 #include "FailSafe.h"
 #include "Graphics.h"
 #include "LinuxBootConfig.h"
+#include "BootDisplayMode.h"
 #include "KernelCatalog.h"
 #include "KernelDownload.h"
 #include "LinuxBootStackCheck.h"
@@ -205,6 +206,7 @@ void LinuxLoaderView::RefreshPaths() {
   }
 
   const BootStackStatus stack = InspectBootStack();
+  m_KernelLabel = stack.kernelLabel;
   if (stack.ReadyForLaunch()) {
     m_BootCheckLine = stack.StatusLine();
     if (!m_Install.IsReady()) {
@@ -218,14 +220,15 @@ void LinuxLoaderView::RefreshPaths() {
       m_BootCheckLine += m_Install.summaryLine;
     }
   }
-  APP_LOG_INFO("Boot stack: kernel=%lld ok=%d initramfs=%lld ok=%d",
+  APP_LOG_INFO("Boot stack: kernel=%lld ok=%d initramfs=%lld ok=%d label=%s",
                static_cast<long long>(stack.kernelBytes), stack.kernelSizeOk ? 1 : 0,
-               static_cast<long long>(stack.initramfsBytes), stack.initramfsSizeOk ? 1 : 0);
+               static_cast<long long>(stack.initramfsBytes), stack.initramfsSizeOk ? 1 : 0,
+               m_KernelLabel.c_str());
 
   std::string hw;
   Utility::StrSprintf(hw, "Board: %s | Install %d GB | VRAM %d MB | %s", m_Platform.southbridgeName.c_str(),
                       m_Config.archGb, m_Config.vramMb,
-                      m_Config.verboseBoot ? "boot: logs" : "boot animation");
+                      BootDisplay::StatusChip(BootDisplay::FromVerboseBootFlag(m_Config.verboseBoot)));
   m_HardwareLine = hw;
   if (!m_Install.archImgPath.empty()) {
     APP_LOG_INFO("Install arch path: %s", m_Install.archImgPath.c_str());
@@ -273,7 +276,7 @@ LinuxLoaderView::MainMenuAction LinuxLoaderView::ActionForMenuIndex(int index) c
     case 4:
       return MainMenuAction::BootDisplay;
     case 5:
-      return MainMenuAction::DownloadKernel;
+      return MainMenuAction::Kernel;
     default:
       return MainMenuAction::Refresh;
     }
@@ -288,7 +291,7 @@ LinuxLoaderView::MainMenuAction LinuxLoaderView::ActionForMenuIndex(int index) c
   case 3:
     return MainMenuAction::BootDisplay;
   case 4:
-    return MainMenuAction::DownloadKernel;
+    return MainMenuAction::Kernel;
   default:
     return MainMenuAction::Refresh;
   }
@@ -325,14 +328,21 @@ void LinuxLoaderView::BuildMenuLine(int index, bool selected, std::string &outLi
     outLine = std::string(title) + detail;
     return;
   case MainMenuAction::BootDisplay:
-    // Toggle: boot animation (default) vs kernel/init boot logs on HDMI
-    title = m_Config.verboseBoot ? "Boot logs (HDMI text)" : "Boot animation";
-    outLine = title;
+    // Two separate products — labels from BootDisplayMode (not shared splash/logs mix).
+    outLine = BootDisplay::MenuLabel(BootDisplay::FromVerboseBootFlag(m_Config.verboseBoot));
     return;
-  case MainMenuAction::DownloadKernel:
-    title = "Download kernel";
-    outLine = std::string(title) + " → /data/linux/boot/bzImage";
+  case MainMenuAction::Kernel: {
+    if (m_KernelLabel == "missing") {
+      outLine = "Kernel — missing (download)";
+    } else if (!m_KernelLabel.empty()) {
+      char line[128];
+      std::snprintf(line, sizeof(line), "Kernel — %s", m_KernelLabel.c_str());
+      outLine = line;
+    } else {
+      outLine = "Kernel — …";
+    }
     return;
+  }
   case MainMenuAction::Refresh:
     title = "Refresh status";
     break;
@@ -525,13 +535,13 @@ int LinuxLoaderView::RenderSubScreen() {
   if (m_SubScreen == SubScreen::PickInstallGb) {
     title = "Install partition size";
   } else if (m_SubScreen == SubScreen::PickKernel) {
-    title = "Download kernel";
+    title = "Kernel";
   }
   drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 80, HEADER_FONT_SIZE, title, titleC);
   m_App->Graph->SetFontSize(m_App->Res->m_Typefaces, DEFAULT_FONT_SIZE - 2);
   const char *subtitle =
       (m_SubScreen == SubScreen::PickKernel)
-          ? "PS4 online required. Saves to /data/linux/boot/bzImage (initramfs still from Mac sync)."
+          ? "Pick a kernel to download. More kernels / local picker coming next."
           : "Used before Start Linux — saved to ps4-install-gb.txt / vram.txt";
   drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 118, DEFAULT_FONT_SIZE - 2, subtitle, dim);
 
@@ -874,10 +884,10 @@ int LinuxLoaderView::Update() {
     return 0;
   case MainMenuAction::BootDisplay:
     m_Config.verboseBoot = !m_Config.verboseBoot;
-    PersistConfigChoice(m_Config.verboseBoot ? "Boot logs" : "Boot animation");
+    PersistConfigChoice(BootDisplay::MenuLabel(BootDisplay::FromVerboseBootFlag(m_Config.verboseBoot)));
     m_App->Ctrl->ConsumeMenuConfirm();
     return 0;
-  case MainMenuAction::DownloadKernel:
+  case MainMenuAction::Kernel:
     OpenKernelPicker();
     m_App->Ctrl->ConsumeMenuConfirm();
     return 0;

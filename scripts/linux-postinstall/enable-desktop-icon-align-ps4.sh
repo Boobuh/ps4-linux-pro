@@ -4,6 +4,8 @@
 # while leaving LMB/MMB app menu on onroot=12.
 set -euo pipefail
 [[ "$(id -u)" -eq 0 ]] || exec /usr/bin/sudo -n /bin/bash "$0" "$@"
+# shellcheck source=/usr/local/sbin/ps4-jwmrc-safe-sed.sh
+source /usr/local/sbin/ps4-jwmrc-safe-sed.sh 2>/dev/null || true
 
 U="${1:-psxita}"
 H=$(getent passwd "$U" | cut -d: -f6)
@@ -75,7 +77,20 @@ patch_jwmrc() {
   sed -i 's|key="F1">root:1</Key>|key="F1">root:8</Key>|g' "$f" 2>/dev/null || true
 
   # Never steal RMB (button 3) — pcmanfm owns desktop context menu.
-  sed -i '/<!-- PS4-ALIGN-ICONS-BEGIN -->/,/<!-- PS4-ALIGN-ICONS-END -->/d' "$f" 2>/dev/null || true
+  # NEVER sed BEGIN,END range — orphan BEGIN wipes .jwmrc / start menu.
+  if declare -F safe_block_delete >/dev/null 2>&1; then
+    safe_block_delete "$f" "PS4-ALIGN-ICONS"
+  else
+    python3 - "$f" <<'PY' || true
+import re, sys
+path = sys.argv[1]
+t = open(path, encoding="utf-8", errors="replace").read()
+t2 = re.sub(r"<!-- PS4-ALIGN-ICONS-BEGIN -->.*?<!-- PS4-ALIGN-ICONS-END -->", "", t, flags=re.S)
+t2 = re.sub(r"<!-- PS4-ALIGN-ICONS-BEGIN -->[^\n]*", "", t2)
+if t2 != t:
+    open(path, "w", encoding="utf-8").write(t2)
+PY
+  fi
 
   # Align Icons under LMB main menu only (keeps existing desktop RMB intact)
   if ! grep -q 'PS4-ALIGN-SUBMENU-BEGIN' "$f"; then
@@ -90,6 +105,7 @@ needle = "</RootMenu>"
 block = """
         <!-- PS4-ALIGN-SUBMENU-BEGIN -->
         <Menu icon="view-grid.svg" label="Align Icons">
+        <Program icon="view-grid.svg" label="Snap to grid now">/usr/local/sbin/ps4-desktop-icon-snap.sh once</Program>
         <Program icon="object-flip-horizontal.svg" label="Horizontally">/usr/local/sbin/ps4-align-desktop-icons.sh horizontal</Program>
         <Program icon="object-flip-vertical.svg" label="Vertically">/usr/local/sbin/ps4-align-desktop-icons.sh vertical</Program>
         </Menu>

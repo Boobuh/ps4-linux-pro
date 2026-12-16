@@ -32,8 +32,12 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Full JWM start menu (apps tree) | `ps4-jwm-xdgmenu` wrapper (DISPLAY + `&` escape); favorites + categories; stock bare `xdgmenumaker` was disabled by `fix-jwm-console` (2026-12-16) |
 | Desktop LMB/RMB vs Start menu | Main `RootMenu onroot="8"` + tray `root:8` / Alt+F1; LMB/RMB go to pcmanfm (`show_wm_menu=0`) — not JWM (2026-12-16) |
 | Align Icons H/V | In **Start menu** submenu (not RMB); `ps4-align-desktop-icons.sh` (2026-12-16) |
-| HDMI DPMS stay-on (safe) | `ps4-display-stay-on.service` only — keeps DPMS off; never `xrandr --off` (2026-12-16) |
+| HDMI DPMS stay-on (safe) | `ps4-display-stay-on.service` — keeps DPMS off; never `xrandr --off` (2026-12-16) |
+| HDMI Bravia soft-first heal | `ps4-hdmi-bravia-heal.service` — soft unblank on Monitor Off/Bad; rare HPD (≥90s); old 10Hz guard stays masked (2026-12-16) |
+| Boot display: two products | `BootDisplayMode` + `ps4-boot-display.sh` — **HdmiLogs** vs **Animation** isolated (cmdline/UI/init); anim tuning stays in splash only (2026-12-16) |
+| Anim smoothness | GIF ladder 4K→720p as compact source; boot paints **fbraw** from `/run` tmpfs preload (no busybox GIF decode); status rebuild async / no FB blit while animator runs; handoff freeze = `starting Arch desktop...` (2026-12-16) |
 | Tray KB switcher EN/UA | JWM icon-only **48×48** bold white EN/UA (no keyboard glyph); menu English US + Ukrainian only (2026-12-16) |
+| Tray LAN (wired) icon | White RJ45 tray applet; click → Turn On/Off, connection info, Edit Connections; SoT order …\|lan\|wifi\|… (2026-12-16) |
 | Correct time + seconds | `Europe/Kyiv` + `systemd-timesyncd` (pool.ntp.org / Cloudflare); JWM clock `%H:%M:%S` (2026-12-16) |
 | Wine runners on disk | `~/Games/runners/wine-11.23-staging-amd64` + Wine-GE tree present (install path for Windows apps) |
 
@@ -79,4 +83,4 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 - **LAN while on Wi‑Fi:** dual-net keeps Wi‑Fi up and only brings Ethernet when a real ethernet netdev exists. Failsafe correctly skips live `nmcli` when already online (SSH-safe). Built-in copper needs a newer/other kernel driver — not an Arch userspace fix.
 - After USB host death: software reboot often fails → **power-hold ~15s → Orbis → Boot**.
 - After Bravia Sync / TV input no-signal with `clock recovery failed`: **unplug HDMI ~5s** (or power-cycle TV). Do not re-enable auto HPD guard until a non-looping design exists.
-- Verify UI with Lightshot + read the PNG before claiming success (`.cursor/rules/ps4-lightshot-verify.mdc`).
+- Verify UI with Lightshot + read the PNG before claiming success (`.cursor/rules/ps4-lightshot-verify.mdc`, `.cursor/rules/ps4-ui-screenshot-validate.mdc` — positions/quantity/quality/items).

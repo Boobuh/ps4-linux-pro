@@ -68,7 +68,7 @@ RESTORE_STAGE12_CPP := main.cpp App.cpp Graphics.cpp Controller.cpp Resource.cpp
 	AppFileLog.cpp FailSafeGuest.cpp SystemServiceRuntime.cpp
 RESTORE_STAGE2_CPP := main.cpp App.cpp Graphics.cpp Controller.cpp Resource.cpp LanguageMinimal.cpp Utility.cpp \
 	AppFileLog.cpp FailSafeGuest.cpp PlatformDetect.cpp LinuxInstallDetect.cpp LinuxBootConfigLite.cpp \
-	KernelCatalog.cpp KernelDownload.cpp LinuxBootStackCheck.cpp Ps4NetworkInherit.cpp \
+	KernelCatalog.cpp KernelDownload.cpp KernelDetect.cpp BootDisplayMode.cpp LinuxBootStackCheck.cpp Ps4NetworkInherit.cpp \
 	LinuxLoaderView.cpp SystemServiceRuntime.cpp
 RESTORE_STAGE3_CPP := $(RESTORE_STAGE2_CPP) SettingsView.cpp Language.cpp LinuxBootConfig.cpp
 RESTORE_STAGE3_EXTRA_CPP := CreditView.cpp

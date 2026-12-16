@@ -17,7 +17,8 @@ struct LinuxBootConfig {
   PayloadProfile payload = PayloadProfile::Auto;
   InstallTarget installTarget = InstallTarget::InternalHdd;
   int archGb = kArchGbDefault;
-  /// Default OFF — verbose (loglevel=7/ignore_loglevel) paints spaghetti on HDMI fbcon.
+  /// JSON `verbose_boot`: false = BootDisplay::Animation, true = BootDisplay::HdmiLogs.
+  /// Prefer BootDisplay helpers for cmdline/labels — do not mix policies in callers.
   bool verboseBoot = false;
   SouthbridgeKind southbridgeOverride = SouthbridgeKind::Unknown;
 

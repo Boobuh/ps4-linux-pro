@@ -1,0 +1,65 @@
+---
+description: Screenshot + visual recheck after every UI change or UI-related issue
+alwaysApply: true
+---
+
+# PS4 UI — screenshot, then validate (internal hard rule)
+
+Whenever something **may have changed on the desktop/HDMI UI**, or the user reports a **UI-related issue**, you **must** capture a screenshot and **re-check the PNG yourself** before claiming success or closing the task.
+
+Also obey: `ps4-lightshot-verify.mdc`, `ps4-never-change-wallpaper.mdc`, `ps4-never-freeze-linux.mdc`, `docs/PS4-TRAY.md`.
+
+## When (mandatory)
+
+Take a fresh screenshot **after** (or while diagnosing):
+
+- Tray / Dock / StatusIcon / order-lock / `ps4-tray.conf`
+- Start menu / `.jwmrc` / favorites / xdg menu
+- Desktop icons, wallpaper, pcmanfm, snap-to-grid, “My PS4 Pro”
+- Lightshot / language / LAN / Wi‑Fi / BT / volume applets
+- Window chrome, notifications, blueman dialogs, missing/extra icons
+- Splash / boot animation claims that affect what the TV shows
+- Any user report of “looks wrong”, “missing”, “duplicate”, “wrong place”, “frozen UI”
+
+If SSH/X is up and the change was UI-facing → **screenshot is not optional**.
+
+## How to capture
+
+Prefer Lightshot/X11 (not fb0 alone — `amdgpudrmfb` is often black while HDMI is fine):
+
+```bash
+export PATH="/Users/Shared/dev/ps4-linux-pro/tools/bin:$HOME/.local/bin:$PATH"
+swift tools/ps4-linux-remote.swift screenshot --host 10.0.1.11 tmp/ps4-hdmi-screenshot.png
+```
+
+Console helpers: `/tmp/lightshot-now.png`, `scripts/linux-postinstall/ps4-hdmi-screenshot.sh`.  
+Use key `~/.ssh/ps4_linux_ed25519` as `psxita@10.0.1.11` when needed.
+
+**Then open/read the PNG (vision)** — do not trust process lists or status text alone.
+
+Do not thrash `pcmanfm`/jwm between capture and claim (wallpaper goes black).
+
+## Validate against the PNG (checklist)
+
+Compare the image to the intended SoT (`ps4-tray.conf`, failsafe jwmrc, prior good Lightshot). Check all that apply:
+
+| Check | What “good” looks like |
+|-------|-------------------------|
+| **Quantity** | Exact icon/item count — no missing, no duplicates (e.g. one volume, one Wi‑Fi, one Lightshot, one LAN when enabled) |
+| **Items** | Correct set present (language, lightshot, lan?, wifi, bluetooth, sound; desktop icons; Start favorites) |
+| **Positions / order** | Tray L→R matches SoT: `language \| lightshot \| lan \| wifi \| bluetooth \| sound` (omit lan only if conf says so). Desktop icons on grid, not piled/overlapping. Start button → root menu |
+| **Quality** | Icons sharp/uniform size (tray height/icon_size **48**), readable labels, no black wallpaper, no cut-off/distorted glyphs, no error dialogs |
+| **State** | On/off affordances look right (LAN/Wi‑Fi connected vs off); no “ghost” empty Dock plugs |
+| **Regression** | Wallpaper still PSXITA art; Start menu still nested Applications (not flat dump); no extra blueman/nm windows |
+
+If **any** check fails → fix, screenshot again, re-validate. Do not mark the UI task done on the first bad frame.
+
+## Report
+
+When done, cite what the screenshot showed (order/count/quality) in plain language. Keep the PNG under `tmp/` for the session when useful.
+
+## Forbidden
+
+- Claiming “tray/menu/icons OK” from `pgrep` / `order-lock status` alone
+- Skipping a screenshot because “the command succeeded”
+- One screenshot from before the change used as proof after the change

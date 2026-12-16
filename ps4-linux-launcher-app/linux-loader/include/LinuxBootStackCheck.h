@@ -16,6 +16,9 @@ struct BootStackStatus {
   int64_t kernelBytes = -1;
   int64_t initramfsBytes = -1;
   std::string kernelId;
+  std::string kernelVersion; // autodetected UTS (e.g. 5.4.247-neocine-1.1)
+  std::string kernelName;    // short name (e.g. feeRnt neocine)
+  std::string kernelLabel;   // menu/status display
 
   bool ReadyForLaunch() const {
     return kernelPresent && kernelSizeOk && initramfsPresent && initramfsSizeOk;

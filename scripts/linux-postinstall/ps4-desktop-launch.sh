@@ -208,43 +208,11 @@ start_session_helpers() {
   if ! pgrep -u "$UID_U" -f 'pcmanfm --desktop' >/dev/null 2>&1; then
     run_as_user pcmanfm --desktop >/tmp/ps4-pcmanfm-desktop.log 2>&1 &
   fi
-  # Wi‑Fi tray: never more than one nm-applet (JWM restarts stack duplicates).
-  _nm_pids=$(pgrep -u "$UID_U" -x nm-applet 2>/dev/null || true)
-  if [ -n "$_nm_pids" ]; then
-    _nm_keep=$(printf '%s\n' $_nm_pids | awk 'NR==1{print; exit}')
-    for _nm_p in $_nm_pids; do
-      [ "$_nm_p" = "$_nm_keep" ] && continue
-      kill -9 "$_nm_p" 2>/dev/null || true
-    done
-  elif [ -x /usr/local/bin/ps4-nm-applet ]; then
-    run_as_user /usr/local/bin/ps4-nm-applet >/tmp/ps4-nm-applet.log 2>&1 &
-  elif [ -x /usr/bin/nm-applet ]; then
-    run_as_user nm-applet >/tmp/ps4-nm-applet.log 2>&1 &
-  fi
-  unset _nm_pids _nm_keep _nm_p
-  # Volume tray: never more than one pasystray (JWM restarts stack duplicates).
-  _ps_pids=$(pgrep -u "$UID_U" -x pasystray 2>/dev/null || true)
-  if [ -n "$_ps_pids" ]; then
-    _ps_keep=$(printf '%s\n' $_ps_pids | awk 'NR==1{print; exit}')
-    for _ps_p in $_ps_pids; do
-      [ "$_ps_p" = "$_ps_keep" ] && continue
-      kill -9 "$_ps_p" 2>/dev/null || true
-    done
-  elif [ -x /usr/local/bin/ps4-pasystray ]; then
-    run_as_user /usr/local/bin/ps4-pasystray >/tmp/ps4-pasystray.log 2>&1 &
-  elif [ -x /usr/bin/pasystray ]; then
-    run_as_user pasystray >/tmp/ps4-pasystray.log 2>&1 &
-  fi
-  unset _ps_pids _ps_keep _ps_p
-  if ! pgrep -u "$UID_U" -f '/usr/bin/blueman-applet' >/dev/null 2>&1; then
-    if [ -x /usr/local/sbin/ps4-blueman-backend.sh ]; then
-      run_as_user /usr/local/sbin/ps4-blueman-backend.sh >/tmp/ps4-blueman-backend.log 2>&1 &
-    elif [ -x /usr/bin/blueman-applet ]; then
-      run_as_user blueman-applet >/tmp/ps4-blueman-applet.log 2>&1 &
-    fi
-  else
-    # Reap Dock tray only — leave applet alone
-    pkill -u "$UID_U" -f blueman-tray 2>/dev/null || true
+  # Tray icons: SoT is ps4-tray.conf + jwm StartupCommand → tray-order-lock.
+  # Only re-run the lock when JWM is already up (never race first dock).
+  if pgrep -u "$UID_U" -x jwm >/dev/null 2>&1 \
+    && [ -x /usr/local/sbin/ps4-tray-order-lock.sh ]; then
+    run_as_user /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once.log 2>&1 &
   fi
   # HDMI: DPMS stay-on only — never start HPD guard/hotplug (bricks link)
   systemctl start ps4-display-stay-on.service 2>/dev/null || true

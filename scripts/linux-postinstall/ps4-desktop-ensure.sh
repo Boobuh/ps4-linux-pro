@@ -23,6 +23,13 @@ fi
 systemctl unmask getty@tty1.service getty@tty2.service getty@tty3.service 2>/dev/null || true
 rm -f /etc/systemd/system/getty@tty1.service /etc/systemd/system/getty@tty2.service /etc/systemd/system/getty@tty3.service 2>/dev/null || true
 
+# Always validate start menu; restore saved default if helpers wrecked it
+if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
+  /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$LOG" 2>&1 || true
+elif [ -x "$HDD/ps4-jwmrc-failsafe.sh" ]; then
+  bash "$HDD/ps4-jwmrc-failsafe.sh" psxita >>"$LOG" 2>&1 || true
+fi
+
 desktop_up() {
   pgrep -x Xorg >/dev/null 2>&1 || return 1
   pgrep -x jwm >/dev/null 2>&1 && return 0
@@ -33,6 +40,9 @@ desktop_up() {
 
 if desktop_up; then
   step "OK desktop already up"
+  if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
+    /usr/local/sbin/ps4-jwmrc-failsafe.sh status psxita >>"$LOG" 2>&1 || true
+  fi
   exit 0
 fi
 

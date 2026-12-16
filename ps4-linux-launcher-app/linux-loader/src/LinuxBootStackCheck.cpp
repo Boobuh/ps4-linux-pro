@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "KernelCatalog.h"
+#include "KernelDetect.h"
 #include "Utility.h"
 
 namespace {
@@ -51,20 +52,23 @@ BootStackStatus InspectBootStack() {
   s.initramfsPresent = fileStat(BootStackStatus::kInitramfsPath, &s.initramfsBytes);
   s.initramfsSizeOk = s.initramfsPresent && s.initramfsBytes >= kInitramfsMinBytes;
 
-  std::string idRaw;
-  if (Utility::ReadTextFile(BootStackStatus::kKernelIdPath, idRaw)) {
-    while (!idRaw.empty() && (idRaw.back() == '\n' || idRaw.back() == '\r' || idRaw.back() == ' ')) {
-      idRaw.pop_back();
-    }
-    s.kernelId = idRaw;
+  if (s.kernelPresent) {
+    const DetectedKernel det = KernelDetect::Detect(BootStackStatus::kBzImagePath, BootStackStatus::kKernelIdPath);
+    s.kernelId = det.id;
+    s.kernelVersion = det.version;
+    s.kernelName = det.name;
+    s.kernelLabel = det.MenuLabel();
   }
   return s;
 }
 
 std::string BootStackStatus::StatusLine() const {
-  char buf[256];
+  char buf[288];
   if (ReadyForLaunch()) {
-    if (!kernelId.empty()) {
+    if (!kernelLabel.empty() && kernelLabel != "missing") {
+      std::snprintf(buf, sizeof(buf), "Boot stack OK — %s (%lld B), initramfs %lld B", kernelLabel.c_str(),
+                    static_cast<long long>(kernelBytes), static_cast<long long>(initramfsBytes));
+    } else if (!kernelId.empty()) {
       std::snprintf(buf, sizeof(buf), "Boot stack OK — kernel %lld B (%s), initramfs %lld B", static_cast<long long>(kernelBytes),
                     kernelId.c_str(), static_cast<long long>(initramfsBytes));
     } else {

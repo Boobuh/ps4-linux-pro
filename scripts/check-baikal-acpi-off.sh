@@ -5,7 +5,7 @@
 # ACPI_MTX_Tables spam: REQUIRED acpi=noirq — skips ACPI PCI IRQ (_PRT) path that
 # prints AE_BAD_PARAMETER Mutex [ACPI_MTX_Tables] after "can't find IRQ for PCI INT".
 #
-# Also: amdgpu.dpm=0 + clocksource=tsc; logs must not use fbcon=defer.
+# Also: amdgpu.dpm=0 + clocksource=tsc; logs splash-first must use fbcon=defer.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 fail=0
@@ -95,8 +95,9 @@ if [[ -f "$BA" ]]; then
     echo "FAIL: bootargs.txt still has drm.edid_firmware= (blanked HDMI)"
     fail=1
   fi
-  if grep -q 'ps4_bootdisp=logs' "$BA" && grep -q 'fbcon=defer' "$BA"; then
-    echo "FAIL: logs bootargs must not include fbcon=defer"
+  # Splash-then-logs intentionally uses quiet+fbcon=defer until P5 handoff.
+  if grep -q 'ps4_bootdisp=logs' "$BA" && ! grep -q 'fbcon=defer' "$BA"; then
+    echo "FAIL: logs bootargs must include fbcon=defer (splash-first)"
     fail=1
   fi
 fi

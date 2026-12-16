@@ -12,11 +12,11 @@
 #include <cstdio>
 #include <string>
 
+#include "BootDisplayMode.h"
 #include "Utility.h"
 #include "nlohmann_json.hpp"
 
 #include "AppFileLog.h"
-#include "Ps4NetworkInherit.h"
 #include "Ps4NetworkInherit.h"
 
 static bool pathReadable(const char *p) { return p != nullptr && access(p, R_OK) == 0; }
@@ -161,27 +161,9 @@ std::string LinuxBootConfig::ResolvePayloadPath() const {
 }
 
 std::string LinuxBootConfig::BuildBootargs() const {
-  // P0 — single source of truth: downloads/ps4-linux-baikal/overlays/PS4-BOOT-ORDER
-  //   logs:  NO fbcon=defer — kernel fbcon must own HDMI until X (defer = black/"no signal")
-  //   anim:  fbcon=defer + quiet so splash owns HDMI, then X
-  // FORBIDDEN: acpi=off / pci=noacpi (killed HDMI 2026-12-15).
-  // REQUIRED: acpi=noirq — skips ACPI _PRT IRQ path that prints ACPI_MTX_Tables mutex spam
-  //   (ae_bad_parameter) right after "can't find IRQ for PCI INT A/B". feeRnt: dpm=0 + tsc.
-  // NEVER drm.edid_firmware=… on neocine: forcing a firmware EDID blanked HDMI
-  // (2026-12-15). Picture worked when the blob failed to load; feeRnt notes it
-  // "may not be needed anymore". Keep video=HDMI-A-1:1920x1080@60 only.
-  std::string line =
-      "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 "
-      "acpi=noirq clocksource=tsc amdgpu.dpm=0 "
-      "video=HDMI-A-1:1920x1080@60";
-  // NEVER cgroupv1 cmdline on Baikal (2026-12-16): no-signal + hard freeze. Spam = ignore.
-  if (verboseBoot) {
-    // Boot logs — console visible; never defer fbcon
-    line += " ps4_bootdisp=logs loglevel=6 vt.global_cursor_default=1";
-  } else {
-    line += " ps4_bootdisp=anim fbcon=defer vt.global_cursor_default=0 quiet loglevel=0";
-  }
-  return line;
+  // Display policy lives ONLY in BootDisplayMode.cpp (Animation vs HdmiLogs).
+  // NEVER cgroupv1 / acpi=off / drm.edid_firmware on Baikal — see BootDisplay::CommonBootargsBase.
+  return BootDisplay::BuildBootargs(BootDisplay::FromVerboseBootFlag(verboseBoot));
 }
 
 static bool writeInstallGbOrUseExisting(const std::string &gb) {
@@ -235,11 +217,13 @@ bool LinuxBootConfig::WriteBootFiles() const {
     return false;
   }
   (void)Utility::WriteTextFile("/user/system/boot/bootargs.txt", bootargs);
-  // Initramfs reads this: animation = splash frames; logs = skip splash, show console.
+  // Separate product markers for initramfs (ps4-boot-display.sh).
   {
-    const char *mode = verboseBoot ? "logs\n" : "animation\n";
-    (void)Utility::WriteTextFile("/data/linux/boot/ps4-boot-display.txt", mode);
-    (void)Utility::WriteTextFile("/user/system/boot/ps4-boot-display.txt", mode);
+    const BootDisplayMode mode = BootDisplay::FromVerboseBootFlag(verboseBoot);
+    std::string token = BootDisplay::FileToken(mode);
+    token += "\n";
+    (void)Utility::WriteTextFile("/data/linux/boot/ps4-boot-display.txt", token);
+    (void)Utility::WriteTextFile("/user/system/boot/ps4-boot-display.txt", token);
   }
   if (installTarget == InstallTarget::InternalHdd && !writeInstallGbOrUseExisting(gb)) {
     return false;

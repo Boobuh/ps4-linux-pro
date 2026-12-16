@@ -41,13 +41,14 @@ need "$SPL" 'ps4_splash_is_closed' "animate mode must refuse restart when closed
 # Arch splash must support stop (desktop-start used to call missing 'stop')
 need "$REPO/scripts/linux-postinstall/ps4-boot-splash.sh" 'stop\\|stop-ok' "Arch splash must implement stop|stop-ok"
 need "$REPO/scripts/linux-postinstall/ps4-boot-splash.sh" 'pgrep -x Xorg' "Arch splash must self-exit when Xorg up"
-# Desktop SoT is scripts/linux-postinstall (packed to /bin) — NOT an embedded DESK heredoc.
-DS="$REPO/scripts/linux-postinstall/ps4-desktop-start.sh"
-need "$DS" 'splash_graceful_stop' "desktop-start must gracefully stop splash before/after X"
-need "$DS" 'mate-session' "desktop path must prefer Mate"
-need "$DS" 'ps4-desktop-start.log' "desktop must persist logs to diagnose BOOTING stuck"
-need "$DS" 'rescue_wm' "desktop must rescue WM when Xorg alone"
-need "$SNIP" '_ds_src|desktop-start from' "snippet must install desktop-start from /bin|/data|/ps4hdd"
+# Desktop SoT: desktop-pre → desktop-launch (legacy desktop-start is a shim).
+DP="$REPO/scripts/linux-postinstall/ps4-desktop-pre.sh"
+DL="$REPO/scripts/linux-postinstall/ps4-desktop-launch.sh"
+need "$DP" 'ps4-splash-stop|ps4-splash-closed' "desktop-pre must stop splash before X takes fb0"
+need "$DL" 'mate-session' "desktop-launch must support Mate when opted-in"
+need "$DL" 'ps4-desktop-start.log' "desktop must persist logs to diagnose BOOTING stuck"
+need "$DL" 'jwm' "desktop-launch must start jwm (default WM)"
+need "$SNIP" 'ps4-desktop-pre.sh|ps4-desktop-launch.sh' "snippet must install desktop-pre/launch"
 # NEVER-AGAIN: xorg-log-prep body must not restart Arch splash after initramfs handoff
 # (systemd unit ExecStart=...start is OK; the HEAL script inline start is not)
 if grep -n 'ps4-boot-splash.sh start' "$SNIP" | grep -v 'ExecStart=' | grep -v '^\s*#' | grep -q .; then
@@ -55,14 +56,18 @@ if grep -n 'ps4-boot-splash.sh start' "$SNIP" | grep -v 'ExecStart=' | grep -v '
   grep -n 'ps4-boot-splash.sh start' "$SNIP" | grep -v 'ExecStart=' | head -5
   fail=1
 fi
-need "$SNIP" 'NEVER restart splash here' "heal must document no splash restart in xorg-log-prep"
+need "$SNIP" 'NEVER restart splash here|ps4-boot-display.sh handoff' "heal/handoff must not revive splash after freeze"
 need "$REPO/scripts/linux-postinstall/ps4-boot-splash.sh" 'handoff' "Arch splash must skip animate after handoff"
-need "$SNIP" 'ps4_splash_handoff_freeze' "snippet must freeze splash BEFORE switch_root (stop then paint)"
+# Product split: snippet may call boot-display handoff → handoff_freeze inside
+need "$SNIP" 'ps4_splash_handoff_freeze|ps4-boot-display.sh handoff' "snippet must freeze splash BEFORE switch_root"
+need "$OVL/bin/ps4-boot-display.sh" 'starting Arch desktop' "anim handoff must freeze proven last status line"
 # Hardcoded Y=915 duplicated status under real ~955 band (spinner wiped the real line)
 forbid "$BP" '_sy=915' "handoff must not hardcode status Y=915 (duplicates/wipes text)"
 need "$BP" 'ps4-fbstatus.sh blit' "handoff freeze must blit via fbstatus geometry"
 need "$BP" 'ps4-splash-frozen' "handoff must set frozen marker so animate cannot resume"
 need "$SPL" 'PS4_SPLASH_HANDOFF' "once must skip status worker on handoff"
+need "$SPL" 'ps4_splash_preload_ram' "animate must preload frames into /run tmpfs"
+need "$OVL/bin/ps4-fbstatus.sh" 'NO_BLIT|PS4_STATUS_NO_BLIT' "status must not blit while animator owns FB"
 
 # Atomic write uses tmp+mv
 need "$BP" 'mv -f' "ps4_write must atomic-mv"
@@ -82,9 +87,10 @@ need "$SPL" 'status-default.raw' "must reference baked default strip"
 need "$SPL" 'PS4_STATUS_Y' "paint_status must inline-blit every frame"
 forbid "$SPL" 'PS4_STATUS_PAINT_I' "old every-3rd-frame counter must be gone"
 
-# Snippet: stop before once; singleton animate/watchdog
-need "$SNIP" 'ps4_splash_stop_clean|ps4_splash_start_animate' "snippet must race-safe restart splash"
+# Snippet / boot-display: race-safe animate start + singleton watchdog
+need "$SNIP" 'ps4_splash_stop_clean|ps4_splash_start_animate|ps4-boot-display.sh apply' "snippet must race-safe start splash"
 need "$SNIP" 'ps4_watchdog_start_postufs' "snippet must singleton post-UFS watchdog"
+need "$OVL/bin/ps4-boot-display.sh" 'ps4_splash_start_animate|ps4-init-splash.sh animate' "apply-anim must start animator worker"
 
 # Forbid classic race: rm stop BEFORE kill splash
 if grep -n 'rm -f /run/ps4-splash-stop' "$SNIP" | head -1 | grep -q .; then

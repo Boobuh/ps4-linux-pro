@@ -16,7 +16,8 @@
 | `acpi=off` / `pci=noacpi` | No-signal on neocine |
 | `pci=biosirq` | Useless; not the fix |
 | `drm.edid_firmware=…` on cmdline | Forced EDID blanked HDMI (picture worked when load failed) |
-| `fbcon=defer` in **logs** mode | Black console |
+| Early HDMI console / `loglevel=6` during **animation** mode | Steals HDMI from boot video; anim stays quiet+defer. **logs** mode intentionally shows console from t=0 |
+| Revealing logs **without** reclaiming vtcon after splash | Black console after deferred fbcon |
 | `systemd.unified_cgroup_hierarchy=0` / legacy cgroup cmdline | 2026-12-16 no-signal + hard freeze after switch_root |
 | Enabling `ps4-startx.service` (`Conflicts=getty@tty1`) from heal/desktop-pre | HDMI blank + hard freeze |
 | Bare `exec startx` in `.bash_profile` | getty clean-exit restart loop → start-limit-hit → black HDMI (2026-12-16) |

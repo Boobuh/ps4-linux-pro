@@ -41,6 +41,36 @@ enum SyncError: Error, CustomStringConvertible {
     }
 }
 
+/// Remove a work directory even when leftover files are owned by another Mac user
+/// (Cursor/agent sometimes leaves `Apple`-owned `initramfs-work` that `removeItem` cannot delete).
+func forceClearDirectory(_ dir: URL) throws {
+    let fm = FileManager.default
+    guard fm.fileExists(atPath: dir.path) else { return }
+    do {
+        try fm.removeItem(at: dir)
+        return
+    } catch {
+        // Fall through — try shell rm, then quarantine rename.
+    }
+    _ = try? run("/bin/chmod", ["-R", "u+rwX", dir.path], timeout: 120)
+    _ = try? run("/bin/rm", ["-rf", dir.path], timeout: 300)
+    if !fm.fileExists(atPath: dir.path) {
+        return
+    }
+    let stuck = dir.deletingLastPathComponent()
+        .appendingPathComponent("\(dir.lastPathComponent).stuck.\(ProcessInfo.processInfo.processIdentifier)")
+    try? fm.removeItem(at: stuck)
+    do {
+        try fm.moveItem(at: dir, to: stuck)
+        fputs("Note: quarantined stubborn \(dir.lastPathComponent) → \(stuck.lastPathComponent)\n", stderr)
+        return
+    } catch {
+        throw SyncError.message(
+            "Cannot clear \(dir.path) (permission). Run: bash scripts/fix-mac-worktree-perms.sh — underlying: \(error)"
+        )
+    }
+}
+
 @discardableResult
 func run(_ launchPath: String, _ args: [String], cwd: URL? = nil, timeout: TimeInterval = 7200) throws -> String {
     let task = Process()
@@ -209,25 +239,9 @@ func ps4SanitizeInitSplashOrder(_ initText: String) -> String {
             "rm -f /run/ps4-splash-frozen /run/ps4-splash-closed /run/ps4-splash-closed-armed /run/ps4-splash-stop /ps4hdd/system/boot/ps4-splash-handoff.txt /ps4hdd/system/boot/ps4-splash-closed /data/linux/boot/ps4-splash-handoff.txt /data/linux/boot/ps4-splash-closed 2>/dev/null || true",
             "rm -f /run/ps4-boot-watchdog-cancel 2>/dev/null || true",
             "[ -x /bin/ps4-boot-watchdog.sh ] && { PS4_WATCHDOG_EARLY=1 PS4_WATCHDOG_SEC=120 /bin/ps4-boot-watchdog.sh >/dev/null 2>&1 & echo $! >/run/ps4-boot-watchdog-early.pid; }",
-            "# NEVER-AGAIN: default LOGS (no anim). Early emount has no /ps4hdd yet — old",
-            "# default=animation painted frame00 then froze HDMI over Boot logs. Animation",
-            "# ONLY if cmdline/file explicitly asks (launcher Boot animation).",
-            "PS4_BOOT_DISPLAY=logs",
-            "grep -q 'ps4_bootdisp=anim' /proc/cmdline 2>/dev/null && PS4_BOOT_DISPLAY=animation",
-            "grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && PS4_BOOT_DISPLAY=logs",
-            "_anim_file=0",
-            "for _bd in /data/linux/boot/ps4-boot-display.txt /ps4hdd/system/boot/ps4-boot-display.txt; do [ -f \"$_bd\" ] || continue; _bv=$(cat \"$_bd\" 2>/dev/null | tr -d ' \\n\\r\\t' | tr 'A-Z' 'a-z'); case \"$_bv\" in logs|log|verbose|console|text) PS4_BOOT_DISPLAY=logs ;; animation|anim|splash) _anim_file=1 ;; esac; done",
-            "[ \"$PS4_BOOT_DISPLAY\" != \"logs\" ] && [ \"$_anim_file\" = 1 ] && PS4_BOOT_DISPLAY=animation",
-            "[ -f /data/linux/boot/ps4-no-boot-anim ] || [ -f /ps4hdd/system/boot/ps4-no-boot-anim ] && PS4_BOOT_DISPLAY=logs",
-            "grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && PS4_BOOT_DISPLAY=logs",
-            "grep -q 'ps4_bootdisp=anim' /proc/cmdline 2>/dev/null && PS4_BOOT_DISPLAY=animation",
-            "export PS4_BOOT_DISPLAY",
-            "[ \"$PS4_BOOT_DISPLAY\" = \"logs\" ] && [ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk || true",
-            "[ \"$PS4_BOOT_DISPLAY\" = \"logs\" ] && touch /run/ps4-splash-stop /run/ps4-splash-closed /run/ps4-splash-frozen 2>/dev/null || true",
-            "[ \"$PS4_BOOT_DISPLAY\" = \"logs\" ] && for _v in /sys/class/vtconsole/vtcon*; do [ -e \"$_v/bind\" ] && echo 1 >\"$_v/bind\" 2>/dev/null || true; done",
-            "[ \"$PS4_BOOT_DISPLAY\" != \"logs\" ] && [ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fill || true",
-            "[ \"$PS4_BOOT_DISPLAY\" != \"logs\" ] && command -v ps4_splash_start_animate >/dev/null 2>&1 && ps4_splash_start_animate",
-            "[ \"$PS4_BOOT_DISPLAY\" != \"logs\" ] && ! command -v ps4_splash_start_animate >/dev/null 2>&1 && [ -x /bin/ps4-init-splash.sh ] && { /bin/ps4-init-splash.sh animate >/dev/null 2>&1 & echo $! >/run/ps4-splash.pid; }",
+            "# Display products via ps4-boot-display.sh (logs vs anim stay separate).",
+            "[ -x /bin/ps4-boot-display.sh ] && PS4_BOOT_DISPLAY=$(/bin/ps4-boot-display.sh resolve) && export PS4_BOOT_DISPLAY && /bin/ps4-boot-display.sh apply >/dev/null 2>&1 || true",
+            "[ -x /bin/ps4-boot-display.sh ] || { grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && { [ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk; [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh logs; touch /run/ps4-console-live; true; }; grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null || { [ -e /proc/sys/kernel/printk ] && printf '0 0 0 0' >/proc/sys/kernel/printk; [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh anim; [ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fill; command -v ps4_splash_start_animate >/dev/null && ps4_splash_start_animate; true; }; }",
             "",
         ]
     }
@@ -270,20 +284,19 @@ func ps4SanitizeInitSplashOrder(_ initText: String) -> String {
         break
     }
     out.insert(contentsOf: [
-        "# PS4_BOOT_ORDER:P1 — overlays/PS4-BOOT-ORDER (emount /proc /sys → printk only)",
-        "# ps4-linux: post-emount printk (keep console if menu Boot logs / ps4_bootdisp=logs)",
-        "if grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null; then [ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk || true; else [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true; [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh printk || true; fi",
-        // Prove P0 on HDMI early — if acpi=noirq missing, MTX_Tables path still runs
-        "grep -q 'acpi=noirq' /proc/cmdline 2>/dev/null && echo 'ps4-linux: P0 ok acpi=noirq' || echo 'ps4-linux: WARN P0 missing acpi=noirq — MTX_Tables will spam'",
+        "# PS4_BOOT_ORDER:P1 — mode-aware via ps4-boot-display / hush (ONE-LINERS)",
+        "[ -x /bin/ps4-boot-display.sh ] && { PS4_BOOT_DISPLAY=$(/bin/ps4-boot-display.sh resolve); export PS4_BOOT_DISPLAY; [ \"$PS4_BOOT_DISPLAY\" = logs ] && /bin/ps4-hush-console.sh logs || /bin/ps4-hush-console.sh anim; true; }",
+        "[ -x /bin/ps4-boot-display.sh ] || { grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && { [ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk; /bin/ps4-hush-console.sh logs; true; }; grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null || { [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk; /bin/ps4-hush-console.sh anim; true; }; }",
+        "grep -q 'acpi=noirq' /proc/cmdline 2>/dev/null && echo 'ps4-linux: P0 ok acpi=noirq' >/dev/kmsg || echo 'ps4-linux: WARN P0 missing acpi=noirq' >/dev/kmsg",
         "",
     ], at: procIdx + 1)
-    // Neutralize Nazky's unconditional printk=0 that would kill Boot logs HDMI text
+    // Keep Nazky printk quiet (splash owns HDMI until handoff)
     if let idx = out.firstIndex(where: { $0.contains("Disable kernel messages from popping") }) {
         var j = idx + 1
         while j < out.count && j < idx + 4 {
             let t = out[j].trimmingCharacters(in: .whitespaces)
             if t.contains("/proc/sys/kernel/printk") && t.contains("printf") {
-                out[j] = "grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null || { [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true; }"
+                out[j] = "[ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true"
                 break
             }
             if !t.isEmpty && !t.hasPrefix("#") { break }
@@ -409,9 +422,7 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
     }
     let work = cfg.assetRoot.appendingPathComponent("initramfs-work", isDirectory: true)
     let out = cfg.assetRoot.appendingPathComponent("initramfs.cpio.gz")
-    if FileManager.default.fileExists(atPath: work.path) {
-        try FileManager.default.removeItem(at: work)
-    }
+    try forceClearDirectory(work)
     try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
     _ = try run(
         "/bin/sh",
@@ -706,8 +717,19 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
         try FileManager.default.copyItem(at: blueHold, to: dest)
         baked += 1
     }
+    // 1080p legacy frameNN + optional 720p sized set (tmpfs preload picks match).
+    // GIF is Mac/HDD source only — initramfs has no GIF decoder; do NOT bake .gif here.
     for i in 0 ..< 12 {
         let name = String(format: "ps4-arch-boot-splash-frame%02d.fbraw", i)
+        let src = splashAssetRoot.appendingPathComponent(name)
+        guard FileManager.default.fileExists(atPath: src.path) else { continue }
+        let dest = splashEtc.appendingPathComponent(name)
+        try? FileManager.default.removeItem(at: dest)
+        try FileManager.default.copyItem(at: src, to: dest)
+        baked += 1
+    }
+    for i in 0 ..< 12 {
+        let name = String(format: "ps4-arch-boot-splash-1280x720-frame%02d.fbraw", i)
         let src = splashAssetRoot.appendingPathComponent(name)
         guard FileManager.default.fileExists(atPath: src.path) else { continue }
         let dest = splashEtc.appendingPathComponent(name)
@@ -721,6 +743,9 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
         let alias = splashEtc.appendingPathComponent("ps4-arch-boot-splash-1080p.fbraw")
         try? FileManager.default.removeItem(at: alias)
         try FileManager.default.copyItem(at: frame0, to: alias)
+        let named = splashEtc.appendingPathComponent("ps4-arch-boot-splash-1920x1080-frame00.fbraw")
+        try? FileManager.default.removeItem(at: named)
+        try FileManager.default.copyItem(at: frame0, to: named)
     }
     // Status-line font glyphs (16×16 BGRX) + blue strip under spinner
     let fontSrc = splashAssetRoot.appendingPathComponent("font", isDirectory: true)
@@ -749,7 +774,7 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
     }
     print("Initramfs: baked \(baked) splash fbraw/status files into /etc/ps4-splash (display-first)")
     for splashName in [
-        "ps4-boot-paths.sh", "ps4-init-splash.sh", "ps4-fbstatus.sh", "ps4-hush-console.sh",
+        "ps4-boot-paths.sh", "ps4-boot-display.sh", "ps4-init-splash.sh", "ps4-fbstatus.sh", "ps4-hush-console.sh",
         "ps4-orbis-reboot.sh", "ps4-boot-watchdog.sh", "ps4-boot-watchdog-arch.sh",
         // NEVER bundle ps4-initramfs-ssh.sh — no SSH during boot
         "ps4-desktop-start.sh", "ps4-desktop-pre.sh", "ps4-desktop-launch.sh",
@@ -1316,6 +1341,11 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
     // Kernel + initramfs LIVE + HDD + LKG (four initramfs destinations)
     try ftpUpload(local: bz, remotePath: "\(data)/bzImage", host: cfg.host, port: cfg.port)
     try ftpUpload(local: bz, remotePath: "\(user)/bzImage", host: cfg.host, port: cfg.port)
+    // Kernel id for app autodetection UI (matches KernelCatalog feernt entry)
+    let kid = cfg.assetRoot.appendingPathComponent("ps4-kernel-id.txt")
+    try "feernt-5.4.247-neocine\n".write(to: kid, atomically: true, encoding: .utf8)
+    try ftpUpload(local: kid, remotePath: "\(data)/ps4-kernel-id.txt", host: cfg.host, port: cfg.port)
+    try ftpUpload(local: kid, remotePath: "\(user)/ps4-kernel-id.txt", host: cfg.host, port: cfg.port)
     for path in [
         "\(data)/initramfs.cpio.gz",
         "\(user)/initramfs.cpio.gz",
@@ -1363,10 +1393,9 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
     let wantLogs = remoteBootargs.contains("ps4_bootdisp=logs")
         || remoteDisplay == "logs" || remoteDisplay == "log" || remoteDisplay == "verbose"
         || remoteBootargs.contains("loglevel=6")
+    // Splash-first for both: quiet+defer. Logs mode reveals console after splash handoff.
     let canonicalLogs =
-        // neocine 5.4: legacy cgroupv1 — Arch systemd otherwise mounts cgroup2 with
-        // memory_recursiveprot (5.7+) → HDMI "cgroup2: Unknown parameter …"
-        "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 video=HDMI-A-1:1920x1080@60 ps4_bootdisp=logs loglevel=6 vt.global_cursor_default=1\n"
+        "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 video=HDMI-A-1:1920x1080@60 ps4_bootdisp=logs fbcon=defer vt.global_cursor_default=0 quiet loglevel=0\n"
     let canonicalAnim =
         "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 video=HDMI-A-1:1920x1080@60 ps4_bootdisp=anim fbcon=defer vt.global_cursor_default=0 quiet loglevel=0\n"
     let dualArgs = wantLogs ? canonicalLogs : canonicalAnim
@@ -1397,6 +1426,15 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
         "ps4-xorg-log-prep.sh",
         "ps4-boot-splash.sh",
     ]
+    // Compact GIF on HDD (preview/source) — NOT painted by initramfs (no GIF decode).
+    // Prefer this over uploading 12× fbraw to /ps4hdd; bake still embeds fbraw in initramfs.
+    let splashGif = repoRoot
+        .appendingPathComponent("assets/boot-splash/ps4-arch-boot-splash.gif")
+    if FileManager.default.fileExists(atPath: splashGif.path) {
+        try ftpUpload(local: splashGif, remotePath: "\(user)/ps4-arch-boot-splash.gif", host: cfg.host, port: cfg.port)
+        try ftpUpload(local: splashGif, remotePath: "\(data)/ps4-arch-boot-splash.gif", host: cfg.host, port: cfg.port)
+        print("Uploaded compact splash GIF (HDD source; boot paints baked fbraw)")
+    }
     for name in healNames {
         let local = scripts.appendingPathComponent(name)
         guard FileManager.default.fileExists(atPath: local.path) else { continue }
@@ -1710,6 +1748,10 @@ do {
         print("\n=== Upload done ===\nPayLoader → linux-1024mb.elf (no USB, no rescue typing).\n")
     case "payloads":
         try uploadPayloads(cfg: cfg)
+    case "pkg":
+        // PKG (+ twin) only — no initramfs rebuild (safe when GoldHEN is up).
+        try waitForFTP(host: cfg.host, port: cfg.port)
+        try uploadCurrentPkgOnly(cfg: cfg)
     case "verify-slots":
         try waitForFTP(host: cfg.host, port: cfg.port)
         let initramfs = cfg.assetRoot.appendingPathComponent("initramfs.cpio.gz")
@@ -1727,6 +1769,7 @@ do {
               swift tools/ps4-linux-sync.swift prepare [--install-gb 100] [--netdebug]
               swift tools/ps4-linux-sync.swift upload [--host 10.0.1.7] [--install-gb 100] [--netdebug] [--wipe-arch]
               swift tools/ps4-linux-sync.swift payloads [--host 10.0.1.7]
+              swift tools/ps4-linux-sync.swift pkg [--host 10.0.1.7]
               swift tools/ps4-linux-sync.swift verify-slots [--host 10.0.1.7]
             Env: PS4LINUX_INSTALL_NETDEBUG=1 same as --netdebug; PS4LINUX_WIPE_ARCH=1 same as --wipe-arch
             Default sync keeps Arch.img ≥256 MiB (installed Linux). Use --wipe-arch only for a full reinstall.

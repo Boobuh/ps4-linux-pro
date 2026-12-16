@@ -1,0 +1,43 @@
+---
+description: Never freeze / brick / no-signal PS4 Linux unless the user explicitly requires that risk
+alwaysApply: true
+---
+
+# PS4 Linux — never freeze (internal hard rule)
+
+**Default: do not touch anything that can freeze, hang, blank HDMI, kill input, or drop the live session.**  
+Only do a freeze-risk action when the **user explicitly asks** for that exact fix **and** there is no safer alternative. Prefer observe / file upload / next-boot-only changes.
+
+Also obey: `docs/PS4-AGENT-NEVER-BREAK.md`, `docs/PS4-BOOT-STATE.md`, `ps4-safe-boot.mdc`, `ps4-net-failsafe.mdc`, `ps4-display-first.mdc`.
+
+## Freeze-class actions — FORBIDDEN unless user explicitly requires that risk
+
+| Never (live or “just try”) | Why |
+|----------------------------|-----|
+| Auto HDMI HPD / debugfs `HDMI-A-*/force` off→on loops, unmask `ps4-hdmi-guard` / hotplug spam | `clock recovery failed` → no signal until **physical HDMI unplug** |
+| `xrandr --output … --off`, leave `force=on`, `fb blank=1`, blind modeset storms | Bricks link / wrong mode |
+| USB `authorized` toggle, xHCI unbind/rebind, thrash-kill input stacks | `xhci_aeolia` dies → KB/mouse dead until **power-hold** |
+| Kill/restart NetworkManager / wpa / dhcpcd; `nmcli` disconnect / networking off / modify **active** profile; `ip addr flush` while online | Drops SSH mid-session |
+| `systemctl mask getty@tty*`; enable `ps4-startx.service`; bare `exec startx` from getty | Black HDMI / freeze / no login |
+| Recovery getty@tty2/tty3 **enable --now** under desktop; steal seat0 | Input dead in X |
+| `acpi=off`, `pci=noacpi`, `drm.edid_firmware=…`, `systemd.unified_cgroup_hierarchy=0` | Proven no-signal / hard freeze |
+| Soft `reboot` / sysrq experiments when rootfs I/O is sick | Can strand worse than leaving it |
+| Reckless `pkill pcmanfm` / thrash desktop without ensuring `--desktop` comes back | Looks “frozen” / black wallpaper / icons gone |
+| Pacman `-Sy`/`-Syu` or heavy package churn over live SSH “to fix display” | Can lock system / drop net |
+
+Manual **one-shot** `ps4-hdmi-hpd-cycle.sh` / Ctrl+Alt+H is allowed **only** when the user asks to recover picture **and** understands cable-unplug may still be needed. Never re-enable continuous HPD guard.
+
+## Required agent discipline
+
+1. **Necessity test:** Before any live console command that touches DRM, HDMI, USB host, NM, getty/seat, X/jwm, or reboot — ask: *Will this still be fine if it fails halfway over SSH?* If no → **don't**.
+2. **One failure mode per change.** Do not “also” poke HDMI/USB/net while fixing tray/icons.
+3. **Prefer next-boot / file-only deploys** over live heal when SSH is the only recovery path.
+4. **If picture is already no-signal:** tell user **unplug HDMI ~5s** (or TV power cycle). Do not pile on more HPD/force experiments until SSH is back and dmesg is read.
+5. **When unsure, stop.** Cite `PS4-BOOT-STATE.md` BREAKS. Do not invent a riskier workaround.
+6. After any allowed risky op: verify quickly (SSH still up, `xrandr`/`xset` sane, input alive) — if not, revert to last known-safe (stay-on only, guard masked) and stop.
+
+## Safe by default
+
+- DPMS stay-on / `xset -dpms` / soft unblank **without** debugfs force
+- Tray/UI/icon/script installs that do not restart NM, X, or USB
+- Uploading scripts to `/ps4hdd` + enabling units **without** `--now` when live risk is unclear

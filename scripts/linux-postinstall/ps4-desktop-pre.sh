@@ -128,11 +128,62 @@ done
 reclaim_fbcon
 step "fbcon reclaim (frame buffer only)"
 
+# Broken /etc/resolv.conf → ../run/systemd/resolve/stub-resolv.conf (file missing)
+# makes blueman NAP popup: "Failed to apply network settings" / dnsmasq.
+step "fix resolv.conf for NM (no dangling systemd-resolved stub)"
+if [ -L /etc/resolv.conf ]; then
+  _rt=$(readlink /etc/resolv.conf 2>/dev/null || true)
+  case "$_rt" in
+    *systemd/resolve*)
+      rm -f /etc/resolv.conf
+      if [ -f /run/NetworkManager/resolv.conf ]; then
+        # Prefer concrete DNS file — avoid 127.0.0.53 stub without resolved
+        if grep -q '127.0.0.53' /run/NetworkManager/resolv.conf 2>/dev/null; then
+          printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' >/etc/resolv.conf
+        else
+          cp -f /run/NetworkManager/resolv.conf /etc/resolv.conf
+        fi
+      else
+        printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' >/etc/resolv.conf
+      fi
+      ;;
+  esac
+elif [ ! -e /etc/resolv.conf ]; then
+  printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' >/etc/resolv.conf
+fi
+unset _rt
+
+# Start-menu failsafe BEFORE tray patches (restore saved default if already broken)
+step "jwmrc start-menu failsafe (before helpers)"
+if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
+  /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-desktop-start.log" 2>&1 || true
+elif [ -x "$HDD/ps4-jwmrc-failsafe.sh" ]; then
+  bash "$HDD/ps4-jwmrc-failsafe.sh" psxita >>"$HDD/ps4-desktop-start.log" 2>&1 || true
+fi
+
 # Tray keyboard switcher EN/UA (left of Dock / sound)
 step "kb tray EN/UA"
 for src in "$HDD/enable-kb-tray-ps4.sh" /usr/local/sbin/enable-kb-tray-ps4.sh; do
   [ -f "$src" ] || continue
   bash "$src" psxita >/tmp/ps4-enable-kb-tray.log 2>&1 || true
+  break
+done
+
+# Desktop icons: Windows-like snap-to-grid on move
+step "desktop icon snap-to-grid"
+for src in "$HDD/enable-desktop-icon-snap-ps4.sh" \
+           /usr/local/sbin/enable-desktop-icon-snap-ps4.sh; do
+  [ -f "$src" ] || continue
+  bash "$src" psxita >/tmp/ps4-enable-icon-snap.log 2>&1 || true
+  break
+done
+
+# Desktop "My PS4 Pro" (This PC / Finder) shortcut
+step "my ps4 pro desktop shortcut"
+for src in "$HDD/enable-my-ps4-pro-desktop-ps4.sh" \
+           /usr/local/sbin/enable-my-ps4-pro-desktop-ps4.sh; do
+  [ -f "$src" ] || continue
+  bash "$src" psxita >/tmp/ps4-enable-my-ps4-pro.log 2>&1 || true
   break
 done
 
@@ -142,6 +193,14 @@ for src in "$HDD/enable-tray-uniform-lightshot-ps4.sh" \
            /usr/local/sbin/enable-tray-uniform-lightshot-ps4.sh; do
   [ -f "$src" ] || continue
   bash "$src" psxita >/tmp/ps4-enable-tray-lightshot.log 2>&1 || true
+  break
+done
+
+# LAN (wired Ethernet) tray icon — white style + context menu
+step "lan tray"
+for src in "$HDD/enable-lan-tray-ps4.sh" /usr/local/sbin/enable-lan-tray-ps4.sh; do
+  [ -f "$src" ] || continue
+  bash "$src" psxita >/tmp/ps4-enable-lan-tray.log 2>&1 || true
   break
 done
 
@@ -171,6 +230,15 @@ for src in "$HDD/enable-ntp-timezone-ps4.sh" /usr/local/sbin/enable-ntp-timezone
   bash "$src" psxita >/tmp/ps4-ntp-tz.log 2>&1 || true
   break
 done
+
+# Start-menu failsafe AFTER helpers — restore saved default if patches wrecked it
+step "jwmrc start-menu failsafe (after helpers)"
+if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
+  /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-desktop-start.log" 2>&1 || true
+  /usr/local/sbin/ps4-jwmrc-failsafe.sh status psxita >>"$HDD/ps4-desktop-start.log" 2>&1 || true
+elif [ -x "$HDD/ps4-jwmrc-failsafe.sh" ]; then
+  bash "$HDD/ps4-jwmrc-failsafe.sh" psxita >>"$HDD/ps4-desktop-start.log" 2>&1 || true
+fi
 
 # Center date+time+seconds on JWM tray; drop trailing time-only clock if present
 step "jwm tray center date+time+seconds"
@@ -337,6 +405,122 @@ if command -v pgrep >/dev/null 2>&1; then
   unset _pids _keep _p
 fi
 
+# One Lightshot tray only — same rule as pasystray (wrapper + prune)
+step "single-instance lightshot tray"
+mkdir -p /usr/local/bin
+for src in "$HDD/ps4-lightshot-tray.sh" "$(dirname "$0")/ps4-lightshot-tray.sh" \
+  /usr/local/share/ps4/ps4-lightshot-tray.sh; do
+  [ -f "$src" ] || continue
+  install -m755 "$src" /usr/local/bin/ps4-lightshot-tray
+  break
+done
+for src in "$HDD/ps4-lightshot-tray-applet.py" "$(dirname "$0")/ps4-lightshot-tray-applet.py"; do
+  [ -f "$src" ] || continue
+  install -m755 "$src" /usr/local/bin/ps4-lightshot-tray-applet.py
+  break
+done
+if [ ! -x /usr/local/bin/ps4-lightshot-tray ]; then
+  cat >/usr/local/bin/ps4-lightshot-tray <<'WRAP'
+#!/bin/bash
+set -euo pipefail
+uid="$(id -u)"
+[[ -x /usr/local/bin/ps4-lightshot-tray-applet.py ]] || exit 0
+pgrep -u "$uid" -f 'ps4-lightshot-tray-applet\.py' >/dev/null 2>&1 && exit 0
+lock="${XDG_RUNTIME_DIR:-/tmp}/ps4-lightshot-tray.lock"
+exec 9>"$lock"
+flock -n 9 || exit 0
+pgrep -u "$uid" -f 'ps4-lightshot-tray-applet\.py' >/dev/null 2>&1 && exit 0
+exec /usr/local/bin/ps4-lightshot-tray-applet.py "$@"
+WRAP
+  chmod 755 /usr/local/bin/ps4-lightshot-tray
+fi
+for j in /home/psxita/.jwmrc /home/psxita/.jwmrc-*; do
+  [ -f "$j" ] || continue
+  sed -i 's|/usr/local/bin/ps4-lightshot-tray-applet.py|/usr/local/bin/ps4-lightshot-tray|g' "$j" 2>/dev/null || true
+  # Drop JWM TrayButton for lightshot (applet owns the icon)
+  python3 - "$j" <<'PY' 2>/dev/null || true
+import re, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+t = p.read_text(encoding="utf-8", errors="replace")
+t2 = re.sub(
+    r"<!-- PS4-LIGHTSHOT-BEGIN -->.*?<!-- PS4-LIGHTSHOT-END -->",
+    "<!-- PS4-LIGHTSHOT-BEGIN --><!-- tray via ps4-lightshot-tray (single instance) --><!-- PS4-LIGHTSHOT-END -->",
+    t, count=1, flags=re.S,
+)
+if t2 != t:
+    p.write_text(t2, encoding="utf-8")
+PY
+  chown psxita:psxita "$j" 2>/dev/null || true
+done
+if command -v pgrep >/dev/null 2>&1; then
+  _pids=$(pgrep -u psxita -f 'ps4-lightshot-tray-applet\.py' 2>/dev/null || true)
+  _keep=$(printf '%s\n' $_pids | awk 'NR==1{print; exit}')
+  for _p in $_pids; do
+    [ -n "$_keep" ] && [ "$_p" = "$_keep" ] && continue
+    kill -9 "$_p" 2>/dev/null || true
+  done
+  unset _pids _keep _p
+fi
+
+# One language (EN/UA) tray only — same rule as pasystray
+step "single-instance language tray"
+for src in "$HDD/ps4-kb-tray.sh" "$(dirname "$0")/ps4-kb-tray.sh"; do
+  [ -f "$src" ] || continue
+  install -m755 "$src" /usr/local/bin/ps4-kb-tray
+  break
+done
+for src in "$HDD/ps4-kb-tray-applet.py" "$(dirname "$0")/ps4-kb-tray-applet.py"; do
+  [ -f "$src" ] || continue
+  install -m755 "$src" /usr/local/bin/ps4-kb-tray-applet.py
+  break
+done
+if [ ! -x /usr/local/bin/ps4-kb-tray ]; then
+  cat >/usr/local/bin/ps4-kb-tray <<'WRAP'
+#!/bin/bash
+set -euo pipefail
+uid="$(id -u)"
+[[ -x /usr/local/bin/ps4-kb-tray-applet.py ]] || exit 0
+pgrep -u "$uid" -f 'ps4-kb-tray-applet\.py' >/dev/null 2>&1 && exit 0
+lock="${XDG_RUNTIME_DIR:-/tmp}/ps4-kb-tray.lock"
+exec 9>"$lock"
+flock -n 9 || exit 0
+pgrep -u "$uid" -f 'ps4-kb-tray-applet\.py' >/dev/null 2>&1 && exit 0
+exec /usr/local/bin/ps4-kb-tray-applet.py "$@"
+WRAP
+  chmod 755 /usr/local/bin/ps4-kb-tray
+fi
+# Disable systemd --user duplicate
+rm -f /etc/systemd/user/ps4-kb-tray-applet.service /etc/xdg/systemd/user/ps4-kb-tray-applet.service 2>/dev/null || true
+runuser -u psxita -- systemctl --user disable --now ps4-kb-tray-applet.service 2>/dev/null || true
+for j in /home/psxita/.jwmrc /home/psxita/.jwmrc-*; do
+  [ -f "$j" ] || continue
+  sed -i 's|/usr/local/bin/ps4-kb-tray-applet.py|/usr/local/bin/ps4-kb-tray|g' "$j" 2>/dev/null || true
+  python3 - "$j" <<'PY' 2>/dev/null || true
+import re, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+t = p.read_text(encoding="utf-8", errors="replace")
+t2 = re.sub(
+    r"<!-- PS4-KB-BEGIN -->.*?<!-- PS4-KB-END -->",
+    "<!-- PS4-KB-BEGIN --><!-- tray via ps4-kb-tray (single instance) --><!-- PS4-KB-END -->",
+    t, count=1, flags=re.S,
+)
+if t2 != t:
+    p.write_text(t2, encoding="utf-8")
+PY
+  chown psxita:psxita "$j" 2>/dev/null || true
+done
+if command -v pgrep >/dev/null 2>&1; then
+  _pids=$(pgrep -u psxita -f 'ps4-kb-tray-applet\.py' 2>/dev/null || true)
+  _keep=$(printf '%s\n' $_pids | awk 'NR==1{print; exit}')
+  for _p in $_pids; do
+    [ -n "$_keep" ] && [ "$_p" = "$_keep" ] && continue
+    kill -9 "$_p" 2>/dev/null || true
+  done
+  unset _pids _keep _p
+fi
+
 # Combo KB/mouse dock — YESTERDAY known-good only (ignore Consumer/System Control).
 # NEVER-AGAIN 2026-12-16: do not auto-enable clean-mouse filter / AttrEventCode quirks here.
 step "xorg hid-combo (known-good)"
@@ -484,6 +668,12 @@ elif [ -x "$HDD/ps4-desktop-launch.sh" ]; then
     || step "desktop-launch FAILED xbin=$XBIN"
 else
   step "MISSING ps4-desktop-launch.sh"
+fi
+
+# Final start-menu check + status (what menu loaded)
+step "jwmrc start-menu failsafe (final)"
+if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
+  /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-desktop-start.log" 2>&1 || true
 fi
 
 # Immediate ensure pass (covers launch failure in this same boot)

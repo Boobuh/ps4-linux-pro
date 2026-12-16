@@ -4,6 +4,7 @@
 
 #include "App.h"
 #include "AppFileLog.h"
+#include "BootDisplayMode.h"
 #include "Controller.h"
 #include "Graphics.h"
 #include "Resource.h"
@@ -51,7 +52,9 @@ void SettingsView::RebuildMainMenu() {
   Utility::StrSprintf(gb, "%d GB", m_Config.archGb);
   m_MainItems.push_back({"Arch partition size", gb, SettingKind::ArchGb, true});
 
-  m_MainItems.push_back({"Boot animation", m_Config.verboseBoot ? "off (logs)" : "on", SettingKind::VerboseBoot, true});
+  m_MainItems.push_back(
+      {"Boot display", BootDisplay::FileToken(BootDisplay::FromVerboseBootFlag(m_Config.verboseBoot)), SettingKind::VerboseBoot,
+       true});
 
   m_MainItems.push_back({"---", "", SettingKind::Info, false});
   m_MainItems.push_back({"Re-detect hardware", "Refresh board info", SettingKind::RedetectHardware, true});
@@ -105,9 +108,9 @@ void SettingsView::OpenPicker(SettingKind kind) {
     }
     break;
   case SettingKind::VerboseBoot:
-    m_PickerTitle = "Boot animation";
-    m_PickerLabels = {"On — boot animation", "Off — boot logs on HDMI"};
-    // verboseBoot=true means logs (animation off)
+    m_PickerTitle = "Boot display";
+    m_PickerLabels = {BootDisplay::MenuLabel(BootDisplayMode::Animation),
+                      BootDisplay::MenuLabel(BootDisplayMode::HdmiLogs)};
     m_PickerSelected = m_Config.verboseBoot ? 1 : 0;
     break;
   default:
