@@ -2,7 +2,18 @@
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
+
+#if __has_include(<sys/statvfs.h>)
+#include <sys/statvfs.h>
+#define PS4LINUX_HAVE_STATVFS 1
+#elif __has_include(<sys/mount.h>)
+#include <sys/mount.h>
+#include <sys/param.h>
+#define PS4LINUX_HAVE_STATFS 1
+#endif
 
 #include <cerrno>
 #include <cstdio>
@@ -52,6 +63,205 @@ static constexpr off_t kExt2MagicOffset = 1024 + 56;
 bool fileExists(const char *path) { return path != nullptr && access(path, R_OK) == 0; }
 
 int64_t fileSizeBytes(const char *path) { return Utility::FileSizeBytes(path); }
+
+bool probeFsSpace(int64_t *totalOut, int64_t *freeOut) {
+  if (totalOut) {
+    *totalOut = -1;
+  }
+  if (freeOut) {
+    *freeOut = -1;
+  }
+  static const char *kRoots[] = {"/user", "/user/home", "/data", "/"};
+  for (const char *root : kRoots) {
+#if defined(PS4LINUX_HAVE_STATVFS)
+    struct statvfs v {};
+    if (statvfs(root, &v) != 0) {
+      continue;
+    }
+    const int64_t bsize = static_cast<int64_t>(v.f_frsize ? v.f_frsize : v.f_bsize);
+    if (bsize <= 0) {
+      continue;
+    }
+    if (totalOut) {
+      *totalOut = static_cast<int64_t>(v.f_blocks) * bsize;
+    }
+    if (freeOut) {
+      *freeOut = static_cast<int64_t>(v.f_bavail) * bsize;
+    }
+    APP_LOG_INFO("Disk probe: statvfs(%s) total=%lld free=%lld", root,
+                 static_cast<long long>(totalOut ? *totalOut : -1),
+                 static_cast<long long>(freeOut ? *freeOut : -1));
+    return true;
+#elif defined(PS4LINUX_HAVE_STATFS)
+    struct statfs s {};
+    if (statfs(root, &s) != 0) {
+      continue;
+    }
+    const int64_t bsize = static_cast<int64_t>(s.f_bsize);
+    if (bsize <= 0) {
+      continue;
+    }
+    if (totalOut) {
+      *totalOut = static_cast<int64_t>(s.f_blocks) * bsize;
+    }
+    if (freeOut) {
+      *freeOut = static_cast<int64_t>(s.f_bavail) * bsize;
+    }
+    APP_LOG_INFO("Disk probe: statfs(%s) total=%lld free=%lld", root,
+                 static_cast<long long>(totalOut ? *totalOut : -1),
+                 static_cast<long long>(freeOut ? *freeOut : -1));
+    return true;
+#else
+    (void)root;
+    break;
+#endif
+  }
+  APP_LOG_WARN("Disk probe: no statvfs/statfs — free space unknown");
+  return false;
+}
+
+bool probeImgUsage(const char *path, int64_t *logicalOut, int64_t *onDiskOut) {
+  if (logicalOut) {
+    *logicalOut = -1;
+  }
+  if (onDiskOut) {
+    *onDiskOut = -1;
+  }
+  if (path == nullptr || path[0] == '\0') {
+    return false;
+  }
+  struct stat st {};
+  if (stat(path, &st) == 0) {
+    if (logicalOut) {
+      *logicalOut = static_cast<int64_t>(st.st_size);
+    }
+    if (onDiskOut) {
+      // st_blocks is 512-byte units on BSD/Orbis.
+      *onDiskOut = static_cast<int64_t>(st.st_blocks) * 512LL;
+    }
+    return true;
+  }
+  // Fallback: open+lseek logical size only.
+  const int64_t sz = fileSizeBytes(path);
+  if (sz >= 0) {
+    if (logicalOut) {
+      *logicalOut = sz;
+    }
+    if (onDiskOut) {
+      *onDiskOut = -1;
+    }
+    return true;
+  }
+  return false;
+}
+
+bool parseCacheI64(const std::string &raw, const char *key, int64_t *out) {
+  if (out == nullptr || key == nullptr) {
+    return false;
+  }
+  const std::string needle = std::string(key) + "=";
+  const size_t pos = raw.find(needle);
+  if (pos == std::string::npos) {
+    return false;
+  }
+  size_t start = pos + needle.size();
+  size_t end = raw.find('\n', start);
+  if (end == std::string::npos) {
+    end = raw.size();
+  }
+  *out = static_cast<int64_t>(std::atoll(raw.substr(start, end - start).c_str()));
+  return true;
+}
+
+bool parseCacheStr(const std::string &raw, const char *key, std::string *out) {
+  if (out == nullptr || key == nullptr) {
+    return false;
+  }
+  const std::string needle = std::string(key) + "=";
+  const size_t pos = raw.find(needle);
+  if (pos == std::string::npos) {
+    return false;
+  }
+  size_t start = pos + needle.size();
+  size_t end = raw.find('\n', start);
+  if (end == std::string::npos) {
+    end = raw.size();
+  }
+  *out = raw.substr(start, end - start);
+  while (!out->empty() && (out->back() == '\r' || out->back() == ' ')) {
+    out->pop_back();
+  }
+  return !out->empty();
+}
+
+bool loadDiskCacheFile(LinuxDiskCache *out) {
+  if (out == nullptr) {
+    return false;
+  }
+  std::string raw;
+  if (!Utility::ReadTextFile(LinuxDiskCache::kPath, raw) || raw.empty()) {
+    return false;
+  }
+  int64_t ver = 0;
+  parseCacheI64(raw, "cache_version", &ver);
+  if (ver != 1) {
+    return false;
+  }
+  parseCacheI64(raw, "probed_at", &out->probedAtUnix);
+  parseCacheI64(raw, "user_total_bytes", &out->userTotalBytes);
+  parseCacheI64(raw, "user_free_bytes", &out->userFreeBytes);
+  parseCacheI64(raw, "arch_logical_bytes", &out->archLogicalBytes);
+  parseCacheI64(raw, "arch_ondisk_bytes", &out->archOnDiskBytes);
+  parseCacheI64(raw, "ubuntu_logical_bytes", &out->ubuntuLogicalBytes);
+  parseCacheI64(raw, "ubuntu_ondisk_bytes", &out->ubuntuOnDiskBytes);
+  int64_t flag = 0;
+  if (parseCacheI64(raw, "arch_ready", &flag)) {
+    out->archSlotReady = flag != 0;
+  }
+  if (parseCacheI64(raw, "ubuntu_ready", &flag)) {
+    out->ubuntuSlotReady = flag != 0;
+  }
+  if (parseCacheI64(raw, "fs_ok", &flag)) {
+    out->fsProbeOk = flag != 0;
+  }
+  if (parseCacheI64(raw, "slots_ok", &flag)) {
+    out->slotsProbeOk = flag != 0;
+  }
+  parseCacheStr(raw, "active_slot", &out->activeSlot);
+  out->loadedFromCache = true;
+  return true;
+}
+
+bool saveDiskCacheFile(const LinuxDiskCache &c) {
+  Utility::EnsureParentDirFullPerms(LinuxDiskCache::kPath);
+  char body[768];
+  std::snprintf(body, sizeof(body),
+                "cache_version=1\n"
+                "probed_at=%lld\n"
+                "user_total_bytes=%lld\n"
+                "user_free_bytes=%lld\n"
+                "arch_logical_bytes=%lld\n"
+                "arch_ondisk_bytes=%lld\n"
+                "ubuntu_logical_bytes=%lld\n"
+                "ubuntu_ondisk_bytes=%lld\n"
+                "arch_ready=%d\n"
+                "ubuntu_ready=%d\n"
+                "active_slot=%s\n"
+                "fs_ok=%d\n"
+                "slots_ok=%d\n",
+                static_cast<long long>(c.probedAtUnix), static_cast<long long>(c.userTotalBytes),
+                static_cast<long long>(c.userFreeBytes), static_cast<long long>(c.archLogicalBytes),
+                static_cast<long long>(c.archOnDiskBytes), static_cast<long long>(c.ubuntuLogicalBytes),
+                static_cast<long long>(c.ubuntuOnDiskBytes), c.archSlotReady ? 1 : 0, c.ubuntuSlotReady ? 1 : 0,
+                c.activeSlot.empty() ? "psxitarch" : c.activeSlot.c_str(), c.fsProbeOk ? 1 : 0,
+                c.slotsProbeOk ? 1 : 0);
+  if (!Utility::WriteTextFile(LinuxDiskCache::kPath, body)) {
+    APP_LOG_WARN("Disk cache: failed to write %s", LinuxDiskCache::kPath);
+    return false;
+  }
+  APP_LOG_INFO("Disk cache: wrote %s", LinuxDiskCache::kPath);
+  return true;
+}
 
 bool fileHasExt2Superblock(const char *path) {
   if (path == nullptr || path[0] == '\0') {
@@ -246,24 +456,129 @@ void mirrorInstallMeta(const LinuxInstallState &state) {
 
 } // namespace
 
-LinuxInstallState DetectLinuxInstallOnHdd() {
+namespace {
+
+constexpr int64_t kGb = 1024LL * 1024LL * 1024LL;
+
+int64_t bytesToGbFloor(int64_t bytes) { return bytes < 0 ? -1 : bytes / kGb; }
+int64_t bytesToGbCeil(int64_t bytes) { return bytes < 0 ? -1 : (bytes + kGb - 1) / kGb; }
+
+void formatBytesAsGb(char *buf, size_t n, int64_t bytes) {
+  if (buf == nullptr || n == 0) {
+    return;
+  }
+  if (bytes < 0) {
+    std::snprintf(buf, n, "—");
+    return;
+  }
+  const double gb = static_cast<double>(bytes) / static_cast<double>(kGb);
+  if (gb >= 100.0) {
+    std::snprintf(buf, n, "%.0f GB", gb);
+  } else if (gb >= 10.0) {
+    std::snprintf(buf, n, "%.1f GB", gb);
+  } else {
+    std::snprintf(buf, n, "%.2f GB", gb);
+  }
+}
+
+} // namespace
+
+int LinuxDiskCache::FreeGbFloor() const { return static_cast<int>(bytesToGbFloor(userFreeBytes)); }
+int LinuxDiskCache::ArchLogicalGbCeil() const { return static_cast<int>(bytesToGbCeil(archLogicalBytes)); }
+int LinuxDiskCache::UbuntuLogicalGbCeil() const { return static_cast<int>(bytesToGbCeil(ubuntuLogicalBytes)); }
+
+std::string LinuxDiskCache::FormatDiskLine() const {
+  char freeBuf[32], archBuf[48], ubuBuf[48], archDisk[32], ubuDisk[32];
+  formatBytesAsGb(freeBuf, sizeof(freeBuf), userFreeBytes);
+  formatBytesAsGb(archBuf, sizeof(archBuf), archLogicalBytes);
+  formatBytesAsGb(ubuBuf, sizeof(ubuBuf), ubuntuLogicalBytes);
+  formatBytesAsGb(archDisk, sizeof(archDisk), archOnDiskBytes);
+  formatBytesAsGb(ubuDisk, sizeof(ubuDisk), ubuntuOnDiskBytes);
+
+  char line[320];
+  if (archLogicalBytes >= 0 && ubuntuLogicalBytes >= 0) {
+    std::snprintf(line, sizeof(line), "HDD free %s · Arch %s (used %s) · Ubuntu %s (used %s)", freeBuf, archBuf,
+                  archDisk, ubuBuf, ubuDisk);
+  } else if (archLogicalBytes >= 0) {
+    std::snprintf(line, sizeof(line), "HDD free %s · Arch %s (used %s) · Ubuntu —", freeBuf, archBuf, archDisk);
+  } else if (ubuntuLogicalBytes >= 0) {
+    std::snprintf(line, sizeof(line), "HDD free %s · Arch — · Ubuntu %s (used %s)", freeBuf, ubuBuf, ubuDisk);
+  } else {
+    std::snprintf(line, sizeof(line), "HDD free %s · no Linux slot images", freeBuf);
+  }
+  return std::string(line);
+}
+
+LinuxDiskCache ProbeLinuxDiskCache(bool forceRefresh) {
+  LinuxDiskCache cached;
+  if (!forceRefresh && loadDiskCacheFile(&cached)) {
+    APP_LOG_INFO("Disk cache: loaded %s (probed_at=%lld)", LinuxDiskCache::kPath,
+                 static_cast<long long>(cached.probedAtUnix));
+    return cached;
+  }
+
+  LinuxDiskCache live;
+  live.probedAtUnix = static_cast<int64_t>(time(nullptr));
+  live.fsProbeOk = probeFsSpace(&live.userTotalBytes, &live.userFreeBytes);
+
+  int64_t archLog = -1, archDisk = -1, ubuLog = -1, ubuDisk = -1;
+  const bool archOk = probeImgUsage("/user/home/Arch.img", &archLog, &archDisk);
+  const bool ubuOk = probeImgUsage("/user/home/Ubuntu.img", &ubuLog, &ubuDisk);
+  live.archLogicalBytes = archLog;
+  live.archOnDiskBytes = archDisk;
+  live.ubuntuLogicalBytes = ubuLog;
+  live.ubuntuOnDiskBytes = ubuDisk;
+  live.slotsProbeOk = archOk || ubuOk || access("/user/home", F_OK) == 0;
+
+  live.archSlotReady = archLog >= kMinPartialBytes && fileHasExt2Superblock("/user/home/Arch.img");
+  live.ubuntuSlotReady = ubuLog >= kMinPartialBytes && fileHasExt2Superblock("/user/home/Ubuntu.img");
+
+  std::string slot;
+  if (readFirstExistingText(kActiveSlotPaths, sizeof(kActiveSlotPaths) / sizeof(kActiveSlotPaths[0]), &slot)) {
+    while (!slot.empty() && (slot.back() == '\n' || slot.back() == '\r' || slot.back() == ' ')) {
+      slot.pop_back();
+    }
+    live.activeSlot = slot;
+  } else if (live.ubuntuSlotReady && !live.archSlotReady) {
+    live.activeSlot = "ubuntu";
+  } else {
+    live.activeSlot = "psxitarch";
+  }
+
+  live.loadedFromCache = false;
+  (void)saveDiskCacheFile(live);
+  return live;
+}
+
+LinuxInstallState DetectLinuxInstallOnHdd(bool forceDiskRefresh) {
   LinuxInstallState out;
+  out.disk = ProbeLinuxDiskCache(forceDiskRefresh);
+  out.diskLine = out.disk.FormatDiskLine();
+  out.archSlotReady = out.disk.archSlotReady;
+  out.ubuntuSlotReady = out.disk.ubuntuSlotReady;
+  out.activeSlot = out.disk.activeSlot.empty() ? "psxitarch" : out.disk.activeSlot;
+  if (out.disk.archLogicalBytes >= 0) {
+    out.archImgSizeGb = out.disk.ArchLogicalGbCeil();
+  }
 
   {
-    const int64_t archB = fileSizeBytes("/user/home/Arch.img");
-    const int64_t ubuB = fileSizeBytes("/user/home/Ubuntu.img");
-    out.archSlotReady = archB >= kMinPartialBytes && fileHasExt2Superblock("/user/home/Arch.img");
-    out.ubuntuSlotReady = ubuB >= kMinPartialBytes && fileHasExt2Superblock("/user/home/Ubuntu.img");
-    std::string slot;
-    if (readFirstExistingText(kActiveSlotPaths, sizeof(kActiveSlotPaths) / sizeof(kActiveSlotPaths[0]), &slot)) {
-      while (!slot.empty() && (slot.back() == '\n' || slot.back() == '\r' || slot.back() == ' ')) {
-        slot.pop_back();
+    // Prefer live slot readiness from disk probe; keep previous semantics if probe couldn't open images.
+    if (!out.disk.slotsProbeOk) {
+      const int64_t archB = fileSizeBytes("/user/home/Arch.img");
+      const int64_t ubuB = fileSizeBytes("/user/home/Ubuntu.img");
+      out.archSlotReady = archB >= kMinPartialBytes && fileHasExt2Superblock("/user/home/Arch.img");
+      out.ubuntuSlotReady = ubuB >= kMinPartialBytes && fileHasExt2Superblock("/user/home/Ubuntu.img");
+      std::string slot;
+      if (readFirstExistingText(kActiveSlotPaths, sizeof(kActiveSlotPaths) / sizeof(kActiveSlotPaths[0]), &slot)) {
+        while (!slot.empty() && (slot.back() == '\n' || slot.back() == '\r' || slot.back() == ' ')) {
+          slot.pop_back();
+        }
+        out.activeSlot = slot;
+      } else if (out.ubuntuSlotReady && !out.archSlotReady) {
+        out.activeSlot = "ubuntu";
+      } else {
+        out.activeSlot = "psxitarch";
       }
-      out.activeSlot = slot;
-    } else if (out.ubuntuSlotReady && !out.archSlotReady) {
-      out.activeSlot = "ubuntu";
-    } else {
-      out.activeSlot = "psxitarch";
     }
   }
 

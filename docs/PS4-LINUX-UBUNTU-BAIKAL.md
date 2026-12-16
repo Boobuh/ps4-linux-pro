@@ -15,6 +15,12 @@ If GoldHEN refuses `STOR` to `/user/system/boot`, sync mirrors `ubuntu.tar.xz` t
 
 Active boot slot: `ps4-linux-active-slot.txt` (`psxitarch` \| `ubuntu`) under `/data/linux/boot/` and `/user/system/boot/`.
 
+### Disk cache (Orbis app)
+
+One file: **`/data/linux/boot/ps4-linux-disk-cache.txt`**
+
+Stores HDD free/total (`statvfs` on `/user`) plus precise `Arch.img` / `Ubuntu.img` **logical** and **on-disk** byte sizes. Menu **Refresh** / Square force-reprobes and rewrites the cache; normal open uses the cache when present.
+
 ## Install modes (PS4 Linux app)
 
 1. **Replace existing** — wipe the **target** slot image only; sibling slot kept.

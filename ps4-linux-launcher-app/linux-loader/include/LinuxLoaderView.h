@@ -69,7 +69,9 @@ private:
   SubScreen m_SubScreen;
   int m_PickerSelected;
   int m_ManualArchGb;
-  void RefreshPaths();
+  /// `forceDiskRefresh` re-probes HDD free space + slot sizes and rewrites
+  /// `/data/linux/boot/ps4-linux-disk-cache.txt`.
+  void RefreshPaths(bool forceDiskRefresh = false);
   void PersistConfigChoice(const char *what);
   int UpdateSubScreen();
   int RenderSubScreen();
