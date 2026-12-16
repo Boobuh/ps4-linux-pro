@@ -43,6 +43,11 @@ sudo /usr/local/sbin/ps4-tray-apply.sh
 
 Before every reorder, `ps4-tray-order-lock.sh` **fully clears** the tray icon strip (kill locked applets + `DestroyWindow` on all dock plugs), waits until empty, then embeds in conf order.
 
+## Boot failsafe (no empty Dock)
+
+`once` **waits for X + JWM tray** (up to ~90s) before embedding, retries reorder up to **5** times, then starts **`watch`**.  
+`watch` only full-reorders when the Dock is **empty / wrong / applets dead** (cooldown ~15s) — not on every tick — so a boot race cannot leave the strip blank permanently.
+
 ## Failsafe / safe default
 
 Start menu **and** tray are one restore point. Current frozen SoT (2026-12-16):

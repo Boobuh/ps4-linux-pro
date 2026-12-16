@@ -18,10 +18,25 @@ install -m755 "$SCRIPT_DIR/ps4-lightshot-tray-applet.py" /usr/local/bin/ps4-ligh
 install -m755 "$SCRIPT_DIR/ps4-kb-tray-applet.py" /usr/local/bin/ps4-kb-tray-applet.py 2>/dev/null || true
 install -m755 "$0" /usr/local/sbin/enable-tray-order-ps4.sh 2>/dev/null || true
 
+# User unit: restart once on failure; watch heals empty Dock after races.
+UNIT_SRC="$SCRIPT_DIR/ps4-tray-order-lock.service"
+UNIT_DST_SYS=/etc/xdg/systemd/user/ps4-tray-order-lock.service
+UNIT_DST_USER="$H/.config/systemd/user/ps4-tray-order-lock.service"
+if [[ -f "$UNIT_SRC" ]]; then
+  install -D -m644 "$UNIT_SRC" "$UNIT_DST_SYS"
+  mkdir -p "$H/.config/systemd/user"
+  install -D -m644 "$UNIT_SRC" "$UNIT_DST_USER"
+  chown -R "$U:$U" "$H/.config/systemd/user" 2>/dev/null || true
+  # Reload as user when possible
+  runuser -u "$U" -- systemctl --user daemon-reload 2>/dev/null || true
+  runuser -u "$U" -- systemctl --user enable ps4-tray-order-lock.service 2>/dev/null || true
+fi
+
 HDD=/ps4hdd/system/boot
 mkdir -p "$HDD" 2>/dev/null || true
 cp -f /usr/local/sbin/ps4-tray-order-lock.sh "$HDD/" 2>/dev/null || true
 cp -f /usr/local/bin/ps4-lightshot-tray-applet.py "$HDD/" 2>/dev/null || true
+[[ -f "$UNIT_SRC" ]] && cp -f "$UNIT_SRC" "$HDD/" 2>/dev/null || true
 
 patch_jwmrc() {
   local f=$1

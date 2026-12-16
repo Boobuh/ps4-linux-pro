@@ -15,9 +15,10 @@
 #     order became permanent.
 #
 # Fix: THIS script is the only starter for locked tray icons. Modes:
-#   once   — ensure backends, force correct order, purge foreign-on-right
-#   watch  — purge foreign + re-order if locked five drifted
+#   once   — wait for X/JWM tray, force correct order (fail → exit 1 for systemd)
+#   watch  — purge foreign + RECOVER empty/wrong Dock (boot-race failsafe)
 #   status — print current L→R kinds
+# NEVER leave the Dock empty after a race — watch heals; once waits for X first.
 set -eu
 
 U=psxita
@@ -35,6 +36,8 @@ MODE="${1:-once}"
 ONCE_LOCK=/run/user/$uid/ps4-tray-order-once.lock
 WATCH_LOCK=/run/user/$uid/ps4-tray-order-watch.lock
 mkdir -p "/run/user/$uid"
+# Log boot races for journal + /tmp
+log() { echo "tray: $*" >&2; }
 
 CONF=
 for c in \
@@ -162,16 +165,45 @@ start_one() {
   sleep 0.35
 }
 
-# Wait until kind appears in the dock (L→R scan), or timeout.
+# Wait until X answers and JWM has a tray bar (wide ~48px strip). Boot race
+# used to call xwininfo before the Dock existed → empty have_lr forever.
+wait_for_x_and_tray() {
+  local i max=${1:-90}
+  for ((i = 1; i <= max; i++)); do
+    if ! pgrep -u "$uid" -x jwm >/dev/null 2>&1; then
+      sleep 1
+      continue
+    fi
+    if ! xwininfo -root >/dev/null 2>&1; then
+      sleep 1
+      continue
+    fi
+    # Tray bar: full-width short window near top (or any 40–56px tall dock host)
+    if xwininfo -root -tree 2>/dev/null | grep -qE '[0-9]{3,}x(4[0-9]|5[0-6])\+[0-9]+\+0'; then
+      log "X+JWM tray ready (waited ${i}s)"
+      return 0
+    fi
+    # Fallback: jwm running + xwininfo works for ≥3s
+    if [[ $i -ge 8 ]]; then
+      log "X ready without sized tray bar yet (waited ${i}s) — continuing"
+      return 0
+    fi
+    sleep 1
+  done
+  log "warn — X/JWM tray not ready after ${max}s"
+  return 1
+}
+
+# Wait until kind appears in the dock (L→R scan), or timeout (~12s).
 wait_for_kind() {
   local kind=$1
   local i cur
-  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  for i in $(seq 1 40); do
     cur=$(current_order_lr || true)
     case " $cur " in
       *" $kind "*) return 0 ;;
     esac
-    sleep 0.2
+    sleep 0.3
   done
   return 1
 }
@@ -180,7 +212,11 @@ wait_for_kind() {
 current_order_lr() {
   python3 - <<'PY'
 import re, subprocess, sys
-out = subprocess.check_output(["xwininfo", "-root", "-tree"], text=True, stderr=subprocess.DEVNULL)
+try:
+    out = subprocess.check_output(["xwininfo", "-root", "-tree"], text=True, stderr=subprocess.DEVNULL)
+except Exception:
+    print("")
+    sys.exit(0)
 rows = []
 for line in out.splitlines():
     m = re.search(
@@ -259,7 +295,11 @@ try:
 except ImportError:
     sys.exit(0)
 
-out = subprocess.check_output(["xwininfo", "-root", "-tree"], text=True, stderr=subprocess.DEVNULL)
+try:
+    out = subprocess.check_output(["xwininfo", "-root", "-tree"], text=True, stderr=subprocess.DEVNULL)
+except Exception:
+    print("tray icon area already clear", flush=True)
+    sys.exit(0)
 wids = []
 for line in out.splitlines():
     m = re.search(
@@ -308,7 +348,10 @@ try:
 except ImportError:
     sys.exit(0)
 
-out = subprocess.check_output(["xwininfo", "-root", "-tree"], text=True, stderr=subprocess.DEVNULL)
+try:
+    out = subprocess.check_output(["xwininfo", "-root", "-tree"], text=True, stderr=subprocess.DEVNULL)
+except Exception:
+    sys.exit(0)
 rows = []
 for line in out.splitlines():
     m = re.search(
@@ -458,30 +501,47 @@ start_locked_in_order() {
   done
 }
 
+tray_healthy() {
+  local cur want line match
+  cur=$(current_order_lr || true)
+  want=$(desired_order_lr)
+  [[ -n "$want" ]] || return 0
+  [[ "$cur" == "$want" ]] || return 1
+  for line in "${ORDER_LINES[@]}"; do
+    match=${line#*|}
+    match=${match%%|*}
+    is_alive "$match" || return 1
+  done
+  return 0
+}
+
 force_order() {
   local want cur try
   want=$(desired_order_lr)
   cur=$(current_order_lr || true)
-  if [[ "$cur" == "$want" ]]; then
-    local line match
-    local missing=0
-    for line in "${ORDER_LINES[@]}"; do
-      match=${line#*|}
-      match=${match%%|*}
-      is_alive "$match" || missing=1
-    done
-    [[ $missing -eq 0 ]] && return 0
+  if tray_healthy; then
+    return 0
   fi
-  for try in 1 2; do
-    echo "tray reorder (try $try): '$cur' → '$want'" >&2
+  for try in 1 2 3 4 5; do
+    log "reorder (try $try): '$cur' → '$want'"
     clear_icons_before_reorder
     start_locked_in_order
-    sleep 0.4
+    sleep 0.6
     cur=$(current_order_lr || true)
-    echo "tray order now: $cur" >&2
-    [[ "$cur" == "$want" ]] && return 0
+    log "order now: $cur"
+    if tray_healthy; then
+      return 0
+    fi
+    sleep 1
   done
   return 1
+}
+
+ensure_watch_running() {
+  if ! pgrep -u "$uid" -f 'ps4-tray-order-lock.sh watch' >/dev/null 2>&1; then
+    nohup /usr/local/sbin/ps4-tray-order-lock.sh watch >/tmp/ps4-tray-order-watch.log 2>&1 9>&- &
+    log "started watch failsafe pid=$!"
+  fi
 }
 
 load_order
@@ -497,11 +557,27 @@ if [[ "$MODE" == "watch" ]]; then
   exec 9>"$WATCH_LOCK"
   flock -n 9 || exit 0
   echo $$ >"/run/user/$uid/ps4-tray-order-lock.pid"
-  # Watch must NOT force_order in a loop — killing/re-embedding applets
-  # crashes pasystray/nm-applet (Trace/breakpoint) and pops blueman dialogs.
-  # Only purge foreign plugs that steal the right edge; full reorder is "once".
+  # Failsafe: if Dock is empty or order wrong, recover. Do NOT thrash when healthy
+  # (full reorder kills applets). Cooldown after each recovery.
+  local_cooldown=0
   while pgrep -u "$uid" -x jwm >/dev/null 2>&1; do
     purge_foreign_right_of_sound || true
+    if [[ $local_cooldown -gt 0 ]]; then
+      local_cooldown=$((local_cooldown - 1))
+    elif ! tray_healthy; then
+      cur=$(current_order_lr || true)
+      log "watch RECOVER empty/wrong have_lr='$cur' want='$(desired_order_lr)'"
+      # Avoid fighting a concurrent once
+      exec 8>"$ONCE_LOCK"
+      if flock -n 8; then
+        force_order || log "watch recover failed — will retry"
+        flock -u 8 || true
+      else
+        log "watch: once in progress — skip this tick"
+      fi
+      exec 8>&- || true
+      local_cooldown=3 # ~15s at 5s sleep
+    fi
     sleep 5
   done
   exit 0
@@ -509,16 +585,24 @@ fi
 
 # once (default) — separate lock so watch can start before we exit
 exec 9>"$ONCE_LOCK"
-flock -n 9 || exit 0
+if ! flock -n 9; then
+  log "once: another instance holds lock — ensuring watch only"
+  ensure_watch_running
+  exit 0
+fi
 # CLOEXEC so helpers/applets cannot pin this lock after we exit
 python3 -c 'import fcntl; fcntl.fcntl(9, fcntl.F_SETFD, fcntl.FD_CLOEXEC)' 2>/dev/null || true
+
+wait_for_x_and_tray 90 || true
 ensure_helpers
-sleep 1.2
-force_order
-purge_foreign_right_of_sound || true
-if ! pgrep -u "$uid" -f 'ps4-tray-order-lock.sh watch' >/dev/null 2>&1; then
-  nohup /usr/local/sbin/ps4-tray-order-lock.sh watch >/tmp/ps4-tray-order-watch.log 2>&1 9>&- &
+sleep 0.5
+rc=0
+if ! force_order; then
+  log "once: order still wrong after retries — watch will keep healing"
+  rc=1
 fi
+purge_foreign_right_of_sound || true
+ensure_watch_running
 # Drop lock before exit (children already 9>&- / CLOEXEC)
 exec 9>&-
-exit 0
+exit "$rc"

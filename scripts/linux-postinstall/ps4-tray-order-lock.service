@@ -1,0 +1,21 @@
+[Unit]
+Description=PS4 tray icon order lock (wait for X, embed, watch failsafe)
+# graphical-session alone is too early — X/JWM Dock may not exist yet.
+After=graphical-session.target
+Wants=graphical-session.target
+
+[Service]
+Type=simple
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=%h/.Xauthority
+# once waits up to ~90s for tray, retries embed, exits 1 if still wrong → restart.
+# Also spawns watch which heals empty Dock after boot races.
+ExecStart=/usr/local/sbin/ps4-tray-order-lock.sh once
+Restart=on-failure
+RestartSec=5
+# Cap restart storms if X never comes up
+StartLimitIntervalSec=120
+StartLimitBurst=8
+
+[Install]
+WantedBy=default.target
