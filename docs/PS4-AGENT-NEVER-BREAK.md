@@ -56,6 +56,8 @@
 | Truncate desktop-start.log each boot | Stale logs look like “current” freeze |
 | Desktop SoT = `scripts/linux-postinstall/ps4-desktop-start.sh` → `overlays/bin` → `/bin` heal | Never a parallel heredoc |
 | Boot priv: `Xwrapper` anybody + `needs_root_rights=yes` + sudo NOPASSWD ALL + real Xorg binary | No wrap/sudo/device denials mid-boot |
+| Ignore HID `Consumer Control`/`System Control` only (yesterday known-good) | Extra pointers → jumpy mouse |
+| Do **not** deploy broken libinput `AttrEventCode=` quirks / clean-mouse filter without proving idle noise | Invalid quirks abort ALL libinput quirks; filter made a working mouse worse (2026-12-16) |
 | Lint before sync (`lint-all --quick`) | Catches regressions |
 
 ## Change discipline

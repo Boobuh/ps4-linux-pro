@@ -329,9 +329,13 @@ if command -v pgrep >/dev/null 2>&1; then
   unset _pids _keep _p
 fi
 
-# Combo KB/mouse dock: drop Consumer Control fake pointer; force us,ua
-step "xorg hid-combo + us,ua"
+# Combo KB/mouse dock — YESTERDAY known-good only (ignore Consumer/System Control).
+# NEVER-AGAIN 2026-12-16: do not auto-enable clean-mouse filter / AttrEventCode quirks here.
+step "xorg hid-combo (known-good)"
 mkdir -p /etc/X11/xorg.conf.d
+# Ensure experimental filter stays off
+systemctl disable --now ps4-clean-mouse.service 2>/dev/null || true
+rm -f /etc/libinput/local-overrides.quirks 2>/dev/null || true
 for src in "$HDD/40-ps4-hid-combo.conf" /usr/local/share/ps4/40-ps4-hid-combo.conf; do
   [ -f "$src" ] || continue
   cp -f "$src" /etc/X11/xorg.conf.d/40-ps4-hid-combo.conf
