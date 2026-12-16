@@ -10,9 +10,40 @@
 [[ "$(id -u)" -eq 0 ]] || exec /usr/bin/sudo -n /bin/bash "$0" "$@"
 umask 000
 HDD=/ps4hdd/system/boot
+# Boot opt helpers (timeline + enable stamps) — NEVER-AGAIN 2026-12-16 slow prep
+_BOOT_OPT=
+_BOOT_OPT_SRC=
+for _p in \
+  "$(dirname "$0")/../lib/ps4-boot-opt.sh" \
+  /usr/local/lib/ps4-boot-opt.sh \
+  "$HDD/ps4-boot-opt.sh" \
+  /home/psxita/dev/ps4-linux-pro/scripts/lib/ps4-boot-opt.sh
+ do
+  [[ -f "$_p" ]] || continue
+  # shellcheck source=/dev/null
+  source "$_p"
+  _BOOT_OPT=1
+  _BOOT_OPT_SRC=$_p
+  break
+done
+unset _p
+# Persist helper next to desktop-pre (heal/PKG uploads)
+if [[ -n "${_BOOT_OPT_SRC:-}" ]]; then
+  mkdir -p /usr/local/lib "$HDD" 2>/dev/null || true
+  install -m 0644 "$_BOOT_OPT_SRC" /usr/local/lib/ps4-boot-opt.sh 2>/dev/null \
+    || cp -f "$_BOOT_OPT_SRC" /usr/local/lib/ps4-boot-opt.sh 2>/dev/null || true
+  cp -f "$_BOOT_OPT_SRC" "$HDD/ps4-boot-opt.sh" 2>/dev/null || true
+fi
+unset _BOOT_OPT_SRC
 mount -o remount,rw,errors=continue / 2>/dev/null || true
-echo "desktop-pre $(date -Is 2>/dev/null || date)" >"$HDD/ps4-desktop-start.log" 2>/dev/null || true
-step() { echo "desktop-pre: $*" >>"$HDD/ps4-desktop-start.log" 2>/dev/null || true; }
+: >"$HDD/ps4-desktop-start.log" 2>/dev/null || true
+if [[ -n "${_BOOT_OPT:-}" ]]; then
+  ps4_boot_timeline_start
+  step() { ps4_boot_step "$*"; }
+else
+  step() { echo "desktop-pre: $*" >>"$HDD/ps4-desktop-start.log" 2>/dev/null || true; }
+fi
+step "begin $(date -Is 2>/dev/null || date)"
 sctl() {
   if command -v timeout >/dev/null 2>&1; then
     timeout 15 systemctl "$@" 2>/dev/null || true
@@ -20,6 +51,10 @@ sctl() {
     systemctl "$@" 2>/dev/null || true
   fi
 }
+# Safe next-boot speedups (no --now on NM; disable only)
+sctl disable ntpdate.service
+sctl mask ntpdate.service
+sctl disable NetworkManager-wait-online.service
 
 # NEVER-AGAIN 2026-12-16: systemctl mask getty@tty* persists across reboot.
 # If desktop-launch then fails (I/O / VT), boot lands on kernel logs with no X and no login.
@@ -161,86 +196,83 @@ elif [ -x "$HDD/ps4-jwmrc-failsafe.sh" ]; then
   bash "$HDD/ps4-jwmrc-failsafe.sh" psxita >>"$HDD/ps4-desktop-start.log" 2>&1 || true
 fi
 
-# Tray keyboard switcher EN/UA (left of Dock / sound)
+# --- FAST PATH: xinitrc + launch X/jwm BEFORE polish enables ---
+step "xinitrc early (jwm)"
+if [ -f "$HDD/ps4-want-mate" ] && [ -x /usr/bin/mate-session ]; then
+  printf '%s\n' '#!/bin/sh' 'exec mate-session >/tmp/mate-session.log 2>&1' >/home/psxita/.xinitrc
+else
+  printf '%s\n' '#!/bin/sh' 'exec jwm >/tmp/jwm-session.log 2>&1' >/home/psxita/.xinitrc
+fi
+chmod 755 /home/psxita/.xinitrc
+chown psxita:psxita /home/psxita/.xinitrc
+
+step "launch desktop EARLY (root X + jwm)"
+if [ -x /usr/local/sbin/ps4-desktop-launch.sh ]; then
+  /usr/local/sbin/ps4-desktop-launch.sh >>"$HDD/ps4-desktop-start.log" 2>&1 \
+    && step "ready desktop launched early xbin=$XBIN" \
+    || step "desktop-launch EARLY FAILED xbin=$XBIN"
+elif [ -x "$HDD/ps4-desktop-launch.sh" ]; then
+  bash "$HDD/ps4-desktop-launch.sh" >>"$HDD/ps4-desktop-start.log" 2>&1 \
+    && step "ready desktop launched early xbin=$XBIN" \
+    || step "desktop-launch EARLY FAILED xbin=$XBIN"
+else
+  step "MISSING ps4-desktop-launch.sh"
+fi
+
+# Helper: stamped enable (falls back to always-run if boot-opt missing)
+run_once() {
+  local id=$1 src=$2
+  shift 2 || true
+  if declare -F ps4_run_enable_once >/dev/null 2>&1; then
+    for _cand in "$HDD/$src" /usr/local/sbin/"$src"; do
+      [ -f "$_cand" ] || continue
+      ps4_run_enable_once "$id" "$_cand" psxita || true
+      return 0
+    done
+    step "missing script for $id ($src)"
+    return 1
+  fi
+  for _cand in "$HDD/$src" /usr/local/sbin/"$src"; do
+    [ -f "$_cand" ] || continue
+    bash "$_cand" psxita >/tmp/ps4-enable-"$id".log 2>&1 || true
+    return 0
+  done
+}
+
+# Polish enables — skipped on subsequent boots when stamps match
 step "kb tray EN/UA"
-for src in "$HDD/enable-kb-tray-ps4.sh" /usr/local/sbin/enable-kb-tray-ps4.sh; do
-  [ -f "$src" ] || continue
-  bash "$src" psxita >/tmp/ps4-enable-kb-tray.log 2>&1 || true
-  break
-done
+run_once kb-tray enable-kb-tray-ps4.sh
 
-# Desktop icons: ALWAYS mapped + trusted (failsafe before snap)
 step "desktop icons failsafe"
-for src in "$HDD/enable-desktop-icons-failsafe-ps4.sh" \
-           /usr/local/sbin/enable-desktop-icons-failsafe-ps4.sh; do
-  [ -f "$src" ] || continue
-  bash "$src" psxita >/tmp/ps4-enable-desktop-icons-failsafe.log 2>&1 || true
-  break
-done
+run_once desktop-icons-failsafe enable-desktop-icons-failsafe-ps4.sh
 
-# Desktop icons: Windows-like snap-to-grid on move
 step "desktop icon snap-to-grid"
-for src in "$HDD/enable-desktop-icon-snap-ps4.sh" \
-           /usr/local/sbin/enable-desktop-icon-snap-ps4.sh; do
-  [ -f "$src" ] || continue
-  bash "$src" psxita >/tmp/ps4-enable-icon-snap.log 2>&1 || true
-  break
-done
+run_once icon-snap enable-desktop-icon-snap-ps4.sh
 
-# Desktop "My PS4 Pro" (This PC / Finder) shortcut
 step "my ps4 pro desktop shortcut"
-for src in "$HDD/enable-my-ps4-pro-desktop-ps4.sh" \
-           /usr/local/sbin/enable-my-ps4-pro-desktop-ps4.sh; do
-  [ -f "$src" ] || continue
-  bash "$src" psxita >/tmp/ps4-enable-my-ps4-pro.log 2>&1 || true
-  break
-done
+run_once my-ps4-pro enable-my-ps4-pro-desktop-ps4.sh
 
-# Uniform tray icon size + Lightshot button
 step "tray uniform + lightshot"
-for src in "$HDD/enable-tray-uniform-lightshot-ps4.sh" \
-           /usr/local/sbin/enable-tray-uniform-lightshot-ps4.sh; do
-  [ -f "$src" ] || continue
-  bash "$src" psxita >/tmp/ps4-enable-tray-lightshot.log 2>&1 || true
-  break
-done
+run_once tray-lightshot enable-tray-uniform-lightshot-ps4.sh
 
-# LAN (wired Ethernet) tray icon — white style + context menu
 step "lan tray"
-for src in "$HDD/enable-lan-tray-ps4.sh" /usr/local/sbin/enable-lan-tray-ps4.sh; do
-  [ -f "$src" ] || continue
-  bash "$src" psxita >/tmp/ps4-enable-lan-tray.log 2>&1 || true
-  break
-done
+run_once lan-tray enable-lan-tray-ps4.sh
 
-# HDMI stay-on across TV input switches (Bravia Sync)
 step "hdmi display stay-on"
-for src in "$HDD/display-stay-on-ps4.sh" /usr/local/sbin/display-stay-on-ps4.sh; do
-  [ -f "$src" ] || continue
-  bash "$src" psxita >/tmp/ps4-display-stay-on-install.log 2>&1 || true
-  break
-done
-systemctl enable --now ps4-display-stay-on.service 2>/dev/null || true
-systemctl enable --now ps4-display-watchdog.timer 2>/dev/null || true
+run_once display-stay-on display-stay-on-ps4.sh
+# enable without thrashing if already active
+systemctl enable ps4-display-stay-on.service 2>/dev/null || true
+systemctl enable ps4-display-watchdog.timer 2>/dev/null || true
+systemctl start ps4-display-stay-on.service 2>/dev/null || true
+systemctl start ps4-display-watchdog.timer 2>/dev/null || true
 
-# Desktop RMB: Align Icons Horizontally / Vertically (JWM onroot=3)
 step "desktop icon align menu"
-for src in "$HDD/enable-desktop-icon-align-ps4.sh" \
-           /usr/local/sbin/enable-desktop-icon-align-ps4.sh; do
-  [ -f "$src" ] || continue
-  bash "$src" psxita >/tmp/ps4-enable-icon-align.log 2>&1 || true
-  break
-done
+run_once icon-align enable-desktop-icon-align-ps4.sh
 
-# NTP + Europe/Kyiv (fixes 1h skew from Europe/Rome) + clock with seconds
-step "ntp timezone kyiv + clock seconds"
-for src in "$HDD/enable-ntp-timezone-ps4.sh" /usr/local/sbin/enable-ntp-timezone-ps4.sh; do
-  [ -f "$src" ] || continue
-  bash "$src" psxita >/tmp/ps4-ntp-tz.log 2>&1 || true
-  break
-done
+step "ntp timezone kyiv (timesyncd only)"
+run_once ntp-tz enable-ntp-timezone-ps4.sh
 
-# Start-menu failsafe AFTER helpers — restore saved default if patches wrecked it
+# Start-menu failsafe AFTER helpers — only if polish may have touched jwmrc
 step "jwmrc start-menu failsafe (after helpers)"
 if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
   /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-desktop-start.log" 2>&1 || true
@@ -571,15 +603,7 @@ EndSection
 EOF
 fi
 
-step "xinitrc (jwm proven; mate only if ps4-want-mate)"
-# Keep .xinitrc on jwm — launch script is SoT; mate auto here broke boot (2026-12-16).
-if [ -f "$HDD/ps4-want-mate" ] && [ -x /usr/bin/mate-session ]; then
-  printf '%s\n' '#!/bin/sh' 'exec mate-session >/tmp/mate-session.log 2>&1' >/home/psxita/.xinitrc
-else
-  printf '%s\n' '#!/bin/sh' 'exec jwm >/tmp/jwm-session.log 2>&1' >/home/psxita/.xinitrc
-fi
-chmod 755 /home/psxita/.xinitrc
-chown psxita:psxita /home/psxita/.xinitrc
+step "xinitrc already set early (skip rewrite)"
 
 # Keep getty override for rescue, but do NOT restart getty on tty1 before X —
 # launch script stops tty1 + recovery tty2/tty3 (active recovery steals seat0 input).
@@ -665,9 +689,11 @@ sctl enable ps4-desktop-ensure.timer
 sctl start ps4-desktop-ensure.timer
 step "desktop-prep+ensure enabled"
 
-# Proven desktop launch
-step "launch desktop (root X + jwm)"
-if [ -x /usr/local/sbin/ps4-desktop-launch.sh ]; then
+# Relaunch only if early launch missed X/jwm
+step "launch desktop (retry if needed)"
+if pgrep -x Xorg >/dev/null 2>&1 && pgrep -x jwm >/dev/null 2>&1; then
+  step "skip relaunch — Xorg+jwm already up"
+elif [ -x /usr/local/sbin/ps4-desktop-launch.sh ]; then
   /usr/local/sbin/ps4-desktop-launch.sh >>"$HDD/ps4-desktop-start.log" 2>&1 \
     && step "ready desktop launched xbin=$XBIN" \
     || step "desktop-launch FAILED xbin=$XBIN"
@@ -690,5 +716,6 @@ if [ -x /usr/local/sbin/ps4-desktop-ensure.sh ]; then
   /usr/local/sbin/ps4-desktop-ensure.sh >>"$HDD/ps4-desktop-start.log" 2>&1 || true
 fi
 
+step "done mono=$(ps4_boot_mono 2>/dev/null || echo '?')"
 sync 2>/dev/null || true
 exit 0

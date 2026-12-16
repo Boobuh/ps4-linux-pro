@@ -42,6 +42,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Tray KB switcher EN/UA | JWM icon-only **48×48** bold white EN/UA (no keyboard glyph); menu English US + Ukrainian only (2026-12-16) |
 | Tray LAN (wired) icon | White RJ45 tray applet; click → Turn On/Off, connection info, Edit Connections; SoT order …\|lan\|wifi\|… (2026-12-16) |
 | Correct time + seconds | `Europe/Kyiv` + `systemd-timesyncd` (pool.ntp.org / Cloudflare); JWM clock `%H:%M:%S` (2026-12-16) |
+| Fast desktop-prep (stamp-skip) | `ps4-boot-opt.sh` + `run_once` enables; early X/jwm launch; `ntpdate` **masked**, `NetworkManager-wait-online` **disabled**; stamps under `/ps4hdd/system/boot/ps4-enable-stamps/` (2026-12-16) |
 | **Battle.net Wine (Agent.exe / explorer.exe) writing to the rootfs** | 2026-12-16 21:47: `EXT4-fs error (loop0)` on `/` (ThreadPoolForeg, superblock write failures) plus `ufs: unable to read inode` on `/ps4hdd` (dm-0). System binaries (`cut`, `basename`, `uptime`) returned EIO and Exec format error. Stopping only those two Wine processes stopped new errors (21 total, none after 21:48). Do not relaunch Battle.net until the filesystem is checked offline |
 | Wine runners on disk | `~/Games/runners/wine-11.23-staging-amd64` + Wine-GE tree present (install path for Windows apps) |
 

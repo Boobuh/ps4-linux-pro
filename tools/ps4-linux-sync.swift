@@ -1491,6 +1491,7 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
         "ps4-boot-splash.sh",
         "ubuntu-baikal-firstboot-ps4.sh",
         "ps4-linux-slot.sh",
+        "enable-ntp-timezone-ps4.sh",
     ]
     // Compact GIF on HDD (preview/source) — NOT painted by initramfs (no GIF decode).
     // Prefer this over uploading 12× fbraw to /ps4hdd; bake still embeds fbraw in initramfs.
@@ -1506,6 +1507,12 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
         guard FileManager.default.fileExists(atPath: local.path) else { continue }
         try ftpUpload(local: local, remotePath: "\(user)/\(name)", host: cfg.host, port: cfg.port)
         try ftpUpload(local: local, remotePath: "\(data)/\(name)", host: cfg.host, port: cfg.port)
+    }
+    // Boot-opt helper lives under scripts/lib (stamp-skip + timeline for desktop-pre)
+    let bootOpt = repoRoot.appendingPathComponent("scripts/lib/ps4-boot-opt.sh")
+    if FileManager.default.fileExists(atPath: bootOpt.path) {
+        try ftpUpload(local: bootOpt, remotePath: "\(user)/ps4-boot-opt.sh", host: cfg.host, port: cfg.port)
+        try ftpUpload(local: bootOpt, remotePath: "\(data)/ps4-boot-opt.sh", host: cfg.host, port: cfg.port)
     }
 
     try assertBootSlotsMirrored(host: cfg.host, port: cfg.port, initramfs: initramfs, bzImage: bz)
