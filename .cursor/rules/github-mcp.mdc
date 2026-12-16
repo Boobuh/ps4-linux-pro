@@ -1,0 +1,18 @@
+---
+description: GitHub MCP via gh auth token (stdio)
+alwaysApply: false
+---
+
+# GitHub MCP
+
+Remote `https://api.githubcopilot.com/mcp/` **fails in Cursor** with: `Incompatible auth server: does not support dynamic client registration`.
+
+Use **stdio** wrapper (reads `gh auth token` after device login):
+
+```json
+"github": {
+  "command": "/home/psxita/.cursor/mcp-wrappers/ps4-github-mcp.sh"
+}
+```
+
+Prerequisite: `gh auth login` as Boobuh (`repo` scope). Binary: `~/.local/bin/github-mcp-server`.

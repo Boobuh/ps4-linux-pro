@@ -31,7 +31,8 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Wi‑Fi SSH + dual-net ready | `mlan0` → `10.0.1.11`; NM `Ace` + `ps4-ethernet` (autoconnect priority 100); `ps4-dual-net.service` enabled — when an `eth*` iface appears, cable wins without touching live Wi‑Fi |
 | Full JWM start menu (apps tree) | `ps4-jwm-xdgmenu` wrapper (DISPLAY + `&` escape); favorites + categories; stock bare `xdgmenumaker` was disabled by `fix-jwm-console` (2026-12-16) |
 | Desktop LMB/RMB vs Start menu | Main `RootMenu onroot="8"` + tray `root:8` / Alt+F1; LMB/RMB go to pcmanfm (`show_wm_menu=0`) — not JWM (2026-12-16) |
-| Align Icons H/V | In **Start menu** submenu (not RMB); `ps4-align-desktop-icons.sh` (2026-12-16) |
+| Align Icons H/V + to grid | Desktop **RMB** submenu via libfm DES-EMA (`~/.local/share/file-manager/actions/ps4-align-icons-*.desktop`) + Start menu; `show_wm_menu=0` kept (2026-12-16) |
+| Never `jwm -restart` from enable-align | That exited jwm with no respawn → Start+tray gone; enable script is USR1-only; Lightshot gate rule added (2026-12-16) |
 | HDMI DPMS stay-on (safe) | `ps4-display-stay-on.service` — keeps DPMS off; never `xrandr --off` (2026-12-16) |
 | HDMI Bravia soft-first heal | `ps4-hdmi-bravia-heal.service` — soft unblank on Monitor Off/Bad; rare HPD (≥90s); old 10Hz guard stays masked (2026-12-16) |
 | Boot display: two products | `BootDisplayMode` + `ps4-boot-display.sh` — **HdmiLogs** vs **Animation** isolated (cmdline/UI/init); anim tuning stays in splash only (2026-12-16) |

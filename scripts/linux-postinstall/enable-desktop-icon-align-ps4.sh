@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Enable Align Icons (horizontal / vertical) on desktop right-click.
-# PCManFM has no built-in H/V align — hand RMB to a small JWM RootMenu (button 3)
-# while leaving LMB/MMB app menu on onroot=12.
+# Enable Align Icons on desktop empty-space right-click (Windows-like).
+# Uses libfm DES-EMA actions (TargetLocation) inside pcmanfm's own RMB menu —
+# NEVER show_wm_menu=1 (that stole Create New / Paste). Also keeps Start-menu submenu.
 set -euo pipefail
 [[ "$(id -u)" -eq 0 ]] || exec /usr/bin/sudo -n /bin/bash "$0" "$@"
 # shellcheck source=/usr/local/sbin/ps4-jwmrc-safe-sed.sh
@@ -16,6 +16,9 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
 SRC_ALIGN="${SCRIPT_DIR}/ps4-align-desktop-icons.sh"
 DEST_ALIGN=/usr/local/sbin/ps4-align-desktop-icons.sh
 HDD=/ps4hdd/system/boot
+ACTIONS_SRC="${SCRIPT_DIR}/assets/file-manager-actions"
+# Prefer repo assets; fall back to installed share copy
+[[ -d "$ACTIONS_SRC" ]] || ACTIONS_SRC=/usr/local/share/ps4-linux-pro/file-manager-actions
 
 echo "=== enable-desktop-icon-align $(date -Is 2>/dev/null || date) ==="
 
@@ -40,7 +43,47 @@ cp -f "$DEST_ALIGN" "$HDD/ps4-align-desktop-icons.sh" 2>/dev/null || true
 cp -f /usr/local/sbin/enable-desktop-icon-align-ps4.sh "$HDD/" 2>/dev/null || true
 chmod 755 "$HDD/ps4-align-desktop-icons.sh" "$HDD/enable-desktop-icon-align-ps4.sh" 2>/dev/null || true
 
-# Keep pcmanfm's own RMB menu (Create New / Arrange / etc). Align lives in LMB JWM menu only.
+# --- Desktop RMB: DES-EMA "Align Icons" submenu (keeps pcmanfm Create New / Paste) ---
+install_fm_actions() {
+  local dest=$1
+  [[ -d "$ACTIONS_SRC" ]] || { echo "WARN: no actions at $ACTIONS_SRC"; return 1; }
+  mkdir -p "$dest"
+  local f
+  for f in \
+    ps4-align-icons-menu.desktop \
+    ps4-align-icons-horizontal.desktop \
+    ps4-align-icons-vertical.desktop \
+    ps4-align-icons-snap.desktop
+  do
+    [[ -f "$ACTIONS_SRC/$f" ]] || continue
+    install -m 0644 "$ACTIONS_SRC/$f" "$dest/$f"
+  done
+  # Limit to this user's Desktop. Use trailing * only — libfm also adds path/*
+  # for non-glob entries, and the last pattern wins (Desktop/* would hide the item).
+  local desk_pat="$H/Desktop*"
+  for f in "$dest"/ps4-align-icons-*.desktop; do
+    [[ -f "$f" ]] || continue
+    if grep -q '^Folders=' "$f" 2>/dev/null; then
+      sed -i "s|^Folders=.*|Folders=$desk_pat;|" "$f"
+    elif grep -q '^Type=Menu' "$f"; then
+      sed -i "/^Type=Menu/a Folders=$desk_pat;" "$f"
+    else
+      sed -i "/^TargetLocation=/a Folders=$desk_pat;" "$f"
+    fi
+  done
+  # Persist share copy for next boots / other users
+  mkdir -p /usr/local/share/ps4-linux-pro/file-manager-actions
+  cp -a "$ACTIONS_SRC"/. /usr/local/share/ps4-linux-pro/file-manager-actions/ 2>/dev/null || true
+  mkdir -p "$HDD/file-manager-actions" 2>/dev/null || true
+  cp -a "$ACTIONS_SRC"/. "$HDD/file-manager-actions/" 2>/dev/null || true
+  echo "installed FM actions → $dest"
+}
+install_fm_actions "$H/.local/share/file-manager/actions"
+install_fm_actions /usr/local/share/file-manager/actions 2>/dev/null || true
+chown -R "$U:$U" "$H/.local/share/file-manager" 2>/dev/null || true
+
+# Keep pcmanfm's own RMB menu (Create New / Paste / Desktop Preferences).
+# Align Icons is injected via DES-EMA into CustomCommonOps (and Start menu).
 # NEVER set show_wm_menu=1 — that stole the existing desktop context menu (2026-12-16).
 for d in "$H/.config/pcmanfm/default" "$H/.config/pcmanfm/LXDE"; do
   mkdir -p "$d"
@@ -144,7 +187,9 @@ done
 chown -R "$U:$U" "$H/.config/pcmanfm" 2>/dev/null || true
 chown "$U:$U" "$H"/.jwmrc* 2>/dev/null || true
 
-# Live: reload JWM + pcmanfm desktop so RMB picks up WM menu
+# Live: DES-EMA actions load from disk on next RMB (libfm cache). Soft-reload
+# JWM only so Start-menu Align submenu updates. NEVER jwm -restart here —
+# that exited jwm with no respawn and killed Start + tray (2026-12-16).
 AUTH=
 for a in "$H/.Xauthority" /tmp/serverauth.* ; do
   [[ -f $a ]] || continue
@@ -154,31 +199,11 @@ done
 if [[ -S /tmp/.X11-unix/X0 ]]; then
   export DISPLAY=:0
   [[ -n "$AUTH" ]] && export XAUTHORITY="$AUTH"
-  # Soft reload JWM config
   if pgrep -u "$U" -x jwm >/dev/null 2>&1; then
     pkill -u "$U" -USR1 jwm 2>/dev/null || true
-    sleep 0.3
-    # USR1 may not re-read RootMenu on all builds — hard restart jwm if needed
-    if ! grep -q 'PS4-ALIGN-ICONS-BEGIN' "$H/.jwmrc" 2>/dev/null; then
-      true
-    fi
   fi
-  # Restart pcmanfm so show_wm_menu=1 sticks (wallpaper already in conf)
-  pkill -u "$U" -f 'pcmanfm --desktop' 2>/dev/null || true
-  sleep 0.4
-  UID_U=$(id -u "$U")
-  runuser -u "$U" -- env DISPLAY=:0 HOME="$H" USER="$U" LOGNAME="$U" \
-    XDG_RUNTIME_DIR="/run/user/$UID_U" \
-    XDG_CONFIG_HOME="$H/.config" \
-    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UID_U/bus" \
-    XDG_CURRENT_DESKTOP=LXDE \
-    ${AUTH:+XAUTHORITY="$AUTH"} \
-    pcmanfm --desktop >/tmp/ps4-pcmanfm-desktop.log 2>&1 &
-  # If USR1 insufficient, restart jwm as user (keeps X)
-  runuser -u "$U" -- env DISPLAY=:0 HOME="$H" ${AUTH:+XAUTHORITY="$AUTH"} \
-    jwm -restart >/tmp/ps4-jwm-restart.log 2>&1 || \
-    pkill -u "$U" -USR1 jwm 2>/dev/null || true
+  # Do not pkill pcmanfm — wallpaper/icons flicker; actions appear without restart.
 fi
 
-echo "OK — Align Icons in left-click menu; desktop RMB stays pcmanfm"
+echo "OK — Align Icons on desktop RMB (DES-EMA) + Start menu submenu; pcmanfm Create New kept"
 exit 0

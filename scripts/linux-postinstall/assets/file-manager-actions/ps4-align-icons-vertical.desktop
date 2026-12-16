@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Action
+Name=Vertically
+Name[uk]=Вертикально
+Tooltip=Vertically
+Tooltip[uk]=Вертикально
+Description=Align desktop icons top-to-bottom, left-to-right
+Icon=object-flip-vertical
+TargetLocation=true
+TargetContext=false
+Profiles=profile-align-v;
+
+[X-Action-Profile profile-align-v]
+Name=Align vertically
+Exec=/usr/local/sbin/ps4-align-desktop-icons.sh vertical

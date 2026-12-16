@@ -1,0 +1,58 @@
+---
+description: Mandatory Lightshot double-check before claiming any desktop/UI result
+alwaysApply: true
+---
+
+# Lightshot — always double-check results (hard gate)
+
+You do **not** get to claim “tray OK / Start OK / desktop OK / wallpaper OK / icons OK” from process lists, exit codes, or memory. **Capture → read the PNG → then speak.**
+
+Also obey: `ps4-lightshot-verify.mdc`, `ps4-ui-screenshot-validate.mdc`, `ps4-never-freeze-linux.mdc`.
+
+## When (no excuses)
+
+After **any** live change that can touch what is on HDMI / X, including:
+
+- jwm / `.jwmrc` / Start menu / tray / Dock / applets
+- pcmanfm desktop / wallpaper / desktop icons / RMB menus
+- “enable-*-ps4.sh” scripts that USR1/restart jwm or pcmanfm
+- Language, Lightshot, LAN, Wi‑Fi, BT, volume, Align Icons, failsafe restore
+
+If you ran a script that *might* restart jwm — screenshot is mandatory even when the script prints OK.
+
+## Capture (on this Arch console)
+
+```bash
+export PATH="/home/psxita/dev/ps4-linux-pro/tools/bin:$HOME/.local/bin:$PATH"
+# Prefer Lightshot helper; fallback import/scrot is OK if Lightshot binary missing
+sudo -u psxita env DISPLAY=:0 XAUTHORITY=/home/psxita/.Xauthority HOME=/home/psxita \
+  bash -c 'import -window root /home/psxita/dev/ps4-linux-pro/tmp/ps4-hdmi-screenshot.png && cp -f /home/psxita/dev/ps4-linux-pro/tmp/ps4-hdmi-screenshot.png /tmp/lightshot-now.png'
+```
+
+Or: `bash scripts/linux-postinstall/ps4-hdmi-screenshot.sh tmp/ps4-hdmi-screenshot.png`
+
+**Then open/read the PNG with vision.** Do not skip.
+
+## Must-pass checklist (read from the image)
+
+| Check | Fail if missing |
+|-------|-----------------|
+| **Tray bar** | No JWM tray strip at top/bottom |
+| **Start button** | No mushroom / tray Start (`root:8`) |
+| **Tray icons** | Missing language / lightshot / lan? / wifi / bluetooth / sound (vs `ps4-tray.conf`) |
+| **Wallpaper** | Black / blank / wrong art |
+| **Desktop icons** | Gone or piled |
+| **Regression** | Anything you touched is broken even if your main ask “worked” |
+
+If **any** fail → fix, re-shot, re-read. Do not tell the user it worked on a bad frame.
+
+## Forbidden
+
+- Claiming success from `pgrep jwm` / `systemctl` / script “OK” alone
+- Using a screenshot taken **before** the change as proof
+- Capturing only a maximized Cursor window and calling that “desktop verified” — unmap/minimize Cursor or show desktop so tray + wallpaper are visible
+- `jwm -restart` without immediately verifying jwm still alive **and** Lightshot-checking tray/Start
+
+## Incident reminder (2026-12-16)
+
+`enable-desktop-icon-align-ps4.sh` ran `jwm -restart` → jwm exited → Start menu + tray gone. Align Icons looked “done” until the user noticed. Never again without Lightshot proof.

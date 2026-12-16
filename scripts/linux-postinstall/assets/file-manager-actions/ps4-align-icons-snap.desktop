@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Action
+Name=Align to grid
+Name[uk]=Вирівняти до сітки
+Tooltip=Align to grid
+Tooltip[uk]=Вирівняти до сітки
+Description=Snap all desktop icons to the grid (Windows-like)
+Icon=view-grid
+TargetLocation=true
+TargetContext=false
+Profiles=profile-align-snap;
+
+[X-Action-Profile profile-align-snap]
+Name=Align to grid
+Exec=/usr/local/sbin/ps4-desktop-icon-snap.sh once

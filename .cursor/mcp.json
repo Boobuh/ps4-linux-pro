@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "github": {
+      "command": "/home/psxita/.cursor/mcp-wrappers/ps4-github-mcp.sh"
+    }
+  }
+}

@@ -20,3 +20,4 @@ swift tools/ps4-linux-remote.swift screenshot --host 10.0.1.11 tmp/ps4-hdmi-scre
 Prefer `/tmp/lightshot-now.png` on the console (`scripts/linux-postinstall/ps4-hdmi-screenshot.sh`). Fallback order is already in `ps4-linux-remote.swift screenshot`.
 
 **Full UI gate** (quantity / positions / quality / items / re-shot until pass): see `ps4-ui-screenshot-validate.mdc`.
+Also: `.cursor/rules/ps4-lightshot-always-doublecheck.mdc` (hard gate — tray/Start/wallpaper must be visible in the PNG).
