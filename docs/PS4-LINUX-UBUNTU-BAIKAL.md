@@ -74,3 +74,15 @@ Baikal currently boots **feeRnt 5.4.247 neocine** (+ MTS LAN work). Ubuntu users
 ## First-boot postinstall
 
 On Ubuntu, `scripts/linux-postinstall/ubuntu-baikal-firstboot-ps4.sh` runs when `/etc/ps4-linux/first-boot` is `pending` (NM, SSH, locale). Gate: `/etc/os-release` `ID=ubuntu`.
+
+## Hardware staging (2026-12-16)
+
+Validated on console without wiping psxitarch:
+
+- `Arch.img` still **100 GiB** (`107374182400`) — untouched
+- `Ubuntu.img` **absent** — ready for app **Allocate new slot**
+- `ubuntu.tar.xz` staged at `/user/home/ubuntu.tar.xz` and `/data/linux/boot/` (214 MB cloud-fast)
+- initramfs **rev 10** on `/data/linux/boot` + `/user/system/boot` (multi-slot + archive resolve)
+- Markers on `/data/linux/boot`: `distro=ubuntu`, `install-mode=new_slot`, `gb=50`, `intent=boot`
+
+Next on TV: PS4 Linux app → Distro **Ubuntu** → **Allocate new slot** (50 GB) → Install → confirm `Arch.img` remains → Boot Ubuntu → Boot back to psxitarch.
