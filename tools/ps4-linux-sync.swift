@@ -1447,6 +1447,8 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
         "break-xorg-bootloop-ps4.sh",
         "ps4-xorg-log-prep.sh",
         "ps4-boot-splash.sh",
+        "ubuntu-baikal-firstboot-ps4.sh",
+        "ps4-linux-slot.sh",
     ]
     // Compact GIF on HDD (preview/source) — NOT painted by initramfs (no GIF decode).
     // Prefer this over uploading 12× fbraw to /ps4hdd; bake still embeds fbraw in initramfs.
