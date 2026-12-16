@@ -63,3 +63,11 @@ When done, cite what the screenshot showed (order/count/quality) in plain langua
 - Claiming “tray/menu/icons OK” from `pgrep` / `order-lock status` alone
 - Skipping a screenshot because “the command succeeded”
 - One screenshot from before the change used as proof after the change
+- **Healing desktop icons / pcmanfm without checking the PNG for Start/tray bar** — a mapped desktop with **no 1920×48 JWM tray** is a failed UI (2026-12-16: JWM died while icons looked “fixed”)
+- Closing a UI task if the screenshot was not **opened/read with vision** in this turn
+
+## After any heal
+
+1. Screenshot → read PNG  
+2. Confirm **Start mushroom + tray strip + clock + Dock icons** are present  
+3. Only then say OK

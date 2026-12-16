@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Failsafe: PCManFM desktop icons always visible + RMB works.
 #
+# NEVER kill or restart JWM from this script — that deletes the Start/tray bar
+# (2026-12-16: icons “fixed” while JWM was dead → no start bar on screenshot).
+#
 # Root cause we hit on console (2026-12-16): pcmanfm --desktop process alive but
 # the 1920x1080 _NET_WM_WINDOW_TYPE_DESKTOP window left IsUnMapped → wallpaper
 # may still show (root/feh) while icons vanish and clicks hit the X root.
@@ -211,6 +214,56 @@ ensure_once() {
   return 0
 }
 
+jwm_alive() {
+  pgrep -u "$UID_U" -x jwm >/dev/null 2>&1
+}
+
+tray_bar_present() {
+  xwininfo -root -tree 2>/dev/null | grep -qE '[0-9]{3,}x(4[0-9]|5[0-6])\+[0-9]+\+0'
+}
+
+# Restart JWM only if it is gone (Start/tray bar missing). Never jwm -restart
+# while healthy — that races StartupCommand and can drop the bar.
+ensure_jwm() {
+  if jwm_alive && tray_bar_present; then
+    return 0
+  fi
+  if ! xwininfo -root >/dev/null 2>&1; then
+    return 1
+  fi
+  if jwm_alive && ! tray_bar_present; then
+    log "JWM up but no tray bar — soft restart once"
+    if [[ "$(id -u)" -eq 0 ]]; then
+      runuser -u "$U" -- env DISPLAY=:0 HOME="$H" \
+        XDG_RUNTIME_DIR="/run/user/$UID_U" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UID_U/bus" \
+        ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} \
+        jwm -restart >/tmp/ps4-jwm-failsafe-restart.log 2>&1 || true
+    else
+      jwm -restart >/tmp/ps4-jwm-failsafe-restart.log 2>&1 || true
+    fi
+    sleep 2
+  fi
+  if ! jwm_alive; then
+    log "JWM missing — starting (Start/tray bar)"
+    if [[ "$(id -u)" -eq 0 ]]; then
+      runuser -u "$U" -- env DISPLAY=:0 HOME="$H" \
+        XDG_RUNTIME_DIR="/run/user/$UID_U" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UID_U/bus" \
+        ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} \
+        nohup jwm >/tmp/ps4-jwm.log 2>&1 &
+    else
+      nohup jwm >/tmp/ps4-jwm.log 2>&1 &
+    fi
+    sleep 2
+  fi
+  # Re-embed tray after JWM birth
+  if [[ -x /usr/local/sbin/ps4-tray-order-lock.sh ]]; then
+    /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once.log 2>&1 || true
+  fi
+  jwm_alive && tray_bar_present
+}
+
 do_status() {
   echo "desk=$DESK"
   echo "pids=$(pcmanfm_desktop_pids | tr '\n' ' ')"
@@ -219,6 +272,8 @@ do_status() {
   else
     echo "map=MISSING_OR_UNMAPPED"
   fi
+  if jwm_alive; then echo "jwm=yes"; else echo "jwm=NO"; fi
+  if tray_bar_present; then echo "tray_bar=yes"; else echo "tray_bar=NO"; fi
   local n
   n=$(find "$DESK" -maxdepth 1 -name '*.desktop' 2>/dev/null | wc -l | tr -d ' ')
   echo "launchers=$n"
@@ -235,6 +290,7 @@ do_watch() {
   exec 9>"$LOCK"
   flock -n 9 || exit 0
   echo $$ >"$PIDF"
+  ensure_jwm || true
   ensure_once || true
   local cooldown=0 tick=0
   # Keep healing while X session exists (do not exit if jwm briefly restarts)
@@ -247,14 +303,20 @@ do_watch() {
     mapped=0
     desktop_mapped && mapped=1 || mapped=0
     pids=$(pcmanfm_desktop_pids | tr '\n' ' ')
+    need_jwm=0
+    jwm_alive && tray_bar_present || need_jwm=1
     if [[ $cooldown -gt 0 ]]; then
       cooldown=$((cooldown - 1))
+    elif [[ $need_jwm -eq 1 ]]; then
+      log "watch tick=$tick RECOVER start/tray bar (jwm/tray missing)"
+      ensure_jwm || log "watch ensure_jwm failed"
+      cooldown=3
     elif [[ $mapped -eq 0 || -z "${pids// /}" ]]; then
       log "watch tick=$tick RECOVER mapped=$mapped pids='$pids'"
       ensure_once || log "watch ensure_once failed"
       cooldown=2
     elif [[ $((tick % 12)) -eq 0 ]]; then
-      log "watch tick=$tick healthy pids='$pids'"
+      log "watch tick=$tick healthy jwm+desktop pids='$pids'"
     fi
     sleep 5
   done
@@ -263,6 +325,7 @@ do_watch() {
 case "$MODE" in
   once)
     rc=0
+    ensure_jwm || rc=1
     ensure_once || rc=1
     ensure_watch_running
     exit "$rc"

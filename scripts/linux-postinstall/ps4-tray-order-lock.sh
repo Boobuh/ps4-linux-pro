@@ -111,7 +111,7 @@ python_applet_alive() {
   for p in /proc/[0-9]*; do
     [[ -r "$p/cmdline" ]] || continue
     [[ "$(stat -c %u "$p" 2>/dev/null || echo x)" == "$uid" ]] || continue
-    cmd=$(tr '\0' ' ' <"$p/cmdline" 2>/dev/null || true)
+    cmd=$(tr '\0' ' ' <"$p/cmdline" 2>/dev/null || true) || continue
     case "$cmd" in
       *python*"$needle"*) return 0 ;;
     esac
