@@ -20,6 +20,19 @@ UHOME=$(getent passwd "$U" | cut -d: -f6)
 RT=/run/user/$UID_U
 step() { echo "desktop-launch: $*" >>"$LOG" 2>/dev/null || true; }
 
+# Serialize prep / ensure / manual (avoid dual Xorg)
+mkdir -p /run 2>/dev/null || true
+exec 9>/run/ps4-desktop-launch.lock
+if ! flock -n 9; then
+  # If desktop already up, treat as success for callers
+  if pgrep -x Xorg >/dev/null 2>&1 && pgrep -x jwm >/dev/null 2>&1; then
+    step "lock busy but desktop up — SUCCESS"
+    exit 0
+  fi
+  step "lock busy — another launch running"
+  exit 0
+fi
+
 stop_getty() {
   local u=$1
   systemctl unmask "$u" 2>/dev/null || true
@@ -280,7 +293,7 @@ for p in $(pidof Xorg 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
 for p in $(pidof startx 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
 for p in $(pidof xinit 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
 # Also clear stale session helpers before new X
-for p in $(pidof pcmanfm nm-applet blueman-applet blueman-tray pasystray jwm 2>/dev/null); do
+for p in $(pidof pcmanfm nm-applet blueman-applet blueman-tray pasystray jwm mate-session mate-panel 2>/dev/null); do
   kill -9 "$p" 2>/dev/null || true
 done
 sleep 1
@@ -323,8 +336,13 @@ ensure_user_runtime
 ensure_wallpaper
 
 # WM as psxita with correct runtime (not root's /run/user/0)
+# NEVER-AGAIN 2026-12-16: auto-preferring mate-session when installed →
+# "Xorg up but no WM" (mate dies on Baikal I/O/session); proven path is jwm.
+# Opt-in only: touch /ps4hdd/system/boot/ps4-want-mate
 WM=jwm
-[ -x /usr/bin/mate-session ] && WM=mate-session
+if [ -f "$HDD/ps4-want-mate" ] && [ -x /usr/bin/mate-session ]; then
+  WM=mate-session
+fi
 step "starting $WM as psxita (XDG_RUNTIME_DIR=$RT)"
 if [ "$WM" = mate-session ]; then
   run_as_user mate-session >/tmp/mate-session.log 2>&1 &
@@ -346,6 +364,27 @@ for _i in 1 2 3 4 5 6 7 8 9 10; do
   fi
   sleep 1
 done
+
+# Mate opted-in but failed → fall back to proven jwm once
+if [ "$WM" = mate-session ] && [ -x /usr/bin/jwm ]; then
+  step "mate-session failed — falling back to jwm"
+  for p in $(pidof mate-session mate-panel mate-session-manager 2>/dev/null); do
+    kill -9 "$p" 2>/dev/null || true
+  done
+  run_as_user jwm >/tmp/jwm-session.log 2>&1 &
+  for _i in 1 2 3 4 5 6 7 8 9 10; do
+    if pgrep -x jwm >/dev/null 2>&1; then
+      start_session_helpers
+      printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
+      printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
+      touch /run/ps4-boot-success 2>/dev/null || true
+      step "SUCCESS jwm fallback + session helpers"
+      sync 2>/dev/null || true
+      exit 0
+    fi
+    sleep 1
+  done
+fi
 
 step "FAIL: Xorg up but no WM"
 exit 1

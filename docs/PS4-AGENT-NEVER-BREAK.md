@@ -37,6 +37,7 @@
 | Trust Mac `/data` SUCCESS while `/user` is BOOTING | Dual-slot lie; heal/failsafe use `/user` |
 | Leaving recovery `getty@tty2`/`tty3` active under desktop | Steals seat0 → USB KB/mouse dead in X (2026-12-16) |
 | `systemctl enable --now getty@tty2` from heal while X is up | Same seat steal |
+| `systemctl mask getty@tty1`/`tty2`/`tty3` | Persists across reboot; if desktop-launch fails → kernel logs only, no X, no login (2026-12-16) |
 | `runuser -u psxita` for jwm **without** `XDG_RUNTIME_DIR=/run/user/1000` + session dbus | Black desktop (no pcmanfm icons/wallpaper); blueman/nm-applet die on `/run/user/0` (2026-12-16) |
 
 ## REQUIRED
@@ -49,7 +50,11 @@
 | Logs: keep vtcon bound until WM is up | Console owns HDMI |
 | `rescue_wm` if Xorg∧¬WM | openvt/startx often leaves Xorg alone |
 | Desktop launch: **root** `/usr/lib/Xorg :0 vt1` then `jwm` as `psxita` (`ps4-desktop-launch.sh`) | Only proven DRM-master path (2026-12-16) |
+| Do **not** auto-prefer `mate-session` just because it is installed | Mate dies → “Xorg up but no WM”; opt-in via `ps4-want-mate` only (2026-12-16) |
 | Stop recovery getty@tty2/tty3 before X; reclaim seat0 | KB/mouse reach libinput (2026-12-16) |
+| Only **stop** gettys while X runs — never **mask** them | Mask + failed launch = tty1 log console forever |
+| `ps4-desktop-ensure.service` + timer after prep | Relaunch desktop if prep/I/O missed X+jwm |
+| Always enable `ps4-desktop-prep` + ensure timer; default WM = **jwm** | Boot must reach desktop without manual SSH |
 | Launch jwm/helpers with user runtime + `pcmanfm --desktop` + `ps4-blueman-backend.sh` | Wallpaper, Desktop icons, BT tray (2026-12-16) |
 | Bind only `frame buffer device` vtcon; never dummy | Keeps HDMI text until X takes over |
 | Skip `openvt -s` in logs mode | VT yank looked frozen |

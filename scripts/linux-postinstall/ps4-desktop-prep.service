@@ -1,0 +1,15 @@
+[Unit]
+Description=PS4 desktop prep + launch (always boot to desktop)
+DefaultDependencies=no
+After=local-fs.target ps4-ensure-ttys.service ps4-xorg-log-prep.service ps4-hush-console.service
+Wants=ps4-ensure-ttys.service ps4-xorg-log-prep.service
+Before=ps4-boot-watchdog.service getty@tty1.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sudo -n /usr/local/sbin/ps4-desktop-pre.sh
+RemainAfterExit=yes
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

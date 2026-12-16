@@ -1,0 +1,16 @@
+[Unit]
+Description=PS4 desktop ensure retries until X+jwm up
+
+[Timer]
+# Early + late passes — covers slow HDD / I/O settle after switch_root
+OnBootSec=20s
+OnBootSec=45s
+OnBootSec=90s
+OnBootSec=3min
+OnBootSec=5min
+AccuracySec=5s
+Persistent=false
+Unit=ps4-desktop-ensure.service
+
+[Install]
+WantedBy=timers.target

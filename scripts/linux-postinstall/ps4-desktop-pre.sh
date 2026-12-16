@@ -21,6 +21,14 @@ sctl() {
   fi
 }
 
+# NEVER-AGAIN 2026-12-16: systemctl mask getty@tty* persists across reboot.
+# If desktop-launch then fails (I/O / VT), boot lands on kernel logs with no X and no login.
+sctl unmask getty@tty1.service
+sctl unmask getty@tty2.service
+sctl unmask getty@tty3.service
+rm -f /etc/systemd/system/getty@tty1.service /etc/systemd/system/getty@tty2.service /etc/systemd/system/getty@tty3.service 2>/dev/null || true
+step "unmasked getty@tty1/2/3 (never leave masked)"
+
 reclaim_fbcon() {
   # Bind real amdgpu fbcon only — never dummy (dummy-bound = black HDMI)
   printf '6 4 1 7' >/proc/sys/kernel/printk 2>/dev/null || true
@@ -370,16 +378,15 @@ EndSection
 EOF
 fi
 
-step "xinitrc"
-if [ ! -f /home/psxita/.xinitrc ] || ! grep -qE 'jwm|mate|openbox' /home/psxita/.xinitrc 2>/dev/null; then
-  if [ -x /usr/bin/mate-session ]; then
-    printf '%s\n' '#!/bin/sh' 'exec mate-session >/tmp/mate-session.log 2>&1' >/home/psxita/.xinitrc
-  else
-    printf '%s\n' '#!/bin/sh' 'exec jwm >/tmp/jwm-session.log 2>&1' >/home/psxita/.xinitrc
-  fi
-  chmod 755 /home/psxita/.xinitrc
-  chown psxita:psxita /home/psxita/.xinitrc
+step "xinitrc (jwm proven; mate only if ps4-want-mate)"
+# Keep .xinitrc on jwm — launch script is SoT; mate auto here broke boot (2026-12-16).
+if [ -f "$HDD/ps4-want-mate" ] && [ -x /usr/bin/mate-session ]; then
+  printf '%s\n' '#!/bin/sh' 'exec mate-session >/tmp/mate-session.log 2>&1' >/home/psxita/.xinitrc
+else
+  printf '%s\n' '#!/bin/sh' 'exec jwm >/tmp/jwm-session.log 2>&1' >/home/psxita/.xinitrc
 fi
+chmod 755 /home/psxita/.xinitrc
+chown psxita:psxita /home/psxita/.xinitrc
 
 # Keep getty override for rescue, but do NOT restart getty on tty1 before X —
 # launch script stops tty1 + recovery tty2/tty3 (active recovery steals seat0 input).
@@ -399,6 +406,72 @@ sctl daemon-reload
 
 rm -f /run/user/1000/ps4-startx-attempted /tmp/ps4-startx-attempted-1000 2>/dev/null || true
 
+# ALWAYS-BOOT-DESKTOP: install ensure helper (HDD copy preferred, else embedded)
+step "install desktop-ensure (always-on retries)"
+if [ -f "$HDD/ps4-desktop-ensure.sh" ]; then
+  cp -f "$HDD/ps4-desktop-ensure.sh" /usr/local/sbin/ps4-desktop-ensure.sh
+else
+  # Minimal embedded ensure — full script should live on HDD; this is last resort
+  cat >/usr/local/sbin/ps4-desktop-ensure.sh <<'ENS'
+#!/bin/bash
+[[ "$(id -u)" -eq 0 ]] || exec /usr/bin/sudo -n /bin/bash "$0" "$@"
+set +e
+systemctl unmask getty@tty1 getty@tty2 getty@tty3 2>/dev/null || true
+rm -f /etc/systemd/system/getty@tty1.service /etc/systemd/system/getty@tty2.service /etc/systemd/system/getty@tty3.service
+pgrep -x Xorg >/dev/null && pgrep -x jwm >/dev/null && exit 0
+[ -x /usr/local/sbin/ps4-desktop-launch.sh ] && exec /usr/local/sbin/ps4-desktop-launch.sh
+[ -x /ps4hdd/system/boot/ps4-desktop-launch.sh ] && exec bash /ps4hdd/system/boot/ps4-desktop-launch.sh
+exit 1
+ENS
+fi
+chmod 755 /usr/local/sbin/ps4-desktop-ensure.sh
+cp -f /usr/local/sbin/ps4-desktop-ensure.sh "$HDD/ps4-desktop-ensure.sh" 2>/dev/null || true
+
+if [ -f "$HDD/ps4-desktop-ensure.service" ]; then
+  cp -f "$HDD/ps4-desktop-ensure.service" /etc/systemd/system/ps4-desktop-ensure.service
+else
+  cat >/etc/systemd/system/ps4-desktop-ensure.service <<'UNIT'
+[Unit]
+Description=PS4 ensure desktop always (retry if prep missed)
+After=ps4-desktop-prep.service local-fs.target
+Wants=ps4-desktop-prep.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sudo -n /usr/local/sbin/ps4-desktop-ensure.sh
+TimeoutStartSec=180
+[Install]
+WantedBy=multi-user.target
+UNIT
+fi
+if [ -f "$HDD/ps4-desktop-ensure.timer" ]; then
+  cp -f "$HDD/ps4-desktop-ensure.timer" /etc/systemd/system/ps4-desktop-ensure.timer
+else
+  cat >/etc/systemd/system/ps4-desktop-ensure.timer <<'UNIT'
+[Unit]
+Description=PS4 desktop ensure retries until X+jwm up
+[Timer]
+OnBootSec=20s
+OnBootSec=45s
+OnBootSec=90s
+OnBootSec=3min
+OnBootSec=5min
+AccuracySec=5s
+Unit=ps4-desktop-ensure.service
+[Install]
+WantedBy=timers.target
+UNIT
+fi
+# Keep prep itself enabled (SoT for always-desktop)
+if [ -f "$HDD/ps4-desktop-prep.service" ]; then
+  cp -f "$HDD/ps4-desktop-prep.service" /etc/systemd/system/ps4-desktop-prep.service
+fi
+sctl daemon-reload
+sctl enable ps4-desktop-prep.service
+sctl enable ps4-desktop-ensure.service
+sctl enable ps4-desktop-ensure.timer
+sctl start ps4-desktop-ensure.timer
+step "desktop-prep+ensure enabled"
+
 # Proven desktop launch
 step "launch desktop (root X + jwm)"
 if [ -x /usr/local/sbin/ps4-desktop-launch.sh ]; then
@@ -411,6 +484,11 @@ elif [ -x "$HDD/ps4-desktop-launch.sh" ]; then
     || step "desktop-launch FAILED xbin=$XBIN"
 else
   step "MISSING ps4-desktop-launch.sh"
+fi
+
+# Immediate ensure pass (covers launch failure in this same boot)
+if [ -x /usr/local/sbin/ps4-desktop-ensure.sh ]; then
+  /usr/local/sbin/ps4-desktop-ensure.sh >>"$HDD/ps4-desktop-start.log" 2>&1 || true
 fi
 
 sync 2>/dev/null || true

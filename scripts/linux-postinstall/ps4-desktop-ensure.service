@@ -1,0 +1,13 @@
+[Unit]
+Description=PS4 ensure desktop always (retry if prep missed)
+After=ps4-desktop-prep.service local-fs.target
+Wants=ps4-desktop-prep.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sudo -n /usr/local/sbin/ps4-desktop-ensure.sh
+RemainAfterExit=no
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target
