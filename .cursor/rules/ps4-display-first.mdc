@@ -1,0 +1,31 @@
+---
+description: HDMI must never stay blank — splash, warning, or error always visible
+globs: downloads/ps4-linux-baikal/**/*,tools/ps4-linux-sync.swift,assets/boot-splash/**/*,scripts/**/ps4-*-splash*
+---
+
+# Display-first (never blank HDMI)
+
+**Rule #1 for anything that touches boot display:** the user must always see **animation**, a **warning**, or an **error** on the TV. Silent black is a bug.
+
+## Required
+
+- Paint framebuffer **before** (or immediately after) unbinding fbcon/vtcon.
+- Bake at least `ps4-blue-hold.fbraw` + splash `frame*.fbraw` into initramfs `/etc/ps4-splash/` (do not depend on `/ps4hdd` for first paint).
+- Wait for `/dev/fb0` (mdev + short poll) before claiming paint success.
+- Prefer `dd` of a prebuilt `.fbraw` over shell pixel loops.
+- On paint failure: **rebind vtcon** and print a large on-screen error (never `exit 0` into blackness).
+- Boot/restore failures: `ps4-init-splash.sh fail` **halts** (never continue animation or Arch boot). Use `warn` only for intentional continue (e.g. installer).
+- Animation: constant **12 fps** (1 full 12-frame spin / second) via deadline pacing; cache frame paths; no per-frame `wc`/`fsync`.
+- Start animate from initramfs frames right after first fill (during `sleep`/cryptsetup), not only after UFS.
+
+## Forbidden
+
+- `hush` / vtcon unbind with no successful fb paint in the same boot stage
+- Full `ps4-hush-console.sh` (vtcon unbind) before `fill` — use `printk` mode only after `emount /proc /sys` (Baikal blanks HDMI on unbind → one leftover line then black)
+- `dd if=/dev/zero of=/dev/fb0` on paint/error paths (pure black if console rebind fails)
+- Swallowing splash failures with only `>/dev/null` and no fallback paint/error
+- Assuming frames exist only on `/ps4hdd/system/boot`
+- Blocking `fill` / early `animate` on `ps4-fbstatus` glyph rebuild (that delayed animate → black HDMI)
+- Deep `mkdir` under `/ps4hdd/...` before UFS mount in the early display path
+- Two concurrent `ps4-fbstatus` rebuilders (fill+animate) or blit of partial strips — caused status “OK → distorted → gone”
+- Accepting status strips that are not EXACT `W*16*4` bytes; unquoted `case $*` in status helpers

@@ -37,14 +37,20 @@ static constexpr unsigned int kTvRemoteOkMask = PS4LINUX_TV_REMOTE_OK_MASK;
 static bool isPadHandle(int handle) { return handle >= 0; }
 
 #if PS4LINUX_TV_REMOTE_INPUT
+/// Bravia Sync: Menu Right = Cross/OK, Menu Left = Circle/Back. Strip L/R so they
+/// do not also act as D-pad in AdjustInstallGb (Up/Down cover that on remote).
 static unsigned int mapTvRemoteButtons(unsigned int raw) {
   raw = ps4linuxNormalizePadButtons(raw);
-  const unsigned int cleaned =
+  unsigned int cleaned =
       raw & ~ORBIS_PAD_BUTTON_PLAYSTATION & ~PS4LINUX_TV_REMOTE_OPTIONS_KEY_MASK;
   unsigned int mapped = cleaned;
-  if ((cleaned & kTvRemoteOkMask) != 0) {
+  if ((cleaned & (ORBIS_PAD_BUTTON_RIGHT | kTvRemoteOkMask)) != 0) {
     mapped |= ORBIS_PAD_BUTTON_CROSS;
   }
+  if ((cleaned & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_CIRCLE)) != 0) {
+    mapped |= ORBIS_PAD_BUTTON_CIRCLE;
+  }
+  mapped &= ~(ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT);
   return mapped;
 }
 
@@ -272,17 +278,19 @@ void Controller::ApplyPadSample(unsigned int actual, unsigned int &lastButtons, 
       SystemServiceNoteTvRemoteHomeIgnored();
       APP_LOG_INFO("TV remote Home raw=0x%08x (ignored for menu)", rawActual);
     }
-    const unsigned int confirmNovel =
-        novel & PS4LINUX_TV_REMOTE_OK_MASK & ~PS4LINUX_TV_REMOTE_HOME_MASK;
     if ((novel & PS4LINUX_TV_REMOTE_OPTIONS_KEY_MASK) != 0) {
       APP_LOG_INFO("TV remote Options (Triangle 0x1000) ignored raw=0x%08x", actual);
     }
-    if (confirmNovel != 0) {
+    const unsigned int confirmNovel =
+        novel & (ORBIS_PAD_BUTTON_RIGHT | PS4LINUX_TV_REMOTE_OK_MASK) & ~PS4LINUX_TV_REMOTE_HOME_MASK;
+    const unsigned int cancelNovel = novel & PS4LINUX_TV_REMOTE_CANCEL_MASK;
+    if (confirmNovel != 0 ||
+        ((logical & ORBIS_PAD_BUTTON_CROSS) != 0 && (lastLogical & ORBIS_PAD_BUTTON_CROSS) == 0)) {
       PulseMenuConfirm();
-      APP_LOG_INFO("TV remote OK/confirm raw=0x%08x novel=0x%08x", actual, confirmNovel);
-    } else if ((logical & ORBIS_PAD_BUTTON_CROSS) != 0 && (lastLogical & ORBIS_PAD_BUTTON_CROSS) == 0) {
-      PulseMenuConfirm();
-      APP_LOG_INFO("TV remote OK/confirm raw=0x%08x", actual);
+      APP_LOG_INFO("TV remote Menu Right / OK = confirm raw=0x%08x novel=0x%08x", actual, confirmNovel);
+    }
+    if (cancelNovel != 0) {
+      APP_LOG_INFO("TV remote Menu Left = cancel/back raw=0x%08x", actual);
     }
   } else
 #endif

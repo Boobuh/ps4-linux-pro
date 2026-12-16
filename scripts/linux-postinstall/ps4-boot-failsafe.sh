@@ -1,0 +1,300 @@
+#!/usr/bin/env bash
+# Fail-safe boot for psxitarch on PS4 — DURABLE across reboots.
+#
+# Why last time failed:
+#  - /run/failed is wiped every boot → never saw "previous boot failed"
+#  - Watchdog could not sleep/reboot (no busybox sleep) → 15s power hold
+#  - LKG only covered fstab/xorg, not initramfs; never auto-restored
+#
+# Durable health on HDD (survives reboot):
+#   /ps4hdd/system/boot/ps4-boot-health   BOOTING|SUCCESS|FAILED
+#   /ps4hdd/system/boot/initramfs.cpio.gz.known-good
+#   /var/lib/ps4-linux-boot/known-good/   config snapshot
+set -u
+# PS4_SUDO_ELEVATE
+[[ "$(id -u)" -eq 0 ]] || exec /usr/bin/sudo -n /bin/bash "$0" "$@"
+run_sh() { /usr/bin/sudo -n "$@"; }
+
+STORE=/var/lib/ps4-linux-boot/known-good
+RUN=/run/ps4-linux-boot
+MANIFEST="$STORE/MANIFEST"
+LAST_OK="$STORE/LAST_SUCCESS"
+HDD_BOOT=/ps4hdd/system/boot
+DATA_BOOT=/data/linux/boot
+HEALTH="$HDD_BOOT/ps4-boot-health"
+NEED_REPAIR_DISK=/var/lib/ps4-linux-boot/NEED_REPAIR
+U=psxita
+
+umask 000
+[[ -f /bin/ps4-boot-paths.sh ]] && . /bin/ps4-boot-paths.sh
+[[ -f /usr/local/sbin/ps4-boot-paths.sh ]] && . /usr/local/sbin/ps4-boot-paths.sh
+if declare -F ps4_ensure_boot_tree >/dev/null 2>&1; then
+  ps4_ensure_boot_tree
+  ps4_ensure_dir "$STORE" "$RUN" /var/lib/ps4-linux-boot "$HDD_BOOT" "$DATA_BOOT"
+else
+  for _d in "$STORE" "$RUN" /var/lib/ps4-linux-boot "$HDD_BOOT" "$DATA_BOOT"; do
+    [ -e "$_d" ] || mkdir -p "$_d" >/dev/null 2>&1 || true
+  done
+  chmod 0777 "$STORE" "$RUN" /var/lib/ps4-linux-boot "$HDD_BOOT" "$DATA_BOOT" 2>/dev/null || true
+fi
+mount -o remount,rw,errors=continue / 2>/dev/null || true
+[[ -d "$HDD_BOOT" ]] || HDD_BOOT=$DATA_BOOT
+HEALTH="$HDD_BOOT/ps4-boot-health"
+
+health_get() {
+  [[ -f "$HEALTH" ]] && tr -d ' \n\r\t' <"$HEALTH" || echo ""
+}
+
+health_set() {
+  local st=$1
+  if declare -F ps4_write >/dev/null 2>&1; then
+    ps4_ensure_dir "$(dirname "$HEALTH")" "$DATA_BOOT" /var/lib/ps4-linux-boot
+    ps4_write "$HEALTH" "$st"
+    ps4_write "$DATA_BOOT/ps4-boot-health" "$st"
+    ps4_write /var/lib/ps4-linux-boot/ps4-boot-health "$st"
+  else
+    for _d in "$(dirname "$HEALTH")" "$DATA_BOOT" /var/lib/ps4-linux-boot; do
+      [ -e "$_d" ] || mkdir -p "$_d" >/dev/null 2>&1 || true
+    done
+    chmod 0777 "$(dirname "$HEALTH")" "$DATA_BOOT" /var/lib/ps4-linux-boot 2>/dev/null || true
+    printf '%s\n' "$st" >"$HEALTH" 2>/dev/null || true
+    printf '%s\n' "$st" >"$DATA_BOOT/ps4-boot-health" 2>/dev/null || true
+    printf '%s\n' "$st" >/var/lib/ps4-linux-boot/ps4-boot-health 2>/dev/null || true
+  fi
+}
+
+snapshot_list() {
+  cat <<'EOF'
+/etc/fstab
+/etc/X11/xorg.conf.d
+/home/psxita/.xinitrc
+/etc/systemd/system/ps4-zram-swap.service
+/etc/systemd/system/ps4-xorg-log-prep.service
+/etc/systemd/system/ps4-boot-failsafe.service
+/etc/systemd/system/ps4-boot-watchdog.service
+/etc/systemd/system/ps4-early-ssh.service
+/etc/systemd/system/ps4-dual-net.service
+/usr/local/sbin/ps4-xorg-log-prep.sh
+/usr/local/sbin/ps4-boot-failsafe.sh
+/usr/local/sbin/ps4-boot-watchdog-arch.sh
+/usr/local/sbin/ps4-early-ssh.sh
+/usr/local/sbin/enable-dual-net-ps4.sh
+/usr/local/lib/ps4-net-failsafe.sh
+EOF
+}
+
+# NEVER-AGAIN: heal masks splash for Boot logs; repair used to RESTORE the unit
+# over the /dev/null mask → Arch painted frame00 and froze HDMI. Never snapshot
+# splash; always re-mask when menu chose logs.
+ps4_failsafe_logs_mode() {
+  grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && return 0
+  [[ -f /ps4hdd/system/boot/ps4-no-boot-anim ]] && return 0
+  [[ -f /data/linux/boot/ps4-no-boot-anim ]] && return 0
+  local _bd
+  _bd=$(tr -d ' \n\r\t' </ps4hdd/system/boot/ps4-boot-display.txt 2>/dev/null | tr 'A-Z' 'a-z')
+  [[ -z "$_bd" ]] && _bd=$(tr -d ' \n\r\t' </data/linux/boot/ps4-boot-display.txt 2>/dev/null | tr 'A-Z' 'a-z')
+  case "$_bd" in logs|log|verbose|console|text) return 0 ;; esac
+  return 1
+}
+
+ps4_failsafe_mask_splash() {
+  systemctl stop ps4-boot-splash.service 2>/dev/null || true
+  systemctl mask ps4-boot-splash.service 2>/dev/null || true
+  ln -sf /dev/null /etc/systemd/system/ps4-boot-splash.service 2>/dev/null || true
+  rm -f /etc/systemd/system/multi-user.target.wants/ps4-boot-splash.service \
+    /etc/systemd/system/graphical.target.wants/ps4-boot-splash.service \
+    /usr/lib/systemd/system/multi-user.target.wants/ps4-boot-splash.service 2>/dev/null || true
+  [[ -x /usr/local/sbin/ps4-boot-splash.sh ]] && /usr/local/sbin/ps4-boot-splash.sh stop >/dev/null 2>&1 || true
+  pkill -9 -f 'ps4-boot-splash' 2>/dev/null || true
+  pkill -9 -f 'ps4-init-splash' 2>/dev/null || true
+  touch /run/ps4-splash-stop /run/ps4-splash-closed /run/ps4-splash-frozen 2>/dev/null || true
+  : >/ps4hdd/system/boot/ps4-no-boot-anim 2>/dev/null || true
+  : >/data/linux/boot/ps4-no-boot-anim 2>/dev/null || true
+  for _v in /sys/class/vtconsole/vtcon*; do
+    [[ -e "$_v/bind" ]] && echo 1 >"$_v/bind" 2>/dev/null || true
+  done
+  echo "failsafe: masked boot splash (Boot logs / no-anim)"
+}
+
+hash_tree() {
+  local path="$1"
+  if [[ -d "$path" ]]; then
+    find "$path" -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum 2>/dev/null || true
+  elif [[ -f "$path" ]]; then
+    sha256sum "$path" 2>/dev/null || true
+  fi
+}
+
+cmd_snapshot() {
+  echo "=== failsafe snapshot $(date -Is 2>/dev/null || date) ==="
+  local tmp listf
+  tmp=$(mktemp -d)
+  listf=$(mktemp)
+  # Avoid bash process-substitution (/dev/fd) — broken under initramfs chroot
+  snapshot_list >"$listf"
+  while IFS= read -r p; do
+    [[ -z "$p" ]] && continue
+    if [[ -e "$p" ]]; then
+      ps4_ensure_dir "$tmp$(dirname "$p")"
+      cp -a "$p" "$tmp$p" 2>/dev/null || true
+    fi
+  done <"$listf"
+  rm -f "$listf"
+  rm -rf "$STORE/files"
+  ps4_ensure_dir "$STORE/files"
+  cp -a "$tmp"/. "$STORE/files/" 2>/dev/null || true
+  rm -rf "$tmp"
+  {
+    echo "timestamp=$(date -Is 2>/dev/null || date)"
+    echo "hostname=$(hostname 2>/dev/null || echo ps4)"
+    snapshot_list | while read -r p; do hash_tree "$p"; done
+  } >"$MANIFEST"
+  date -Is 2>/dev/null >"$LAST_OK" || date >"$LAST_OK"
+
+  # LKG initramfs on HDD — next failed boot can roll back
+  for src in "$DATA_BOOT/initramfs.cpio.gz" "$HDD_BOOT/initramfs.cpio.gz" /data/linux/boot/initramfs.cpio.gz; do
+    if [[ -f "$src" && -s "$src" ]]; then
+      cp -f "$src" "$HDD_BOOT/initramfs.cpio.gz.known-good" 2>/dev/null || \
+        cp -f "$src" "$DATA_BOOT/initramfs.cpio.gz.known-good" 2>/dev/null || true
+      # also keep bootargs
+      [[ -f "${src%/*}/bootargs.txt" ]] && \
+        cp -f "${src%/*}/bootargs.txt" "$HDD_BOOT/bootargs.txt.known-good" 2>/dev/null || true
+      echo "LKG initramfs ← $src"
+      break
+    fi
+  done
+
+  health_set SUCCESS
+  rm -f "$RUN/failed" "$RUN/repaired" "$NEED_REPAIR_DISK"
+  # Clear boot-loop counter after a real desktop success
+  printf '0\n' >"$HDD_BOOT/ps4-boot-loop-count" 2>/dev/null || true
+  printf '0\n' >"$DATA_BOOT/ps4-boot-loop-count" 2>/dev/null || true
+  echo "OK — known-good + health=SUCCESS"
+}
+
+cmd_repair() {
+  echo "=== failsafe repair $(date -Is 2>/dev/null || date) ==="
+  if [[ ! -d "$STORE/files" ]] || [[ ! -f "$MANIFEST" ]]; then
+    echo "No known-good config snapshot yet — skip file restore"
+  else
+    local changed=0 listf
+    listf=$(mktemp)
+    snapshot_list >"$listf"
+    while IFS= read -r p; do
+      [[ -z "$p" ]] && continue
+      local live="$p"
+      local good="$STORE/files$p"
+      [[ -e "$good" ]] || continue
+      if [[ -d "$good" ]]; then
+        if ! diff -rq "$good" "$live" >/dev/null 2>&1; then
+          echo "RESTORE dir $p"
+          ps4_ensure_dir "$(dirname "$live")"
+          cp -a "$good"/. "$live"/ 2>/dev/null || cp -a "$good" "$live"
+          changed=1
+        fi
+      else
+        if [[ ! -f "$live" ]] || ! cmp -s "$good" "$live" 2>/dev/null; then
+          echo "RESTORE file $p"
+          ps4_ensure_dir "$(dirname "$live")"
+          cp -a "$good" "$live"
+          changed=1
+        fi
+      fi
+    done <"$listf"
+    rm -f "$listf"
+    if [[ "$changed" -eq 1 ]]; then
+      echo "repaired $(date -Is 2>/dev/null || date)" >"$RUN/repaired"
+      systemctl daemon-reload 2>/dev/null || true
+      echo "OK — restored known-good configs"
+    else
+      echo "OK — configs already match known-good"
+    fi
+  fi
+
+  # NEVER-AGAIN: do NOT restore initramfs/bootargs here.
+  # Heal runs repair on every BOOTING leftover → stomped fresh Mac uploads with stale
+  # LKG (and once rewrote bootargs to forbidden drm.edid_firmware). Config snapshot
+  # restore above is enough; payload rollback is manual only.
+  echo "SKIP initramfs/bootargs restore (configs-only repair — never stomp payload)"
+
+  # Re-mask splash AFTER any config restore (old LKG used to unmask it).
+  if ps4_failsafe_logs_mode; then
+    ps4_failsafe_mask_splash
+  fi
+
+  mount -o remount,rw,errors=continue / 2>/dev/null || true
+  [[ -x /usr/local/sbin/ps4-xorg-log-prep.sh ]] && run_sh /usr/local/sbin/ps4-xorg-log-prep.sh || true
+}
+
+cmd_mark_failed() {
+  echo "${1:-boot failed}" >"$RUN/failed"
+  health_set FAILED
+  ps4_ensure_dir /var/lib/ps4-linux-boot
+  echo "${1:-boot failed}" >"$NEED_REPAIR_DISK"
+  # Persist reason
+  echo "$(date -Is 2>/dev/null || date) $*" >>"$HDD_BOOT/ps4-boot-fail.log" 2>/dev/null || true
+  [[ -x /usr/local/sbin/ps4-boot-splash.sh ]] && run_sh /usr/local/sbin/ps4-boot-splash.sh fail "$*" || true
+}
+
+cmd_boot() {
+  ps4_ensure_dir "$RUN"
+  if ! touch /etc/.ps4-failsafe-rw 2>/dev/null; then
+    mount -o remount,rw,errors=continue / 2>/dev/null || true
+  fi
+  rm -f /etc/.ps4-failsafe-rw
+
+  # FIRST: kill splash if Boot logs — before any repair that might race-paint HDMI
+  if ps4_failsafe_logs_mode; then
+    ps4_failsafe_mask_splash
+  fi
+
+  local prev
+  prev=$(health_get)
+  echo "previous health=$prev"
+
+  # Previous boot never reached SUCCESS → restore LKG configs only (no splash/initramfs)
+  if [[ "$prev" == "BOOTING" || "$prev" == "FAILED" ]] || \
+     [[ -f "$NEED_REPAIR_DISK" ]] || [[ -f "$RUN/failed" ]]; then
+    echo "FAILSAFE: incomplete/failed previous boot — repairing from known-good"
+    cmd_repair
+    rm -f "$NEED_REPAIR_DISK" "$RUN/failed"
+  elif [[ -d "$STORE/files" && -f /etc/fstab && -f "$STORE/files/etc/fstab" ]]; then
+    if ! cmp -s /etc/fstab "$STORE/files/etc/fstab" 2>/dev/null; then
+      echo "fstab drifted — auto-repair"
+      cmd_repair
+    fi
+  fi
+
+  if ps4_failsafe_logs_mode; then
+    ps4_failsafe_mask_splash
+  fi
+
+  # Mark this attempt; if we crash before success, next boot repairs
+  health_set BOOTING
+  [[ -x /usr/local/sbin/ps4-xorg-log-prep.sh ]] && run_sh /usr/local/sbin/ps4-xorg-log-prep.sh || true
+}
+
+cmd_success() {
+  rm -f "$RUN/failed" "$NEED_REPAIR_DISK"
+  cmd_snapshot
+  [[ -x /usr/local/sbin/ps4-boot-splash.sh ]] && run_sh /usr/local/sbin/ps4-boot-splash.sh stop-ok || true
+  touch /run/ps4-boot-success 2>/dev/null || true
+}
+
+case "${1:-}" in
+boot) cmd_boot ;;
+snapshot|success) cmd_success ;;
+repair) cmd_repair ;;
+fail) shift; cmd_mark_failed "$*" ;;
+status)
+  echo "health=$(health_get)"
+  echo "NEED_REPAIR=$([[ -f $NEED_REPAIR_DISK ]] && echo yes || echo no)"
+  echo "LKG_config=$([[ -d $STORE/files ]] && echo yes || echo no)"
+  echo "LKG_initramfs=$([[ -f $HDD_BOOT/initramfs.cpio.gz.known-good ]] && echo yes || echo no)"
+  ;;
+*)
+  echo "usage: $0 boot|success|repair|fail|status [msg]" >&2
+  exit 2
+  ;;
+esac
+exit 0

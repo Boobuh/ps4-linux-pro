@@ -1,0 +1,15 @@
+---
+description: When uploading a PS4 Linux PKG, remove old versions from /data/pkg
+alwaysApply: true
+---
+
+# Single PKG on console
+
+Whenever you upload a `PS4-Linux-v*.pkg` to GoldHEN FTP `/data/pkg/`:
+
+1. Upload the **current** PKG.
+2. **Delete** every other `PS4-Linux-v*.pkg` and the stale `IV0000-CSTP00003_*.pkg` twin on `/data/pkg/`.
+3. Leave unrelated pkgs (e.g. Android-TV, REMD remote) alone.
+4. Prefer `swift tools/ps4-linux-sync.swift` upload/sync (already prunes). If uploading with `curl -T`, prune in the same turn and verify `--list-only` shows one Linux PKG.
+
+Never leave multiple installer candidates — Package Installer / the user will pick the wrong one.

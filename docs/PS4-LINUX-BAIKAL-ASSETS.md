@@ -50,7 +50,7 @@ See **`downloads/ps4-linux-baikal/README.md`** for file layout.
 3. **Install partition size** — presets **50–200 GB** or **Custom** (Left/Right ±10 GB). Default **100 GB**, minimum **50 GB**. Saved to `ps4-install-gb.txt` before kexec.
 4. **Linux RAM (VRAM)** — **512 / 1024 / 2048 / 4096 MB** (Baikal Pro usually **1024**).
 5. **Setup new install** — confirms wipe of **Arch.img** then kexec (full reinstall).
-6. **Input:** TV **D-pad** on CEC remote handle; **Options** = Triangle **`0x1000`** (ignored). **Do not** use `scePadReadStateExt` / pad privilege hacks — **CE-34878-0** on GoldHEN. Fallback confirm: **hold Down ~1s**. DualShock **Cross** confirms.
+6. **Input:** TV **Up/Down** navigate; **Right** = Cross/OK, **Left** = Circle/Back (Bravia Sync). **Options**/Triangle **`0x1000`** ignored. DualShock **Cross**/Circle unchanged. Hold Down ~1s still works as confirm fallback. No `scePadReadStateExt` (CE-34878-0).
 7. **Download kernel** — menu downloads **bzImage** over HTTPS to **`/data/linux/boot/bzImage`** (catalog in `KernelCatalog.cpp`). **initramfs** still comes from Mac **`ps4-linux-sync`** (custom install overlay).
 8. **Boot stack check** — before kexec, app verifies **`bzImage`** (≥ 8 MB, catalog size range) and **`initramfs.cpio.gz`** (≥ 3 MB) under **`/data/linux/boot/`**. Mac: **`swift tools/ps4-linux-console-cycle.swift status`** prints the same sizes over FTP.
 

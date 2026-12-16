@@ -127,7 +127,7 @@ PlatformInfo DetectPlatform() {
 }
 
 void ApplyRecommendedDefaults(LinuxBootConfig &cfg, const PlatformInfo &info) {
-  cfg.verboseBoot = true;
+  cfg.verboseBoot = false;
   cfg.installTarget = InstallTarget::InternalHdd;
   cfg.archGb = LinuxBootConfig::kArchGbDefault;
   cfg.vramMb = 1024;

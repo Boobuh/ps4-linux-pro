@@ -8,6 +8,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "App.h"
 #include "AppFileLog.h"
@@ -64,6 +65,17 @@ static std::string elfPathForShellcode(const std::string &path) {
   return path;
 }
 
+float LinuxLoaderView::EaseOutCubic(float t) {
+  // Menu animations disabled — keep helper for compile compatibility.
+  (void)t;
+  return 1.f;
+}
+
+void LinuxLoaderView::TickUiIntro() {
+  // No intro slide — show final layout immediately.
+  m_UiIntroT = 1.f;
+}
+
 static Color dimColor(Color c) {
   c.r = static_cast<uint8_t>(c.r * 3 / 4);
   c.g = static_cast<uint8_t>(c.g * 3 / 4);
@@ -110,6 +122,25 @@ static void drawMenuRow(Graphics *g, Resource *res, int x, int y, int w, const s
   drawTextCenteredInBox(g, res, x, y, w, PS4LINUX_MENU_ROW_H, DEFAULT_FONT_SIZE, label, fg, bg);
 }
 
+void LinuxLoaderView::ResetSelectionHighlight() { m_SelectionHighlightY = -1.f; }
+
+void LinuxLoaderView::TickSelectionHighlight(float targetY) {
+  // No sliding selection pill — snap.
+  m_SelectionHighlightY = targetY;
+}
+
+void LinuxLoaderView::DrawMenuRowsWithSlidingSelect(int menuX, int menuW, int rowY0, int rowStep,
+                                                    const std::vector<std::string> &labels, int selectedIndex,
+                                                    Color fgHi, Color fgDim) {
+  Graphics *g = m_App->Graph;
+  Resource *res = m_App->Res;
+  const int count = static_cast<int>(labels.size());
+  for (int i = 0; i < count; i++) {
+    drawMenuRow(g, res, menuX, rowY0 + i * rowStep, menuW, labels[static_cast<size_t>(i)], i == selectedIndex, fgHi,
+                fgDim);
+  }
+}
+
 static void drawHintRow(Graphics *g, Resource *res, int x, int y, int w, const std::string &text, Color fg) {
   g->DrawRectangle(x, y, w, PS4LINUX_HINT_ROW_H, PS4LINUX_HINT_ROW_BG);
   drawTextCenteredInBox(g, res, x, y, w, PS4LINUX_HINT_ROW_H, DEFAULT_FONT_SIZE - 2, text, fg, PS4LINUX_HINT_ROW_BG);
@@ -144,7 +175,7 @@ static constexpr int kVramOptionCount = static_cast<int>(sizeof(kVramOptions) / 
 LinuxLoaderView::LinuxLoaderView(Application *p_App)
     : m_App(p_App), m_Launching(false), m_BootInProgress(false), m_LaunchBlockUi(false), m_LaunchFailed(false),
       m_LastLaunchTime(0), m_LaunchBlockStart(0), m_MenuIndex(0), m_SubScreen(SubScreen::None), m_PickerSelected(0),
-      m_ManualArchGb(LinuxBootConfig::kArchGbDefault) {
+      m_ManualArchGb(LinuxBootConfig::kArchGbDefault), m_UiIntroT(0.f), m_SelectionHighlightY(-1.f) {
   m_Config.Load();
   if (!pathReadable(LinuxBootConfig::kConfigPath)) {
     PlatformInfo info = DetectPlatform();
@@ -193,7 +224,8 @@ void LinuxLoaderView::RefreshPaths() {
 
   std::string hw;
   Utility::StrSprintf(hw, "Board: %s | Install %d GB | VRAM %d MB | %s", m_Platform.southbridgeName.c_str(),
-                      m_Config.archGb, m_Config.vramMb, m_Config.verboseBoot ? "verbose HDMI" : "quiet boot");
+                      m_Config.archGb, m_Config.vramMb,
+                      m_Config.verboseBoot ? "boot: logs" : "boot animation");
   m_HardwareLine = hw;
   if (!m_Install.archImgPath.empty()) {
     APP_LOG_INFO("Install arch path: %s", m_Install.archImgPath.c_str());
@@ -214,6 +246,7 @@ void LinuxLoaderView::PersistConfigChoice(const char *what) {
 
 void LinuxLoaderView::OpenInstallGbPicker() {
   APP_LOG_INFO("UI: install GB picker opened");
+  ResetSelectionHighlight();
   m_SubScreen = SubScreen::PickInstallGb;
   m_PickerSelected = kArchPickerCustomIndex;
   for (int i = 0; i < kArchPresetCount; i++) {
@@ -224,7 +257,7 @@ void LinuxLoaderView::OpenInstallGbPicker() {
   }
 }
 
-int LinuxLoaderView::MainMenuCount() const { return m_Install.IsReady() ? 6 : 5; }
+int LinuxLoaderView::MainMenuCount() const { return m_Install.IsReady() ? 7 : 6; }
 
 LinuxLoaderView::MainMenuAction LinuxLoaderView::ActionForMenuIndex(int index) const {
   if (m_Install.IsReady()) {
@@ -238,6 +271,8 @@ LinuxLoaderView::MainMenuAction LinuxLoaderView::ActionForMenuIndex(int index) c
     case 3:
       return MainMenuAction::Vram;
     case 4:
+      return MainMenuAction::BootDisplay;
+    case 5:
       return MainMenuAction::DownloadKernel;
     default:
       return MainMenuAction::Refresh;
@@ -251,6 +286,8 @@ LinuxLoaderView::MainMenuAction LinuxLoaderView::ActionForMenuIndex(int index) c
   case 2:
     return MainMenuAction::Vram;
   case 3:
+    return MainMenuAction::BootDisplay;
+  case 4:
     return MainMenuAction::DownloadKernel;
   default:
     return MainMenuAction::Refresh;
@@ -263,7 +300,11 @@ void LinuxLoaderView::BuildMenuLine(int index, bool selected, std::string &outLi
   switch (ActionForMenuIndex(index)) {
   case MainMenuAction::PrimaryLaunch:
     if (m_Install.IsReady()) {
-      title = "Boot installed Linux";
+      const char *distro = m_Install.distro.empty() ? "psxitarch" : m_Install.distro.c_str();
+      char runTitle[96];
+      std::snprintf(runTitle, sizeof(runTitle), "Run: %s", distro);
+      outLine = runTitle;
+      return;
     } else if (m_Install.IsPartial()) {
       title = "Setup new install (fix partial)";
     } else {
@@ -283,6 +324,11 @@ void LinuxLoaderView::BuildMenuLine(int index, bool selected, std::string &outLi
     std::snprintf(detail, sizeof(detail), " — %d MB", m_Config.vramMb);
     outLine = std::string(title) + detail;
     return;
+  case MainMenuAction::BootDisplay:
+    // Toggle: boot animation (default) vs kernel/init boot logs on HDMI
+    title = m_Config.verboseBoot ? "Boot logs (HDMI text)" : "Boot animation";
+    outLine = title;
+    return;
   case MainMenuAction::DownloadKernel:
     title = "Download kernel";
     outLine = std::string(title) + " → /data/linux/boot/bzImage";
@@ -297,6 +343,7 @@ void LinuxLoaderView::BuildMenuLine(int index, bool selected, std::string &outLi
 
 void LinuxLoaderView::OpenKernelPicker() {
   APP_LOG_INFO("UI: kernel picker opened");
+  ResetSelectionHighlight();
   m_SubScreen = SubScreen::PickKernel;
   m_PickerSelected = 0;
 }
@@ -321,6 +368,7 @@ void LinuxLoaderView::RunKernelDownload(int catalogIndex) {
 
 void LinuxLoaderView::OpenVramPicker() {
   APP_LOG_INFO("UI: VRAM picker opened");
+  ResetSelectionHighlight();
   m_SubScreen = SubScreen::PickVram;
   m_PickerSelected = 1;
   for (int i = 0; i < kVramOptionCount; i++) {
@@ -332,13 +380,22 @@ void LinuxLoaderView::OpenVramPicker() {
 }
 
 int LinuxLoaderView::UpdateSubScreen() {
+  const int pickerRowY0 = 170;
+  const int rowStep = PS4LINUX_MENU_ROW_H + PS4LINUX_MENU_ROW_GAP;
+  if (m_SubScreen == SubScreen::PickInstallGb || m_SubScreen == SubScreen::PickVram ||
+      m_SubScreen == SubScreen::PickKernel) {
+    TickSelectionHighlight(static_cast<float>(pickerRowY0 + m_PickerSelected * rowStep));
+  }
+
   if (m_SubScreen == SubScreen::ConfirmReinstall) {
     if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_CIRCLE)) {
       m_SubScreen = SubScreen::None;
+      ResetSelectionHighlight();
       return 0;
     }
     if (m_App->Ctrl->GetMenuConfirmPressed()) {
       m_SubScreen = SubScreen::None;
+      ResetSelectionHighlight();
       m_App->Ctrl->ConsumeMenuConfirm();
       BeginLaunchBlockUi("Preparing fresh internal HDD install…");
       m_Launching = true;
@@ -350,20 +407,25 @@ int LinuxLoaderView::UpdateSubScreen() {
 
   if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_CIRCLE)) {
     m_SubScreen = SubScreen::None;
+    ResetSelectionHighlight();
     return 0;
   }
 
   if (m_SubScreen == SubScreen::AdjustInstallGb) {
-    if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_LEFT)) {
+    // DualShock: Left/Right. TV remote: Up/Down (Left/Right are OK/Back on Bravia).
+    if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_LEFT) ||
+        m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_DOWN)) {
       m_ManualArchGb = LinuxBootConfig::ClampArchGb(m_ManualArchGb - 10);
     }
-    if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_RIGHT)) {
+    if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_RIGHT) ||
+        m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_UP)) {
       m_ManualArchGb = LinuxBootConfig::ClampArchGb(m_ManualArchGb + 10);
     }
     if (m_App->Ctrl->GetMenuConfirmPressed()) {
       m_Config.archGb = m_ManualArchGb;
       PersistConfigChoice("Install size saved");
       m_SubScreen = SubScreen::None;
+      ResetSelectionHighlight();
       m_App->Ctrl->ConsumeMenuConfirm();
     }
     return 0;
@@ -394,11 +456,13 @@ int LinuxLoaderView::UpdateSubScreen() {
     if (m_PickerSelected == kArchPickerCustomIndex) {
       m_ManualArchGb = LinuxBootConfig::ClampArchGb(m_Config.archGb);
       m_SubScreen = SubScreen::AdjustInstallGb;
+      ResetSelectionHighlight();
       return 0;
     }
     m_Config.archGb = kArchPresets[m_PickerSelected];
     PersistConfigChoice("Install size saved");
     m_SubScreen = SubScreen::None;
+    ResetSelectionHighlight();
     return 0;
   }
 
@@ -406,11 +470,13 @@ int LinuxLoaderView::UpdateSubScreen() {
     m_Config.vramMb = kVramOptions[m_PickerSelected];
     PersistConfigChoice("Linux RAM saved");
     m_SubScreen = SubScreen::None;
+    ResetSelectionHighlight();
     return 0;
   }
 
   if (m_SubScreen == SubScreen::PickKernel) {
     m_SubScreen = SubScreen::None;
+    ResetSelectionHighlight();
     RunKernelDownload(m_PickerSelected);
     return 0;
   }
@@ -478,6 +544,8 @@ int LinuxLoaderView::RenderSubScreen() {
     pickerCount = KernelCatalog::Count();
   }
 
+  std::vector<std::string> pickerLines;
+  pickerLines.reserve(static_cast<size_t>(pickerCount));
   for (int i = 0; i < pickerCount; i++) {
     char label[96];
     if (m_SubScreen == SubScreen::PickKernel) {
@@ -492,17 +560,18 @@ int LinuxLoaderView::RenderSubScreen() {
     } else {
       std::snprintf(label, sizeof(label), "%d MB%s", kVramOptions[i], kVramOptions[i] == 1024 ? " (Baikal Pro)" : "");
     }
-    const bool sel = (i == m_PickerSelected);
-    drawMenuRow(m_App->Graph, m_App->Res, BORDER_X, rowY0 + i * rowStep, menuW, label, sel, hi, dim);
+    pickerLines.emplace_back(label);
   }
+  DrawMenuRowsWithSlidingSelect(BORDER_X, menuW, rowY0, rowStep, pickerLines, m_PickerSelected, hi, dim);
 
   const int hintsY = rowY0 + pickerCount * rowStep + PS4LINUX_MENU_ROW_GAP;
   m_App->Graph->SetFontSize(m_App->Res->m_Typefaces, DEFAULT_FONT_SIZE - 2);
   if (m_App->Ctrl->HasTvRemotePad()) {
     drawHintRow(m_App->Graph, m_App->Res, BORDER_X, hintsY, menuW,
-                "Up/Down move   Hold Down ~1s = confirm   Options key ignored", dim);
+                "Up/Down move   Right = OK   Left = Back   Options ignored", dim);
   } else {
-    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, hintsY, menuW, "Up/Down   OK/Cross confirm   Circle back", dim);
+    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, hintsY, menuW,
+                "Up/Down   Cross/Right OK   Circle/Left Back", dim);
   }
   return 0;
 }
@@ -542,12 +611,17 @@ float LinuxLoaderView::LaunchProgress01() const {
 
 int LinuxLoaderView::RenderLaunchBlockUi() {
   const int h = m_App->Graph->GetScreenHeight();
-  Color bg = PS4LINUX_UI_BG_PANEL;
+  Color bg = PS4LINUX_UI_BG;
   Color titleC = {0xFF, 0xFF, 0xFF, 0xFF};
+#if defined(PS4LINUX_PROSPERO_EDEN_UI) && PS4LINUX_PROSPERO_EDEN_UI
+  Color sub = {0xB0, 0xB0, 0xBC, 0xFF};
+  Color barBg = {0x28, 0x28, 0x30, 0xFF};
+#else
   Color sub = {0xAA, 0xCC, 0xFF, 0xFF};
+  Color barBg = {0x10, 0x32, 0x72, 0xFF};
+#endif
   Color warn = {0xFF, 0xAA, 0x44, 0xFF};
   Color err = {0xFF, 0x66, 0x66, 0xFF};
-  Color barBg = {0x10, 0x32, 0x72, 0xFF};
   Color barFill = m_LaunchFailed ? err : Color{0x44, 0xFF, 0xAA, 0xFF};
 
   m_App->Graph->FrameBufferFill(bg);
@@ -626,6 +700,14 @@ bool LinuxLoaderView::LaunchLinuxPayload(LaunchIntent intent) {
   default:
     intentTok = "install";
     break;
+  }
+
+  // EVERY boot-sequence operation requires FULL jailbreak FS permissions (0777/0666).
+  m_LaunchPhaseLine = "Ensuring FULL filesystem permissions…";
+  if (!Utility::EnsureBootSequenceFullPermissions()) {
+    APP_LOG_ERROR("LaunchLinux: FULL permissions unavailable (not jailbroken or boot dirs locked)");
+    EndLaunchBlockUiFailed("FULL permissions required — enable GoldHEN / jailbreak, then retry");
+    return false;
   }
 
   if (intent == LaunchIntent::Reinstall) {
@@ -716,6 +798,7 @@ bool LinuxLoaderView::LaunchLinuxPayload(LaunchIntent intent) {
 }
 
 int LinuxLoaderView::Update() {
+  TickUiIntro();
   if (m_SubScreen != SubScreen::None) {
     return UpdateSubScreen();
   }
@@ -761,6 +844,12 @@ int LinuxLoaderView::Update() {
     return 0;
   }
 
+  {
+    const int mainRowY0 = 268;
+    const int mainRowStep = PS4LINUX_MENU_ROW_H + PS4LINUX_MENU_ROW_GAP;
+    TickSelectionHighlight(static_cast<float>(mainRowY0 + m_MenuIndex * mainRowStep));
+  }
+
 #if !defined(PS4LINUX_NO_SETTINGS)
   if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_TRIANGLE)) {
     SettingsView *settings = new SettingsView(m_App, this);
@@ -783,6 +872,11 @@ int LinuxLoaderView::Update() {
     OpenVramPicker();
     m_App->Ctrl->ConsumeMenuConfirm();
     return 0;
+  case MainMenuAction::BootDisplay:
+    m_Config.verboseBoot = !m_Config.verboseBoot;
+    PersistConfigChoice(m_Config.verboseBoot ? "Boot logs" : "Boot animation");
+    m_App->Ctrl->ConsumeMenuConfirm();
+    return 0;
   case MainMenuAction::DownloadKernel:
     OpenKernelPicker();
     m_App->Ctrl->ConsumeMenuConfirm();
@@ -793,6 +887,7 @@ int LinuxLoaderView::Update() {
     m_App->Ctrl->ConsumeMenuConfirm();
     return 0;
   case MainMenuAction::NewInstallWipe:
+    ResetSelectionHighlight();
     m_SubScreen = SubScreen::ConfirmReinstall;
     m_App->Ctrl->ConsumeMenuConfirm();
     return 0;
@@ -837,11 +932,16 @@ int LinuxLoaderView::Render() {
 
   Color bg = PS4LINUX_UI_BG;
   Color titleC = {0xFF, 0xFF, 0xFF, 0xFF};
+#if defined(PS4LINUX_PROSPERO_EDEN_UI) && PS4LINUX_PROSPERO_EDEN_UI
+  Color sub = {0xB0, 0xB0, 0xBC, 0xFF};
+#else
   Color sub = {0xAA, 0xCC, 0xFF, 0xFF};
+#endif
   Color warn = {0xFF, 0xAA, 0x44, 0xFF};
 
   m_App->Graph->FrameBufferFill(bg);
 
+  // Static full-screen menu (no ProsperoEden rail / slide-in).
   const int w = m_App->Graph->GetScreenWidth();
   const int menuX = PS4LINUX_SAFE_X;
   const int menuW = (w - menuX * 2 > PS4LINUX_CONTENT_MAX_W) ? PS4LINUX_CONTENT_MAX_W : (w - menuX * 2);
@@ -876,12 +976,14 @@ int LinuxLoaderView::Render() {
   Color dim = {0x66, 0x88, 0xAA, 0xFF};
   const int rowY0 = 268;
   const int rowStep = PS4LINUX_MENU_ROW_H + PS4LINUX_MENU_ROW_GAP;
+  std::vector<std::string> menuLines;
+  menuLines.reserve(static_cast<size_t>(MainMenuCount()));
   for (int i = 0; i < MainMenuCount(); i++) {
-    const bool sel = (i == m_MenuIndex);
     std::string line;
-    BuildMenuLine(i, sel, line);
-    drawMenuRow(m_App->Graph, m_App->Res, menuX, rowY0 + i * rowStep, menuW, line, sel, hi, dim);
+    BuildMenuLine(i, i == m_MenuIndex, line);
+    menuLines.push_back(std::move(line));
   }
+  DrawMenuRowsWithSlidingSelect(menuX, menuW, rowY0, rowStep, menuLines, m_MenuIndex, hi, dim);
 
   const int hintStep = PS4LINUX_HINT_ROW_H + PS4LINUX_MENU_ROW_GAP;
   const int bottomPad = 36;
@@ -891,15 +993,19 @@ int LinuxLoaderView::Render() {
   hintY -= hintStep;
   if (m_App->Ctrl->HasTvRemotePad()) {
     drawHintRow(m_App->Graph, m_App->Res, menuX, hintY, menuW,
-                "Up/Down select · hold Down ~1s confirm · Circle back · Square refresh", sub);
+                "Up/Down · Right OK · Left Back · Square refresh", sub);
   } else {
     drawHintRow(m_App->Graph, m_App->Res, menuX, hintY, menuW,
-                "Up/Down select · Cross confirm · Circle back · Square refresh", sub);
+                "Up/Down · Cross OK · Circle Back · Square refresh", sub);
   }
   hintY -= hintStep;
   drawHintRow(m_App->Graph, m_App->Res, menuX, hintY, menuW,
-              m_Install.IsReady() ? "Boot = kexec into Arch.img on HDD" : "Install = kexec then format + extract arch",
+              m_Install.IsReady() ? "Run = boot installed distro on Arch.img"
+                                  : "Install = kexec then format + extract arch",
               sub);
+  hintY -= hintStep;
+  drawHintRow(m_App->Graph, m_App->Res, menuX, hintY, menuW,
+              "HDMI black but alive: Alt+F11/F12 or SSH ps4-hdmi-unblank.sh (power = Orbis).", warn);
   hintY -= hintStep;
   drawHintRow(m_App->Graph, m_App->Res, menuX, hintY, menuW,
               "Set install size & RAM before install (min 50 GB, default 100 GB).", titleC);

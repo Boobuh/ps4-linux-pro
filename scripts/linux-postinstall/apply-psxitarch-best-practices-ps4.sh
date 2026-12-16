@@ -74,6 +74,16 @@ if [[ -x "$SCRIPT_DIR/ubuntu-look-arch.sh" ]]; then
   PS4_SKIP_SYU=1 bash "$SCRIPT_DIR/ubuntu-look-arch.sh" 2>/dev/null || true
 fi
 
+# Remount Root and Kernel File Systems (LABEL=ps4linux vs real ext2 Arch.img).
+if [[ -x "$SCRIPT_DIR/fix-fstab-remount-ps4.sh" ]]; then
+  bash "$SCRIPT_DIR/fix-fstab-remount-ps4.sh" || true
+fi
+
+# OOM + Arch.img write-storm guards (zram, earlyoom/guard, sshd OOM protect).
+if [[ -x "$SCRIPT_DIR/harden-psxitarch-stability-ps4.sh" ]]; then
+  bash "$SCRIPT_DIR/harden-psxitarch-stability-ps4.sh" || true
+fi
+
 # Optional XFCE polish only when xfwm4 runs (skip on bus-error installs).
 if command -v xfwm4 >/dev/null 2>&1 && runuser -u "$DESKTOP_USER" -- xfwm4 --version >/dev/null 2>&1; then
   echo "xfwm4 OK — you may run: bash $SCRIPT_DIR/ubuntu-xfce-polish-ps4.sh"
@@ -87,6 +97,7 @@ cat <<'EOF'
 Desktop: JWM + Ubuntu colors (Activities menu, purple wallpaper, dark panel).
 HDMI black: ALT+F11 / ALT+F12 (psxitarch), or SSH: recover-black-screen-ps4.sh
 Mac remote: docs/PS4-LINUX-REMOTE-CONTROL.md
+Stability: harden-psxitarch-stability-ps4.sh (zram + I/O/OOM guard). Discord: install-discord-safe-ps4.sh only.
 If pacman/I/O errors persist: offline fsck Arch.img or fresh psxitarch (hippie68 initramfs + aligned install).
 
 EOF

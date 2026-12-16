@@ -12,6 +12,7 @@
 #include <orbis/libkernel.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <clocale>
@@ -20,7 +21,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
+
+#include "AppFileLog.h"
 
 // TODO: From https://github.com/bucanero/oosdk_libraries
 // #define CURL_STATICLIB
@@ -28,8 +32,6 @@
 
 #include "libLog.h"
 #include "notifi.h"
-
-#include "AppFileLog.h"
 #include "Language.h"
 
 MemoryProtected *g_Shellcode;
@@ -117,6 +119,94 @@ bool Utility::IsJailbroken() {
   return true;
 }
 
+bool Utility::EnsureDirTreeFullPerms(const char *p_DirPath) {
+  if (p_DirPath == nullptr || p_DirPath[0] == '\0') {
+    return false;
+  }
+  char dir[512];
+  std::snprintf(dir, sizeof(dir), "%s", p_DirPath);
+  size_t len = std::strlen(dir);
+  while (len > 1 && dir[len - 1] == '/') {
+    dir[--len] = '\0';
+  }
+  for (char *p = dir + 1; *p != '\0'; ++p) {
+    if (*p != '/') {
+      continue;
+    }
+    *p = '\0';
+    if (mkdir(dir, 0777) != 0 && errno != EEXIST) {
+      *p = '/';
+      continue;
+    }
+    (void)chmod(dir, 0777);
+    *p = '/';
+  }
+  if (mkdir(dir, 0777) != 0 && errno != EEXIST) {
+    return false;
+  }
+  (void)chmod(dir, 0777);
+  return true;
+}
+
+bool Utility::EnsureParentDirFullPerms(const char *p_FilePath) {
+  if (p_FilePath == nullptr || p_FilePath[0] == '\0') {
+    return false;
+  }
+  char dir[512];
+  std::snprintf(dir, sizeof(dir), "%s", p_FilePath);
+  char *slash = std::strrchr(dir, '/');
+  if (slash == nullptr || slash == dir) {
+    return true;
+  }
+  *slash = '\0';
+  return EnsureDirTreeFullPerms(dir);
+}
+
+bool Utility::EnsureBootSequenceFullPermissions() {
+  const bool jb = IsJailbroken();
+  APP_LOG_INFO("BootSequenceFullPermissions: jailbroken=%d (FULL 0777/0666 I/O required)", jb ? 1 : 0);
+  if (!jb) {
+    APP_LOG_ERROR("BootSequenceFullPermissions: NOT jailbroken — abort boot I/O (enable GoldHEN)");
+    return false;
+  }
+
+  static const char *kDirs[] = {
+      "/data",
+      "/data/linux",
+      "/data/linux/boot",
+      "/data/payloads",
+      "/data/pkg",
+      "/user",
+      "/user/home",
+      "/user/system",
+      "/user/system/boot",
+      "/user/app",
+      "/user/app/CSTP00003",
+      nullptr,
+  };
+  for (int i = 0; kDirs[i] != nullptr; ++i) {
+    if (!EnsureDirTreeFullPerms(kDirs[i])) {
+      APP_LOG_WARN("BootSequenceFullPermissions: mkdir/chmod failed path=%s errno=%d", kDirs[i], errno);
+    } else {
+      (void)chmod(kDirs[i], 0777);
+    }
+  }
+
+  // Probe write with full mode — proves /data/linux/boot is usable for intent/boot files.
+  const char *probe = "/data/linux/boot/.ps4-linux-full-perms";
+  const int fd = open(probe, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (fd < 0) {
+    APP_LOG_ERROR("BootSequenceFullPermissions: cannot create probe %s errno=%d", probe, errno);
+    return false;
+  }
+  (void)write(fd, "ok\n", 3);
+  close(fd);
+  (void)chmod(probe, 0666);
+  (void)unlink(probe);
+  APP_LOG_INFO("BootSequenceFullPermissions: OK — all boot paths FULL perms");
+  return true;
+}
+
 bool Utility::ReadTextFile(const std::string &p_Path, std::string &p_Out) {
   p_Out.clear();
   FILE *f = std::fopen(p_Path.c_str(), "r");
@@ -133,13 +223,23 @@ bool Utility::ReadTextFile(const std::string &p_Path, std::string &p_Out) {
 }
 
 bool Utility::WriteTextFile(const std::string &p_Path, const std::string &p_Content) {
-  FILE *f = std::fopen(p_Path.c_str(), "w");
-  if (!f) {
-    return false;
+  // Always FULL permissions for every boot/config write.
+  (void)EnsureParentDirFullPerms(p_Path.c_str());
+  const int fd = open(p_Path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (fd < 0) {
+    FILE *f = std::fopen(p_Path.c_str(), "w");
+    if (!f) {
+      return false;
+    }
+    const size_t written = std::fwrite(p_Content.data(), 1, p_Content.size(), f);
+    std::fclose(f);
+    (void)chmod(p_Path.c_str(), 0666);
+    return written == p_Content.size();
   }
-  const size_t written = std::fwrite(p_Content.data(), 1, p_Content.size(), f);
-  std::fclose(f);
-  return written == p_Content.size();
+  const ssize_t n = write(fd, p_Content.data(), p_Content.size());
+  close(fd);
+  (void)chmod(p_Path.c_str(), 0666);
+  return n >= 0 && static_cast<size_t>(n) == p_Content.size();
 }
 
 int64_t Utility::FileSizeBytes(const char *p_Path) {

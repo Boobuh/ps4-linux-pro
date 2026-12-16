@@ -51,7 +51,7 @@ void SettingsView::RebuildMainMenu() {
   Utility::StrSprintf(gb, "%d GB", m_Config.archGb);
   m_MainItems.push_back({"Arch partition size", gb, SettingKind::ArchGb, true});
 
-  m_MainItems.push_back({"Verbose HDMI log", m_Config.verboseBoot ? "On" : "Off", SettingKind::VerboseBoot, true});
+  m_MainItems.push_back({"Boot animation", m_Config.verboseBoot ? "off (logs)" : "on", SettingKind::VerboseBoot, true});
 
   m_MainItems.push_back({"---", "", SettingKind::Info, false});
   m_MainItems.push_back({"Re-detect hardware", "Refresh board info", SettingKind::RedetectHardware, true});
@@ -105,9 +105,10 @@ void SettingsView::OpenPicker(SettingKind kind) {
     }
     break;
   case SettingKind::VerboseBoot:
-    m_PickerTitle = "Verbose HDMI log";
-    m_PickerLabels = {"On — show install steps on TV", "Off — quiet kernel"};
-    m_PickerSelected = m_Config.verboseBoot ? 0 : 1;
+    m_PickerTitle = "Boot animation";
+    m_PickerLabels = {"On — boot animation", "Off — boot logs on HDMI"};
+    // verboseBoot=true means logs (animation off)
+    m_PickerSelected = m_Config.verboseBoot ? 1 : 0;
     break;
   default:
     return;
@@ -141,7 +142,8 @@ void SettingsView::ApplyPickerChoice(int index) {
     break;
   }
   case SettingKind::VerboseBoot:
-    m_Config.verboseBoot = (index == 0);
+    // index 0 = animation on → verboseBoot false; index 1 = logs → verboseBoot true
+    m_Config.verboseBoot = (index == 1);
     break;
   default:
     break;

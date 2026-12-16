@@ -200,13 +200,21 @@ std::string LinuxBootConfig::ResolvePayloadPath() const {
 }
 
 std::string LinuxBootConfig::BuildBootargs() const {
+  // animation (default): quiet + deferred fbcon so splash owns HDMI.
+  // logs (menu toggle): readable console text — no quiet, no fbcon=defer.
+  // P0 — overlays/PS4-BOOT-ORDER. NEVER acpi=off (no-signal). REQUIRED acpi=noirq (MTX_Tables).
+  // NEVER drm.edid_firmware on neocine (forced EDID blanked HDMI 2026-12-15).
   std::string line =
-      "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 video=HDMI-A-1:1920x1080@60 "
-      "fbcon=nodefer";
+      "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 "
+      "acpi=noirq clocksource=tsc amdgpu.dpm=0 "
+      "video=HDMI-A-1:1920x1080@60";
+  // NEVER cgroupv1 cmdline on Baikal (2026-12-16): unified_cgroup_hierarchy=0 correlated
+  // with no-signal + hard freeze after switch_root. cgroup2 memory_recursiveprot = noise only.
   if (verboseBoot) {
-    line += " loglevel=7 ignore_loglevel earlyprintk";
+    // ps4_bootdisp=logs — initramfs skips boot animation from the first paint
+    line += " ps4_bootdisp=logs loglevel=6 vt.global_cursor_default=1";
   } else {
-    line += " quiet loglevel=3";
+    line += " ps4_bootdisp=anim fbcon=defer vt.global_cursor_default=0 quiet loglevel=0";
   }
   return line;
 }
@@ -237,10 +245,12 @@ bool LinuxBootConfig::WriteLaunchIntent(const char *intent) const {
   }
   bool ok = Utility::WriteTextFile("/data/linux/boot/ps4-linux-launch-intent.txt", line);
   ok = Utility::WriteTextFile("/user/system/boot/ps4-linux-launch-intent.txt", line) || ok;
+  ok = Utility::WriteTextFile("/user/home/ps4-linux-launch-intent.txt", line) || ok;
+  ok = Utility::WriteTextFile("/data/pkg/ps4-linux-launch-intent.txt", line) || ok;
   if (!ok) {
     APP_LOG_WARN("WriteLaunchIntent: could not write ps4-linux-launch-intent.txt");
   } else {
-    APP_LOG_INFO("WriteLaunchIntent=%s", intent);
+    APP_LOG_INFO("WriteLaunchIntent=%s (FULL perms)", intent);
   }
   return ok;
 }
@@ -258,6 +268,18 @@ bool LinuxBootConfig::WriteBootFiles() const {
   if (!Utility::WriteTextFile("/data/linux/boot/bootargs.txt", bootargs)) {
     APP_LOG_ERRNO("WriteBootFiles bootargs.txt", errno);
     return false;
+  }
+  // LIVE + HDD mirror must match — stale HDD "animation" used to override menu "logs".
+  (void)Utility::WriteTextFile("/user/system/boot/bootargs.txt", bootargs);
+  (void)Utility::WriteTextFile("/user/system/boot/vram.txt", vram);
+  {
+    const char *mode = verboseBoot ? "logs\n" : "animation\n";
+    if (!Utility::WriteTextFile("/data/linux/boot/ps4-boot-display.txt", mode)) {
+      APP_LOG_WARN("WriteBootFiles: ps4-boot-display on /data failed");
+    }
+    if (!Utility::WriteTextFile("/user/system/boot/ps4-boot-display.txt", mode)) {
+      APP_LOG_WARN("WriteBootFiles: ps4-boot-display on /user failed");
+    }
   }
   if (installTarget == InstallTarget::InternalHdd && !writeInstallGbOrUseExisting(gb)) {
     return false;

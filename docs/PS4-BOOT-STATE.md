@@ -1,0 +1,82 @@
+# PS4 Baikal Pro — WORKS / BREAKS (live scoreboard)
+
+**Hardware:** Baikal Pro (`DG1307SML87IB`), neocine `5.4.247`.  
+**Last proven:** 2026-12-16 session — Arch SSH `10.0.1.11`, Lightshot OK, desktop icons restored, start menu restored; Bravia Sync no-signal needs **physical HDMI unplug** (auto HPD guard masked).
+
+Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/ps4-linux-baikal/overlays/PS4-BOOT-ORDER`.
+
+---
+
+## WORKS (keep forever)
+
+| What | Evidence / how |
+|------|----------------|
+| HDMI desktop (X + jwm) | Lightshot; root `/usr/lib/Xorg :0 vt1` + `jwm` as `psxita` via `ps4-desktop-launch.sh` |
+| PSXITA wallpaper + Desktop icons | `wallpsxita.png` via pcmanfm; **never** force `ubuntu.png`; `ensure_desktop_icons` re-trusts `~/Desktop/*.desktop` after X relaunch (2026-12-16) |
+| Arch/PS4 logo wallpapers (optional) | `~/.icons/jwm/wall-ps4-arch-{blue,purple,gold,red}.png` + `/usr/share/backgrounds/ps4-arch/` (spinner-free; 2026-12-16) |
+| USB combo dock KB/mouse (`0513:0318`) | Physical input after clean Boot; X holds `/dev/input/event3`+`event4` |
+| Keyboard layout US + UA | `setxkbmap us,ua` / `40-ps4-hid-combo.conf`; Alt+Shift toggles |
+| Ignore Consumer Control / System Control as extra pointers | `MatchProduct` `Option Ignore` in `40-ps4-hid-combo.conf` |
+| Seat0 for X | Recovery `getty@tty2`/`tty3` **stopped + disabled** before desktop |
+| Bluetooth daemon + white tray button | `bluetooth.service` + `ps4-blueman-backend.sh` + JWM `TrayButton` → `ps4-bluetooth-gui` |
+| GoldHEN FTP on Orbis | `10.0.1.7:2121` (IP can move); push scripts to `/data/linux/boot/` |
+| Arch SSH after Boot | `psxita@10.0.1.11` (when Wi‑Fi/DHCP up) |
+| Bootargs without legacy cgroup cmdline | PKG path; no `unified_cgroup_hierarchy=0` |
+| Early + post-UFS boot watchdog handoff | Busybox `sleep`, durable cancel, no WD across `switch_root` |
+| Lightshot self-check | `lightshot` → `/tmp/lightshot-now.png` (not fb0 alone) |
+| Single volume tray icon | `/usr/local/bin/ps4-pasystray` single-instance wrapper; xdg Hidden; desktop-launch prunes extras (2026-12-16) |
+| Single Wi‑Fi tray icon | `/usr/local/bin/ps4-nm-applet` single-instance wrapper (same rule as volume); xdg Hidden; desktop-launch prunes extras (2026-12-16) |
+| Uniform tray + Lightshot button | JWM `Tray height=48` (never 32) + `/usr/local/bin/ps4-tray-lightshot.sh` left of Dock; Lightshot-verified (2026-12-16) |
+| Ukrainian locale | `uk_UA.UTF-8` + `firefox-i18n-uk` + `aspell-uk`; keyboard stays `us,ua` (2026-12-16) |
+| Wi‑Fi SSH + dual-net ready | `mlan0` → `10.0.1.11`; NM `Ace` + `ps4-ethernet` (autoconnect priority 100); `ps4-dual-net.service` enabled — when an `eth*` iface appears, cable wins without touching live Wi‑Fi |
+| Full JWM start menu (apps tree) | `ps4-jwm-xdgmenu` wrapper (DISPLAY + `&` escape); favorites + categories; stock bare `xdgmenumaker` was disabled by `fix-jwm-console` (2026-12-16) |
+| Desktop LMB/RMB vs Start menu | Main `RootMenu onroot="8"` + tray `root:8` / Alt+F1; LMB/RMB go to pcmanfm (`show_wm_menu=0`) — not JWM (2026-12-16) |
+| Align Icons H/V | In **Start menu** submenu (not RMB); `ps4-align-desktop-icons.sh` (2026-12-16) |
+| HDMI DPMS stay-on (safe) | `ps4-display-stay-on.service` only — keeps DPMS off; never `xrandr --off` (2026-12-16) |
+| Tray KB switcher EN/UA | JWM icon-only **48×48** bold white EN/UA (no keyboard glyph); menu English US + Ukrainian only (2026-12-16) |
+| Correct time + seconds | `Europe/Kyiv` + `systemd-timesyncd` (pool.ntp.org / Cloudflare); JWM clock `%H:%M:%S` (2026-12-16) |
+| Wine runners on disk | `~/Games/runners/wine-11.23-staging-amd64` + Wine-GE tree present (install path for Windows apps) |
+
+---
+
+## BREAKS / DOES NOT WORK (never again or still broken)
+
+| What | What happens |
+|------|----------------|
+| `systemd.unified_cgroup_hierarchy=0` / cgroupv1 cmdline | No-signal + hard freeze after `switch_root` |
+| `ps4-startx.service` with `Conflicts=getty` | HDMI blank + hard freeze |
+| Bare `exec startx` from getty profile | getty start-limit → black HDMI |
+| `runuser`/user `startx` without root X on vt1 | DRM “Unable to retrieve master” |
+| Bind **dummy** vtcon | Black HDMI while Arch/SSH still alive |
+| `runuser` jwm **without** user `XDG_RUNTIME_DIR` + dbus | Black desktop, no icons; blueman/nm-applet die on `/run/user/0` |
+| Active recovery `getty@tty2`/`tty3` under desktop | Steals seat0 → KB/mouse dead in X |
+| Thrash-kill `pcmanfm` / leave `desktop_bg=#000000` | Wallpaper looks “ruined” (black); icons can vanish until re-trust |
+| Kill/relaunch X for HDMI without `ensure_desktop_icons` | Desktop launchers exist but pcmanfm hides untrusted `.desktop` (2026-12-16) |
+| `setxkbmap de` in `.jwmrc` StartupCommand | Keys “wrong” (German layout) |
+| Consumer Control left as second core pointer | Mouse feels broken / jumpy |
+| USB `authorized` toggle / reckless xHCI unbind on live host | `xhci_aeolia` HC died; KB/mouse gone until **power-hold** |
+| Soft `systemctl reboot` when rootfs/`reboot.target` I/O-broken | Access denied / unit error — need power-hold to Orbis |
+| Trust Mac FTP `/data` health alone | Dual-slot lie; heal uses `/user` when present |
+| Boot-time SSH / dropbear / early-ssh | Forbidden (net failsafe + policy) |
+| `pacman -Sy` / NM reconnect / iface flush in heal while SSH up | Drops live session |
+| JWM `pasystray` **and** `/etc/xdg/autostart/pasystray.desktop` both enabled | Two volume icons in tray (2026-12-16) |
+| JWM `nm-applet` **and** `/etc/xdg/autostart/nm-applet.desktop` both enabled (or bare `nm-applet` on every jwm restart) | Three+ Wi‑Fi icons in tray (2026-12-16) |
+| Expect built-in LAN on neocine `5.4.247` | PCI `00:14.1` Baikal Ethernet `[104d:90d8]` is **visible but unbound** — no `eth*` netdev |
+| **Auto HDMI HPD guard / debugfs `force` off→on loop** | Feedback loop → `amdgpu … clock recovery failed` → TV no signal until **physical HDMI unplug ~5s**. Guard + hotplug **masked** (2026-12-16) |
+| Leave DRM `HDMI-A-1/force=on` | Lies about sink; breaks real detect — keep `unspecified` (`echo -n`) |
+| `xrandr --output … --off` | Can brick link / wrong mode (never) |
+| Bare `<Include>exec: xdgmenumaker…` without DISPLAY | Empty/broken Apps menu — use `/usr/local/bin/ps4-jwm-xdgmenu` |
+| JWM `RootMenu onroot="12"` (LMB opens Start) | Steals desktop clicks; use `onroot="8"` + tray `root:8` |
+| **Native WoW / Battle.net on Linux** | No official Linux client; Wine path only |
+| **Battle.net under Wine on this PS4** | Setup runs; **Agent fails** (`BLZBNTBTS0000005C` / Agent init 401 / Agent.exe missing) — **Launcher.exe never appears** (2026-12-16) |
+| Bravia Sync auto-heal without CEC | Baikal neocine has **no `cec` module** / no `/dev/cec`; ELD often stays `monitor_present=1` across input switches — software cannot hear Sync |
+
+---
+
+## Notes
+
+- Kernel USB driver name is still `xhci_aeolia` on **Baikal Pro** (southbridge xHCI). Hardware is Baikal; do not “fix” by chasing a different driver name.
+- **LAN while on Wi‑Fi:** dual-net keeps Wi‑Fi up and only brings Ethernet when a real ethernet netdev exists. Failsafe correctly skips live `nmcli` when already online (SSH-safe). Built-in copper needs a newer/other kernel driver — not an Arch userspace fix.
+- After USB host death: software reboot often fails → **power-hold ~15s → Orbis → Boot**.
+- After Bravia Sync / TV input no-signal with `clock recovery failed`: **unplug HDMI ~5s** (or power-cycle TV). Do not re-enable auto HPD guard until a non-looping design exists.
+- Verify UI with Lightshot + read the PNG before claiming success (`.cursor/rules/ps4-lightshot-verify.mdc`).

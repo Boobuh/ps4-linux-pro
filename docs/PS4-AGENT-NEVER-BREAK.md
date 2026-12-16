@@ -1,0 +1,86 @@
+# PS4 Baikal Pro — agent never-break guidelines
+
+**Read this before changing boot/HDMI/desktop.** Violating these caused the 2026-12-15 no-signal / freeze loop.
+
+**Live WORKS/BREAKS scoreboard:** [`docs/PS4-BOOT-STATE.md`](PS4-BOOT-STATE.md) (update when hardware proves a new fact).
+
+## Authority
+
+1. Boot order: `downloads/ps4-linux-baikal/overlays/PS4-BOOT-ORDER` only. Do not invent parallel phase lists.
+2. HDMI cmdline: `assertBaikalHdmiBootargs` + launcher `BuildBootargs` + dual-slot FTP writer. One canonical line per mode (logs/anim).
+
+## FORBIDDEN (will blank HDMI or freeze)
+
+| Never | Why |
+|-------|-----|
+| `acpi=off` / `pci=noacpi` | No-signal on neocine |
+| `pci=biosirq` | Useless; not the fix |
+| `drm.edid_firmware=…` on cmdline | Forced EDID blanked HDMI (picture worked when load failed) |
+| `fbcon=defer` in **logs** mode | Black console |
+| `systemd.unified_cgroup_hierarchy=0` / legacy cgroup cmdline | 2026-12-16 no-signal + hard freeze after switch_root |
+| Enabling `ps4-startx.service` (`Conflicts=getty@tty1`) from heal/desktop-pre | HDMI blank + hard freeze |
+| Bare `exec startx` in `.bash_profile` | getty clean-exit restart loop → start-limit-hit → black HDMI (2026-12-16) |
+| Binding **dummy** vtcon / leaving amdgpu fbcon unbound | Black HDMI while Arch+SSH still up |
+| `runuser`/user `startx` without root X on `vt1` | DRM `Unable to retrieve master` — X dies, black screen |
+| Full `ps4-hush-console.sh` (no `printk`) in logs / before paint | Unbinds vtcon → blank |
+| Unconditional `printk=0` after e2fsck in logs | Same |
+| `dmesg -n 1` / `printk=0` in heal or xorg-log-prep during **logs** | Console stops; looks frozen while Arch still runs |
+| Homemade EDID blobs | Checksum OK ≠ TV-safe |
+| Touching `/init` ash with multi-line if/fi injects near emount | Missing `fi` → panic |
+| `halt` / `poweroff` / busybox `reboot -f` for Orbis return | “System halted” strand |
+| bash loop var `_` / `$_` in desktop-start | Wait loop corruption |
+| Marking SUCCESS when only Xorg is up (no WM) | “Frozen” black HDMI |
+| Embed a second `ps4-desktop-start` heredoc in init snippet | Drift from SoT; lost `rescue_wm` → freeze |
+| `openvt -s` in **logs** boot mode | VT yank mid-console looked frozen |
+| `startx -- -logfile …` (extra X args) | Xorg.wrap: “-logfile with elevated privileges” → no real X |
+| `exec /usr/bin/X` / Xorg.wrap in `.xserverrc` | Same elevated-privileges trap; use `/usr/lib/Xorg` |
+| Trust Mac `/data` SUCCESS while `/user` is BOOTING | Dual-slot lie; heal/failsafe use `/user` |
+| Leaving recovery `getty@tty2`/`tty3` active under desktop | Steals seat0 → USB KB/mouse dead in X (2026-12-16) |
+| `systemctl enable --now getty@tty2` from heal while X is up | Same seat steal |
+| `runuser -u psxita` for jwm **without** `XDG_RUNTIME_DIR=/run/user/1000` + session dbus | Black desktop (no pcmanfm icons/wallpaper); blueman/nm-applet die on `/run/user/0` (2026-12-16) |
+
+## REQUIRED
+
+| Always | Why |
+|--------|-----|
+| `acpi=noirq` + `clocksource=tsc` + `amdgpu.dpm=0` | Pro HDMI + less MTX spam |
+| `video=HDMI-A-1:1920x1080@60` | Mode hint without forced EDID |
+| Dual-slot **identical** bootargs (`/data` ≡ `/user`) | LIVE is `/data`; `/user` stomps confuse heal |
+| Logs: keep vtcon bound until WM is up | Console owns HDMI |
+| `rescue_wm` if Xorg∧¬WM | openvt/startx often leaves Xorg alone |
+| Desktop launch: **root** `/usr/lib/Xorg :0 vt1` then `jwm` as `psxita` (`ps4-desktop-launch.sh`) | Only proven DRM-master path (2026-12-16) |
+| Stop recovery getty@tty2/tty3 before X; reclaim seat0 | KB/mouse reach libinput (2026-12-16) |
+| Launch jwm/helpers with user runtime + `pcmanfm --desktop` + `ps4-blueman-backend.sh` | Wallpaper, Desktop icons, BT tray (2026-12-16) |
+| Bind only `frame buffer device` vtcon; never dummy | Keeps HDMI text until X takes over |
+| Skip `openvt -s` in logs mode | VT yank looked frozen |
+| Truncate desktop-start.log each boot | Stale logs look like “current” freeze |
+| Desktop SoT = `scripts/linux-postinstall/ps4-desktop-start.sh` → `overlays/bin` → `/bin` heal | Never a parallel heredoc |
+| Boot priv: `Xwrapper` anybody + `needs_root_rights=yes` + sudo NOPASSWD ALL + real Xorg binary | No wrap/sudo/device denials mid-boot |
+| Lint before sync (`lint-all --quick`) | Catches regressions |
+
+## Change discipline
+
+1. **One failure mode per change.** Do not “also improve” EDID/ACPI/splash/desktop in the same push.
+2. **Prove on logs before inventing.** Pull FTP dmesg + initramfs-console + desktop-start; cite lines.
+3. **Prefer remove bad cmdline over add new firmware.** feeRnt: edid_firmware “may not be needed.”
+4. **After sync, verify** `/data` and `/user` `bootargs.txt` are byte-identical and have no `drm.edid_firmware`.
+5. **PKG stomps FTP.** App Boot uses installed eboot `BuildBootargs`. FTP-only fixes are incomplete until PKG install matches.
+6. **Do not rewrite working unlock/P1–P3 injects** unless ash lint fails — order bugs are worse than noise lines.
+7. **Mutex / IRQ / DP link_train / ahci -22 / USB OC** on Baikal are usually non-fatal noise. Do not “fix” them with forbidden cmdline.
+
+## Desktop freeze checklist
+
+If initramfs reaches `switch_root` and HDMI dies after:
+
+1. Is cmdline logs and **without** `drm.edid_firmware`? (dmesg `Command line:`)
+2. Did Arch run **new** `ps4-desktop-start` (log must show `rescue_wm` or fresh `===` after truncate)?
+3. `Xorg=y jwm=n` → rescue_wm / fix .xinitrc — not more ACPI flags.
+4. Dual bootargs diverged? Re-sync; install matching PKG.
+
+## Lint gates (must stay green)
+
+- `check-boot-order.sh`
+- `check-baikal-screenshot-never-again.sh` (forbids edid_firmware on cmdline; requires rescue_wm)
+- `check-baikal-acpi-off.sh`
+- `check-pkg-single.sh`
+- `assertBaikalHdmiBootargs` at prepare/sync

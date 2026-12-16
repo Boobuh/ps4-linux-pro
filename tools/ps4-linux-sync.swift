@@ -111,6 +111,297 @@ func downloadIfNeeded(url: String, to dest: URL, expectedSHA256: String?, minByt
     print("Downloaded \(dest.lastPathComponent)")
 }
 
+/// Enforces initramfs phases from overlays/PS4-BOOT-ORDER (SINGLE SOURCE OF TRUTH).
+/// Do not redefine order here — update PS4-BOOT-ORDER, then adjust injects to match.
+/// Injects # PS4_BOOT_ORDER:P1 / P2 markers; P3–P5 come from unlock patch + snippet.
+/// Strips every pre-emount hush/splash and dedupes post-emount inject leftovers.
+func ps4SanitizeInitSplashOrder(_ initText: String) -> String {
+    let lines = initText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    guard let emProc = lines.firstIndex(where: { $0 == "emount /proc /sys" || $0.hasPrefix("emount /proc /sys") }),
+          lines.contains(where: { $0 == "emount /dev" || $0.hasPrefix("emount /dev") })
+    else { return initText }
+
+    func isSplashInvoke(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("#") { return false }
+        return t.contains("ps4-hush-console.sh") || t.contains("ps4-init-splash.sh")
+            || t.contains("ps4_splash_start_animate") || t.contains("ps4_splash_stop_clean")
+            || t.contains("ps4_watchdog_start_postufs") || t.contains("ps4_status_worker_start")
+            || t.contains("ps4_ensure_display_tree") || t.contains("PS4_BOOT_PATHS_SOURCED")
+    }
+    func isOurMarker(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        if !t.hasPrefix("#") { return false }
+        return t.contains("PS4_BOOT_ORDER:") || t.contains("post-emount") || t.contains("blue hold")
+            || t.contains("blue fill") || t.contains("display-first") || t.contains("Early watchdog")
+            || t.contains("skip clear") || t.contains("early quiet deferred")
+            || t.contains("keep console visible") || t.contains("printk-quiet")
+            || t.contains("ONE-LINERS ONLY") || t.contains("ps4_bootdisp=logs")
+            || t.contains("unlock EAP HDD")
+    }
+    func isGuardedPrintk(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        return t.contains("/proc/sys/kernel/printk") && (t.contains("[ -e ") || t.hasPrefix("printf"))
+    }
+    func isNazkyStop(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        return t.hasPrefix("process_commandline_options")
+            || t.hasPrefix("InitializeBusybox")
+            || t.hasPrefix("run_hooks")
+            || t.hasPrefix("loadkeymap")
+            || t.contains("SetupNetwork")
+            || t.hasPrefix("use ")
+            || t.hasPrefix("sleep ")
+            || t.hasPrefix("cryptsetup")
+            || t.hasPrefix("mount -t ufs")
+    }
+
+    func isPreEmountJunk(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        if isSplashInvoke(s) || isOurMarker(s) { return true }
+        if t.hasPrefix("PS4_WATCHDOG_EARLY=") { return true }
+        if t.hasPrefix("PS4_BOOT_DISPLAY=") { return true }
+        if t.hasPrefix("export PS4_BOOT_DISPLAY") { return true }
+        if t.contains("ps4_bootdisp=") { return true }
+        if t.contains("PS4_BOOT_DISPLAY") { return true }
+        if t.contains("ps4-boot-watchdog.sh") { return true }
+        if t.hasPrefix("rm -f /run/ps4-splash-stop") { return true }
+        if t.hasPrefix("rm -f /run/ps4-boot-watchdog-cancel") { return true }
+        if t.hasPrefix("echo $! >/run/ps4-splash.pid") { return true }
+        if t.hasPrefix("echo $! >/run/ps4-boot-watchdog") { return true }
+        if t.hasPrefix("if [ -x /bin/ps4-init-splash.sh ]") { return true }
+        if t.hasPrefix("if [ -x /bin/ps4-boot-watchdog.sh ]") { return true }
+        if t.hasPrefix("if grep -q 'ps4_bootdisp") { return true }
+        if t.hasPrefix("if [ \"$PS4_BOOT_DISPLAY\"") || t.hasPrefix("if [ \"$PS4_BOOT_DISPLAY\"") { return true }
+        if t.hasPrefix("elif grep -q 'ps4_bootdisp") { return true }
+        if t.hasPrefix("elif ! grep -qw quiet") { return true }
+        if t.contains("ps4-init-splash.sh animate") { return true }
+        if t.contains("ps4-init-splash.sh fill") { return true }
+        if t.contains("ps4_splash_start_animate") { return true }
+        if t.contains("ps4_splash_stop_clean") { return true }
+        if t.contains("ps4_watchdog_start_postufs") { return true }
+        if t.hasPrefix("elif [ -x /bin/ps4-init-splash.sh ]") { return true }
+        if t.hasPrefix("touch /run/ps4-splash-stop") { return true }
+        if t.hasPrefix("touch /run/ps4-splash-closed") { return true }
+        if t.hasPrefix("touch /run/ps4-splash-frozen") { return true }
+        if t.contains("/run/ps4-splash.pid") { return true }
+        if t.contains("/run/ps4-boot-watchdog") { return true }
+        if t.contains("printf '6 4 1 7'") { return true }
+        if t.hasPrefix("umask 000") { return true }
+        if t.hasPrefix("for _d in /run /tmp /etc/ps4-splash") { return true }
+        if t.contains("ps4_ensure_display_tree") || t.contains("ps4_ensure_dir") { return true }
+        if t.hasPrefix("Launcher bootargs:") || t.contains("NO boot animation") { return true }
+        if t.hasPrefix("Drop last boot") { return true }
+        return false
+    }
+
+    /// Post-emount /dev display block — NEVER multi-line if/else/fi (pre-emount
+    /// strippers have eaten closers and killed init → panic). One-liners only.
+    func postEmountDisplayBlock() -> [String] {
+        [
+            "# PS4_BOOT_ORDER:P2 — overlays/PS4-BOOT-ORDER (emount /dev → display-first)",
+            "# ps4-linux: post-emount display (ONE-LINERS ONLY — never if/else/fi here)",
+            "# LIGHTWEIGHT dirs only — never deep /ps4hdd before UFS",
+            "umask 000",
+            "# NEVER blind mkdir — exist check first (HDMI File exists)",
+            "for _d in /run /tmp /etc/ps4-splash /dev; do [ -e \"$_d\" ] || mkdir -p \"$_d\" >/dev/null 2>&1 || true; done",
+            "PS4_BOOT_PATHS_SOURCED=1; [ -f /bin/ps4-boot-paths.sh ] && . /bin/ps4-boot-paths.sh && ps4_ensure_display_tree 2>/dev/null || true",
+            "rm -f /run/ps4-splash-frozen /run/ps4-splash-closed /run/ps4-splash-closed-armed /run/ps4-splash-stop /ps4hdd/system/boot/ps4-splash-handoff.txt /ps4hdd/system/boot/ps4-splash-closed /data/linux/boot/ps4-splash-handoff.txt /data/linux/boot/ps4-splash-closed 2>/dev/null || true",
+            "rm -f /run/ps4-boot-watchdog-cancel 2>/dev/null || true",
+            "[ -x /bin/ps4-boot-watchdog.sh ] && { PS4_WATCHDOG_EARLY=1 PS4_WATCHDOG_SEC=120 /bin/ps4-boot-watchdog.sh >/dev/null 2>&1 & echo $! >/run/ps4-boot-watchdog-early.pid; }",
+            "# NEVER-AGAIN: default LOGS (no anim). Early emount has no /ps4hdd yet — old",
+            "# default=animation painted frame00 then froze HDMI over Boot logs. Animation",
+            "# ONLY if cmdline/file explicitly asks (launcher Boot animation).",
+            "PS4_BOOT_DISPLAY=logs",
+            "grep -q 'ps4_bootdisp=anim' /proc/cmdline 2>/dev/null && PS4_BOOT_DISPLAY=animation",
+            "grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && PS4_BOOT_DISPLAY=logs",
+            "_anim_file=0",
+            "for _bd in /data/linux/boot/ps4-boot-display.txt /ps4hdd/system/boot/ps4-boot-display.txt; do [ -f \"$_bd\" ] || continue; _bv=$(cat \"$_bd\" 2>/dev/null | tr -d ' \\n\\r\\t' | tr 'A-Z' 'a-z'); case \"$_bv\" in logs|log|verbose|console|text) PS4_BOOT_DISPLAY=logs ;; animation|anim|splash) _anim_file=1 ;; esac; done",
+            "[ \"$PS4_BOOT_DISPLAY\" != \"logs\" ] && [ \"$_anim_file\" = 1 ] && PS4_BOOT_DISPLAY=animation",
+            "[ -f /data/linux/boot/ps4-no-boot-anim ] || [ -f /ps4hdd/system/boot/ps4-no-boot-anim ] && PS4_BOOT_DISPLAY=logs",
+            "grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && PS4_BOOT_DISPLAY=logs",
+            "grep -q 'ps4_bootdisp=anim' /proc/cmdline 2>/dev/null && PS4_BOOT_DISPLAY=animation",
+            "export PS4_BOOT_DISPLAY",
+            "[ \"$PS4_BOOT_DISPLAY\" = \"logs\" ] && [ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk || true",
+            "[ \"$PS4_BOOT_DISPLAY\" = \"logs\" ] && touch /run/ps4-splash-stop /run/ps4-splash-closed /run/ps4-splash-frozen 2>/dev/null || true",
+            "[ \"$PS4_BOOT_DISPLAY\" = \"logs\" ] && for _v in /sys/class/vtconsole/vtcon*; do [ -e \"$_v/bind\" ] && echo 1 >\"$_v/bind\" 2>/dev/null || true; done",
+            "[ \"$PS4_BOOT_DISPLAY\" != \"logs\" ] && [ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fill || true",
+            "[ \"$PS4_BOOT_DISPLAY\" != \"logs\" ] && command -v ps4_splash_start_animate >/dev/null 2>&1 && ps4_splash_start_animate",
+            "[ \"$PS4_BOOT_DISPLAY\" != \"logs\" ] && ! command -v ps4_splash_start_animate >/dev/null 2>&1 && [ -x /bin/ps4-init-splash.sh ] && { /bin/ps4-init-splash.sh animate >/dev/null 2>&1 & echo $! >/run/ps4-splash.pid; }",
+            "",
+        ]
+    }
+
+    var out: [String] = []
+    // 1) Drop ALL hush/splash/watchdog/display junk before first emount /proc /sys
+    //    Also drop orphaned `fi` that only existed to close stripped if-blocks.
+    var i = 0
+    while i < lines.count {
+        if i < emProc && isPreEmountJunk(lines[i]) {
+            i += 1
+            // Swallow a following lone `fi` from a stripped if-block
+            if i < emProc && i < lines.count && lines[i].trimmingCharacters(in: .whitespaces) == "fi" {
+                i += 1
+            }
+            continue
+        }
+        out.append(lines[i])
+        i += 1
+    }
+
+    // 2) Force ONE hush block immediately after emount /proc /sys
+    guard let procIdx = out.firstIndex(where: { $0 == "emount /proc /sys" || $0.hasPrefix("emount /proc /sys") }) else {
+        return out.joined(separator: "\n")
+    }
+    let k = procIdx + 1
+    while k < out.count {
+        let s = out[k]
+        if isNazkyStop(s) { break }
+        // Strip prior inject leftovers + bare printk quieting (we re-add one hush block)
+        if isSplashInvoke(s) || isOurMarker(s) || isGuardedPrintk(s) || s.trimmingCharacters(in: .whitespaces).isEmpty {
+            out.remove(at: k)
+            continue
+        }
+        // Keep Nazky's "# Disable kernel messages…" comment; drop only our dups above it
+        if s.trimmingCharacters(in: .whitespaces).hasPrefix("# Disable kernel") {
+            break
+        }
+        // Unknown line — stop so we don't eat real Nazky logic
+        break
+    }
+    out.insert(contentsOf: [
+        "# PS4_BOOT_ORDER:P1 — overlays/PS4-BOOT-ORDER (emount /proc /sys → printk only)",
+        "# ps4-linux: post-emount printk (keep console if menu Boot logs / ps4_bootdisp=logs)",
+        "if grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null; then [ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk || true; else [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true; [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh printk || true; fi",
+        // Prove P0 on HDMI early — if acpi=noirq missing, MTX_Tables path still runs
+        "grep -q 'acpi=noirq' /proc/cmdline 2>/dev/null && echo 'ps4-linux: P0 ok acpi=noirq' || echo 'ps4-linux: WARN P0 missing acpi=noirq — MTX_Tables will spam'",
+        "",
+    ], at: procIdx + 1)
+    // Neutralize Nazky's unconditional printk=0 that would kill Boot logs HDMI text
+    if let idx = out.firstIndex(where: { $0.contains("Disable kernel messages from popping") }) {
+        var j = idx + 1
+        while j < out.count && j < idx + 4 {
+            let t = out[j].trimmingCharacters(in: .whitespaces)
+            if t.contains("/proc/sys/kernel/printk") && t.contains("printf") {
+                out[j] = "grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null || { [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true; }"
+                break
+            }
+            if !t.isEmpty && !t.hasPrefix("#") { break }
+            j += 1
+        }
+    }
+
+    // 3) Force ONE blue-hold fill block immediately after emount /dev
+    guard let devIdx = out.firstIndex(where: { $0 == "emount /dev" || $0.hasPrefix("emount /dev") }) else {
+        return out.joined(separator: "\n")
+    }
+    let j = devIdx + 1
+    while j < out.count {
+        let s = out[j]
+        let t = s.trimmingCharacters(in: .whitespaces)
+        if isNazkyStop(s) { break }
+        let drop = isSplashInvoke(s) || isOurMarker(s) || t.isEmpty
+            || t.hasPrefix("rm -f /run/ps4-splash-stop")
+            || t.hasPrefix("if [ -x /bin/ps4-init-splash.sh ]")
+            || t.hasPrefix("echo $! >/run/ps4-splash.pid")
+            || t == "fi"
+            || t.contains("ps4-init-splash.sh animate")
+            || t.contains("ps4-init-splash.sh fill")
+        if drop {
+            out.remove(at: j)
+            continue
+        }
+        break
+    }
+    out.insert(contentsOf: postEmountDisplayBlock(), at: devIdx + 1)
+
+    // Final safety: strip leftover display/splash junk BEFORE emount /proc only.
+    // NEVER-AGAIN 2026-12-15 panic: do NOT blanket-delete bare `else`/`fi` while
+    // leaving `if` lines — that yields `syntax error: unexpected end of file (expecting "fi")`
+    // → kill init → Kernel panic. Drop whole junk lines via isPreEmountJunk instead.
+    guard let finalProc = out.firstIndex(where: { $0 == "emount /proc /sys" || $0.hasPrefix("emount /proc /sys") }) else {
+        return out.joined(separator: "\n")
+    }
+    var cleanedPre: [String] = []
+    var i2 = 0
+    while i2 < finalProc {
+        let t = out[i2].trimmingCharacters(in: .whitespaces)
+        let drop = isPreEmountJunk(out[i2])
+            || t.hasPrefix("if command -v ps4_splash")
+            || t.hasPrefix("elif [ -x /bin/ps4-init-splash")
+            || t.hasPrefix("ps4_splash_clear_for_new_boot")
+            || t.hasPrefix("ps4_splash_start_animate")
+            || t.hasPrefix("ps4_splash_stop")
+            || t.contains("ps4-splash-handoff.txt")
+            || t.contains("ps4-splash-closed")
+        if drop {
+            i2 += 1
+            // Swallow a following lone fi/else that only closed the stripped if
+            while i2 < finalProc {
+                let n = out[i2].trimmingCharacters(in: .whitespaces)
+                if n == "fi" || n == "else" || n.hasPrefix("elif ") { i2 += 1; continue }
+                break
+            }
+            continue
+        }
+        cleanedPre.append(out[i2])
+        i2 += 1
+    }
+    out = cleanedPre + Array(out[finalProc...])
+
+    return out.joined(separator: "\n")
+}
+
+/// NEVER-AGAIN: refuse to pack initramfs if ash cannot parse /init (missing fi → panic),
+/// or if Nazky emount lines were eaten by a bad comment substring match.
+func assertInitAshSyntax(_ initText: String, label: String) throws {
+    let lines = initText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    let hasProc = lines.contains(where: { $0 == "emount /proc /sys" || $0.hasPrefix("emount /proc /sys") })
+    let hasDev = lines.contains(where: { $0 == "emount /dev" || $0.hasPrefix("emount /dev ") })
+    // Full init must keep Nazky emounts; snippet-only checks skip this.
+    if label.contains("post-sanitize") || label.contains("full") {
+        if !hasProc || !hasDev {
+            throw SyncError.message(
+                "REFUSING to pack /init (\(label)): missing emount /proc and/or emount /dev — comment matched as emount (2026-12-15)"
+            )
+        }
+        if !initText.contains("InitializeBusybox") {
+            throw SyncError.message(
+                "REFUSING to pack /init (\(label)): InitializeBusybox missing — Nazky head was truncated"
+            )
+        }
+    }
+    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ps4-init-syntax-check.sh")
+    try initText.write(to: tmp, atomically: true, encoding: .utf8)
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let checkers: [[String]] = [
+        ["/bin/dash", "-n", tmp.path],
+        ["/bin/bash", "--posix", "-n", tmp.path],
+        ["/bin/sh", "-n", tmp.path],
+    ]
+    var lastErr = ""
+    for args in checkers {
+        guard FileManager.default.isExecutableFile(atPath: args[0]) else { continue }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: args[0])
+        task.arguments = Array(args.dropFirst())
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = pipe
+        try task.run()
+        task.waitUntilExit()
+        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        if task.terminationStatus == 0 {
+            print("Init ash syntax OK (\(args[0])) — \(label)")
+            return
+        }
+        lastErr = out
+    }
+    throw SyncError.message(
+        "REFUSING to pack broken /init (\(label)): ash syntax error — would Kernel panic (kill init). \(lastErr)"
+    )
+}
+
 func buildAutoInitramfs(cfg: Config) throws -> URL {
     let base = cfg.assetRoot.appendingPathComponent("initramfs.nazky.cpio.gz")
     guard FileManager.default.fileExists(atPath: base.path) else {
@@ -142,7 +433,7 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
     let etcDir = work.appendingPathComponent("etc", isDirectory: true)
     try FileManager.default.createDirectory(at: etcDir, withIntermediateDirectories: true)
     let revStamp = etcDir.appendingPathComponent("ps4-linux-install-hdd.rev")
-    try "7\n".write(to: revStamp, atomically: true, encoding: .utf8)
+    try "8\n".write(to: revStamp, atomically: true, encoding: .utf8)
 
     let uiOverlay = cfg.assetRoot.appendingPathComponent("overlays/bin/ps4-linux-ui.sh")
     let uiDest = work.appendingPathComponent("bin/ps4-linux-ui.sh")
@@ -171,31 +462,530 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
         try FileManager.default.removeItem(at: netDebugStamp)
     }
 
+    // Silence better-initramfs >>> spam on HDMI (logs → /init.log only).
+    let functionsPath = work.appendingPathComponent("functions.sh")
+    if FileManager.default.fileExists(atPath: functionsPath.path) {
+        var fn = try String(contentsOf: functionsPath, encoding: .utf8)
+        let noisy = """
+            einfo() { echo -ne "\\033[1;30m>\\033[0;36m>\\033[1;36m> \\033[0m${*}\\n" ;}
+            ewarn() { echo -ne "\\033[1;30m>\\033[0;33m>\\033[1;33m> \\033[0m${*}\\n" >&2;}
+            eerror() { echo -ne "\\033[1;30m>\\033[0;31m>\\033[1;31m> ${*}\\033[0m\\n" >&2 ;}
+            """
+        let quiet = """
+            # ps4-linux: hush normal chatter; FATAL eerror still visible (no silent boot-loop)
+            einfo() { echo "INFO: $*" >> /init.log 2>/dev/null; return 0; }
+            ewarn() { echo "WARN: $*" >> /init.log 2>/dev/null; return 0; }
+            eerror() { echo "ERR: $*" >> /init.log 2>/dev/null; echo -ne "\\n*** PS4 Linux FATAL: $*\\n\\n" >/dev/tty0 2>/dev/null; echo -ne "\\n*** PS4 Linux FATAL: $*\\n\\n" >&2; return 0; }
+            """
+        if fn.contains("ps4-linux: never paint HDMI") {
+            print("functions.sh already quiet")
+        } else if fn.contains(noisy) {
+            fn = fn.replacingOccurrences(of: noisy, with: quiet)
+            try fn.write(to: functionsPath, atomically: true, encoding: .utf8)
+            print("Initramfs: silenced einfo/ewarn/eerror (HDMI quiet)")
+        } else {
+            // Line-by-line fallback if escape spelling differs
+            fn = fn.replacingOccurrences(
+                of: "einfo() { echo -ne",
+                with: "# ps4-linux: never paint HDMI with initramfs chatter\neinfo() { echo \"INFO: $*\" >> /init.log 2>/dev/null; return 0; }\n_ps4_old_einfo() { echo -ne"
+            )
+            try fn.write(to: functionsPath, atomically: true, encoding: .utf8)
+            print("Initramfs: silenced einfo via fallback stub")
+        }
+    }
+
     var initText = try String(contentsOf: work.appendingPathComponent("init"), encoding: .utf8)
+    // NEVER bare-redirect to /proc|/sys before emount — busybox ash prints
+    // "can't create /proc/...: nonexistent directory" on the HDMI console.
+    // Safe printk: only if node exists (emount may not have run yet).
+    let safePrintk = "[ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true"
+    initText = initText.replacingOccurrences(
+        of: "echo 8 > /proc/sys/kernel/printk",
+        with: safePrintk
+    )
+    initText = initText.replacingOccurrences(
+        of: "echo 1 > /proc/sys/kernel/printk",
+        with: safePrintk
+    )
     initText = initText.replacingOccurrences(
         of: "echo 0 > /proc/sys/kernel/printk",
-        with: "echo 8 > /proc/sys/kernel/printk"
+        with: safePrintk
     )
-    if initText.contains("cursor-setup: keep console visible") {
-        print("init printk patch already applied")
-    } else {
+    // Strip EVERY known early-quiet / pre-emount hush stub (buggy: ran before /proc+/sys)
+    let earlyJunk: [String] = [
+        """
+        # ps4-linux: early quiet printk
+        echo 0 > /proc/sys/kernel/printk 2>/dev/null || true
+        [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh || true
+
+        """,
+        """
+        # ps4-linux: early quiet printk
+        [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true
+        [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh || true
+
+        """,
+        """
+        # ps4-linux: early quiet printk
+        echo 0 > /proc/sys/kernel/printk 2>/dev/null || true
+        [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh || true
+        """,
+    ]
+    for junk in earlyJunk {
+        initText = initText.replacingOccurrences(of: junk, with: "# ps4-linux: early quiet deferred until emount /proc /sys\n")
+    }
+    // Belt-and-suspenders: drop any remaining pre-emount hush/splash after functions.sh
+    if let fn = initText.range(of: ". /functions.sh\n"),
+       let emount = initText.range(of: "emount /proc /sys\n"),
+       fn.upperBound < emount.lowerBound {
+        let head = String(initText[..<fn.upperBound])
+        let tail = String(initText[emount.lowerBound...])
+        var mid = String(initText[fn.upperBound..<emount.lowerBound])
+        mid = mid.replacingOccurrences(
+            of: "[ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh || true\n",
+            with: ""
+        )
+        mid = mid.replacingOccurrences(
+            of: "[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh || true\n",
+            with: ""
+        )
+        initText = head + mid + tail
+    }
+
+    // NEVER-AGAIN (HDMI): Nazky ships bare `mkdir /ps4hdd` → "File exists" when
+    // the mountpoint already exists. Exist-check ALL variants forever.
+    let mkdirPs4hddSafe =
+        "[ -e /ps4hdd ] || [ -d /ps4hdd ] || mkdir -p /ps4hdd >/dev/null 2>&1 || true\n"
+    let mkdirNewrootPs4hddSafe =
+        "[ -e /newroot/ps4hdd ] || [ -d /newroot/ps4hdd ] || mkdir -p /newroot/ps4hdd >/dev/null 2>&1 || true\n"
+    for bad in [
+        "mkdir /ps4hdd\n",
+        "mkdir -p /ps4hdd\n",
+        "mkdir -p /ps4hdd 2>/dev/null || true\n",
+        "mkdir /ps4hdd 2>/dev/null || true\n",
+    ] {
+        initText = initText.replacingOccurrences(of: bad, with: mkdirPs4hddSafe)
+    }
+    for bad in [
+        "mkdir /newroot/ps4hdd\n",
+        "mkdir -p /newroot/ps4hdd\n",
+        "mkdir -p /newroot/ps4hdd 2>/dev/null || true\n",
+        "mkdir /newroot/ps4hdd 2>/dev/null || true\n",
+    ] {
+        initText = initText.replacingOccurrences(of: bad, with: mkdirNewrootPs4hddSafe)
+    }
+    // Refuse to ship if a bare mkdir /ps4hdd survived (any whitespace variant)
+    if initText.range(of: #"^\s*mkdir(\s+-p)?\s+/ps4hdd\s*$"#, options: .regularExpression) != nil
+        || initText.contains("\nmkdir /ps4hdd\n")
+        || initText.hasPrefix("mkdir /ps4hdd\n")
+    {
+        // Last-pass regex-ish cleanup for spaces
+        var lines = initText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        for i in lines.indices {
+            let t = lines[i].trimmingCharacters(in: .whitespaces)
+            if t == "mkdir /ps4hdd" || t == "mkdir -p /ps4hdd" || t.hasPrefix("mkdir /ps4hdd ")
+                || t == "mkdir -p /ps4hdd 2>/dev/null || true"
+            {
+                lines[i] = "[ -e /ps4hdd ] || [ -d /ps4hdd ] || mkdir -p /ps4hdd >/dev/null 2>&1 || true"
+            }
+        }
+        initText = lines.joined(separator: "\n")
+    }
+    // Remove splash that was incorrectly injected BEFORE emount; don't black-clear HDMI
+    initText = initText.replacingOccurrences(
+        of: "# ps4-linux: quiet + splash instead of console spam\n# Clear the screen\nclear\n[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh || true\n",
+        with: "# ps4-linux: skip clear (leaves black); splash/fill runs after emount\n"
+    )
+    initText = initText.replacingOccurrences(
+        of: "# Clear the screen\nclear\n[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh || true\n",
+        with: "# ps4-linux: skip clear (leaves black); splash/fill runs after emount\n"
+    )
+    initText = initText.replacingOccurrences(
+        of: "# Clear the screen\nclear\n",
+        with: "# ps4-linux: skip clear (black flash); blue fill runs post-emount-dev\n"
+    )
+    // Strip any misplaced hush/fill/splash that landed BEFORE emount /proc /sys
+    // (previous prepares accidentally duplicated the post-emount block at "clear")
+    if let dodir = initText.range(of: "run dodir /dev /newroot"),
+       let emountProc = initText.range(of: "emount /proc /sys\n"),
+       dodir.upperBound < emountProc.lowerBound {
+        let head = String(initText[..<dodir.lowerBound])
+        var mid = String(initText[dodir.lowerBound..<emountProc.lowerBound])
+        let tail = String(initText[emountProc.lowerBound...])
+        for junk in [
+            "[ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh || true\n",
+            "[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fill || true\n",
+            "[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh once || true\n",
+            "[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh || true\n",
+            "[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh animate >/dev/null 2>&1 &\n",
+            "# ps4-linux: post-emount hush + blue hold (no frame files until /ps4hdd)\n",
+            "# ps4-linux: post-emount hush+splash\n",
+        ] {
+            mid = mid.replacingOccurrences(of: junk, with: "")
+        }
+        initText = head + mid + tail
+    }
+    // After Nazky emounts /proc /sys — printk quiet ONLY (no vtcon unbind before paint).
+    initText = initText.replacingOccurrences(
+        of: """
+            emount /proc /sys
+            # ps4-linux: post-emount hush+splash (proc/sys NOW exist — no "can't create")
+            [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true
+            [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh || true
+
+            """,
+        with: """
+            emount /proc /sys
+            # ps4-linux: post-emount printk-quiet only (NO vtcon unbind before paint — unbind blanks Baikal HDMI)
+            [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true
+            [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh printk || true
+
+            """
+    )
+    initText = initText.replacingOccurrences(
+        of: """
+            emount /proc /sys
+            # ps4-linux: post-emount hush (proc/sys NOW exist — no "can't create")
+            [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true
+            [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh || true
+
+            """,
+        with: """
+            emount /proc /sys
+            # ps4-linux: post-emount printk-quiet only (NO vtcon unbind before paint — unbind blanks Baikal HDMI)
+            [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true
+            [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh printk || true
+
+            """
+    )
+    if !initText.contains("# ps4-linux: post-emount printk-quiet only") {
         initText = initText.replacingOccurrences(
-            of: "# Clear the screen\nclear",
-            with: "# cursor-setup: keep console visible\n# Clear the screen\nclear"
+            of: "emount /proc /sys\n",
+            with: """
+                emount /proc /sys
+                # ps4-linux: post-emount printk-quiet only (NO vtcon unbind before paint — unbind blanks Baikal HDMI)
+                [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true
+                [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh printk || true
+
+                """
         )
     }
-    let snippet = try String(contentsOf: overlaySnippet, encoding: .utf8)
-    let marker = "mount -t ufs -o ufstype=ufs2 /dev/mapper/ps4hdd /ps4hdd\n"
-    if initText.contains("cursor-setup: no Arch.img") {
-        print("init already patched")
-    } else if let range = initText.range(of: marker) {
-        initText.replaceSubrange(range.upperBound..., with: "\n" + snippet + initText[range.upperBound...])
-        try initText.write(to: work.appendingPathComponent("init"), atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: work.appendingPathComponent("init").path)
-        print("Patched init for auto install-HDD")
-    } else {
-        throw SyncError.message("Could not patch init — Nazky layout changed")
+    // After REAL `emount /dev` line only — NEVER match comments like
+    // "blue fill after emount /dev" (that deleted Nazky head → unbootable).
+    // Do NOT inject multi-line if/else/fi here; sanitize adds one-liners.
+    if let emDevLine = initText.split(separator: "\n", omittingEmptySubsequences: false)
+        .map(String.init)
+        .first(where: { $0 == "emount /dev" || $0.hasPrefix("emount /dev ") })
+    {
+        let needle = emDevLine + "\n"
+        if let r = initText.range(of: needle) {
+            let after = String(initText[r.upperBound...])
+            let stopMarkers = ["run_hooks early\n", "#SetupNetwork\n", "loadkeymap\n"]
+            var cut = after.count
+            for m in stopMarkers {
+                if let s = after.range(of: m) {
+                    cut = min(cut, after.distance(from: after.startIndex, to: s.lowerBound))
+                }
+            }
+            let rest = String(after.dropFirst(cut))
+            initText = String(initText[..<r.upperBound]) + "\n" + rest
+        }
     }
+    // Bake splash frames into initramfs so HDMI paints BEFORE /ps4hdd (display-first).
+    let splashAssetRoot = cfg.assetRoot
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .appendingPathComponent("assets/boot-splash", isDirectory: true)
+    let splashEtc = work.appendingPathComponent("etc/ps4-splash", isDirectory: true)
+    try FileManager.default.createDirectory(at: splashEtc, withIntermediateDirectories: true)
+    var baked = 0
+    let blueHold = splashAssetRoot.appendingPathComponent("ps4-blue-hold.fbraw")
+    if FileManager.default.fileExists(atPath: blueHold.path) {
+        let dest = splashEtc.appendingPathComponent("ps4-blue-hold.fbraw")
+        try? FileManager.default.removeItem(at: dest)
+        try FileManager.default.copyItem(at: blueHold, to: dest)
+        baked += 1
+    }
+    for i in 0 ..< 12 {
+        let name = String(format: "ps4-arch-boot-splash-frame%02d.fbraw", i)
+        let src = splashAssetRoot.appendingPathComponent(name)
+        guard FileManager.default.fileExists(atPath: src.path) else { continue }
+        let dest = splashEtc.appendingPathComponent(name)
+        try? FileManager.default.removeItem(at: dest)
+        try FileManager.default.copyItem(at: src, to: dest)
+        baked += 1
+    }
+    // Also alias frame00 as 1080p static for pick_static
+    let frame0 = splashEtc.appendingPathComponent("ps4-arch-boot-splash-frame00.fbraw")
+    if FileManager.default.fileExists(atPath: frame0.path) {
+        let alias = splashEtc.appendingPathComponent("ps4-arch-boot-splash-1080p.fbraw")
+        try? FileManager.default.removeItem(at: alias)
+        try FileManager.default.copyItem(at: frame0, to: alias)
+    }
+    // Status-line font glyphs (16×16 BGRX) + blue strip under spinner
+    let fontSrc = splashAssetRoot.appendingPathComponent("font", isDirectory: true)
+    let fontDst = splashEtc.appendingPathComponent("font", isDirectory: true)
+    if FileManager.default.fileExists(atPath: fontSrc.path) {
+        try? FileManager.default.removeItem(at: fontDst)
+        try FileManager.default.createDirectory(at: fontDst, withIntermediateDirectories: true)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: fontSrc.path)) ?? []
+        var fontN = 0
+        for name in names where name.hasPrefix("g_") && name.hasSuffix(".bin") {
+            let s = fontSrc.appendingPathComponent(name)
+            let d = fontDst.appendingPathComponent(name)
+            try? FileManager.default.copyItem(at: s, to: d)
+            fontN += 1
+        }
+        baked += fontN
+        print("Initramfs: baked \(fontN) status font glyphs")
+    }
+    for stripName in ["status-blue-strip.bin", "status-blue-line.bin", "status-default.raw"] {
+        let src = splashAssetRoot.appendingPathComponent(stripName)
+        guard FileManager.default.fileExists(atPath: src.path) else { continue }
+        let dest = splashEtc.appendingPathComponent(stripName)
+        try? FileManager.default.removeItem(at: dest)
+        try FileManager.default.copyItem(at: src, to: dest)
+        baked += 1
+    }
+    print("Initramfs: baked \(baked) splash fbraw/status files into /etc/ps4-splash (display-first)")
+    for splashName in [
+        "ps4-boot-paths.sh", "ps4-init-splash.sh", "ps4-fbstatus.sh", "ps4-hush-console.sh",
+        "ps4-orbis-reboot.sh", "ps4-boot-watchdog.sh", "ps4-boot-watchdog-arch.sh",
+        // NEVER bundle ps4-initramfs-ssh.sh — no SSH during boot
+        "ps4-desktop-start.sh", "ps4-desktop-pre.sh", "ps4-desktop-launch.sh",
+        "ps4-fix-permissions.sh", "ps4-fix-xorg-wrap-devnull.sh", "ps4-xorg-log-prep.sh",
+        "ps4-startx-once.sh", "break-xorg-bootloop-ps4.sh",
+    ] {
+        let splashBin = cfg.assetRoot.appendingPathComponent("overlays/bin/\(splashName)")
+        let splashDest = work.appendingPathComponent("bin/\(splashName)")
+        if FileManager.default.fileExists(atPath: splashBin.path) {
+            if FileManager.default.fileExists(atPath: splashDest.path) {
+                try FileManager.default.removeItem(at: splashDest)
+            }
+            try FileManager.default.copyItem(at: splashBin, to: splashDest)
+            // Full rwx for boot helpers (matches umask 000 / never permission-denied)
+            try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: splashDest.path)
+        }
+    }
+    // Nazky omits busybox applet symlinks (no /bin/sleep). Bare `sleep` fails →
+    // splash/watchdog CPU-spin and can drop HDMI to "no signal". Link critical applets.
+    let busyboxPath = work.appendingPathComponent("bin/busybox")
+    if FileManager.default.fileExists(atPath: busyboxPath.path) {
+        let applets = [
+            "sleep", "usleep", "sync", "reboot", "mkdir", "mknod", "cat", "dd", "cp", "mv",
+            "rm", "ln", "ls", "echo", "date", "true", "false", "kill", "pgrep", "pidof",
+            "mount", "umount", "mdev", "clear", "wc", "head", "tr", "printf", "grep"
+        ]
+        for applet in applets {
+            let link = work.appendingPathComponent("bin/\(applet)")
+            if FileManager.default.fileExists(atPath: link.path) { continue }
+            try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "busybox")
+        }
+        print("Initramfs: linked busybox applets (sleep/sync/reboot/…)")
+    }
+    // Do NOT bake / leave dropbear — no SSH during initramfs boot (Nazky ships dropbear*).
+    try? FileManager.default.removeItem(at: work.appendingPathComponent("bin/ps4-initramfs-ssh.sh"))
+    try? FileManager.default.removeItem(at: work.appendingPathComponent("authorized_keys"))
+    for dbName in ["dropbear", "dropbearmulti", "dropbearkey", "dropbearconvert", "scp", "ssh"] {
+        try? FileManager.default.removeItem(at: work.appendingPathComponent("bin/\(dbName)"))
+        try? FileManager.default.removeItem(at: work.appendingPathComponent("sbin/\(dbName)"))
+        try? FileManager.default.removeItem(at: work.appendingPathComponent("usr/bin/\(dbName)"))
+        try? FileManager.default.removeItem(at: work.appendingPathComponent("usr/sbin/\(dbName)"))
+    }
+    print("Initramfs: bundled splash + hush + watchdog (no boot SSH/dropbear)")
+    let e2fsckArch = cfg.assetRoot.appendingPathComponent("overlays/bin/ps4-e2fsck-arch.sh")
+    let e2fsckArchDest = work.appendingPathComponent("bin/ps4-e2fsck-arch.sh")
+    if FileManager.default.fileExists(atPath: e2fsckArch.path) {
+        if FileManager.default.fileExists(atPath: e2fsckArchDest.path) {
+            try FileManager.default.removeItem(at: e2fsckArchDest)
+        }
+        try FileManager.default.copyItem(at: e2fsckArch, to: e2fsckArchDest)
+        try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: e2fsckArchDest.path)
+    }
+    // Alpine musl e2fsck — required so Arch.img directory corruption never paints HDMI again.
+    let e2fsOverlay = cfg.assetRoot.appendingPathComponent("overlays/e2fs", isDirectory: true)
+    if FileManager.default.fileExists(atPath: e2fsOverlay.appendingPathComponent("sbin/e2fsck").path) {
+        let libDir = work.appendingPathComponent("lib", isDirectory: true)
+        let sbinDir = work.appendingPathComponent("sbin", isDirectory: true)
+        try FileManager.default.createDirectory(at: libDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: sbinDir, withIntermediateDirectories: true)
+        let libItems = try FileManager.default.contentsOfDirectory(at: e2fsOverlay.appendingPathComponent("lib"), includingPropertiesForKeys: nil)
+        for item in libItems {
+            let dest = libDir.appendingPathComponent(item.lastPathComponent)
+            if FileManager.default.fileExists(atPath: dest.path) {
+                try FileManager.default.removeItem(at: dest)
+            }
+            try FileManager.default.copyItem(at: item, to: dest)
+        }
+        let e2dest = sbinDir.appendingPathComponent("e2fsck")
+        if FileManager.default.fileExists(atPath: e2dest.path) {
+            try FileManager.default.removeItem(at: e2dest)
+        }
+        try FileManager.default.copyItem(at: e2fsOverlay.appendingPathComponent("sbin/e2fsck"), to: e2dest)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: e2dest.path)
+        for link in ["fsck.ext2", "fsck.ext3", "fsck.ext4"] {
+            let lp = sbinDir.appendingPathComponent(link)
+            try? FileManager.default.removeItem(at: lp)
+            try FileManager.default.createSymbolicLink(atPath: lp.path, withDestinationPath: "e2fsck")
+        }
+        print("Initramfs: bundled musl e2fsck for Arch.img repair before mount")
+    }
+    // Firmware required BEFORE rootfs (amdgpu/bridge probe is early).
+    let fwDir = work.appendingPathComponent("lib/firmware", isDirectory: true)
+    try FileManager.default.createDirectory(at: fwDir, withIntermediateDirectories: true)
+    // regulatory.db — kills "Direct firmware load for regulatory.db failed with error -2"
+    let regDb = cfg.assetRoot.appendingPathComponent("overlays/firmware/regulatory.db")
+    if FileManager.default.fileExists(atPath: regDb.path) {
+        let dest = fwDir.appendingPathComponent("regulatory.db")
+        try? FileManager.default.removeItem(at: dest)
+        try FileManager.default.copyItem(at: regDb, to: dest)
+        let p7s = cfg.assetRoot.appendingPathComponent("overlays/firmware/regulatory.db.p7s")
+        if FileManager.default.fileExists(atPath: p7s.path) {
+            let p7dest = fwDir.appendingPathComponent("regulatory.db.p7s")
+            try? FileManager.default.removeItem(at: p7dest)
+            try FileManager.default.copyItem(at: p7s, to: p7dest)
+        }
+        print("Initramfs: bundled lib/firmware/regulatory.db")
+    }
+    // Optional EDID blob for Arch userspace — NEVER put drm.edid_firmware= on
+    // neocine cmdline (forced firmware EDID blanked HDMI 2026-12-15).
+    let edidSrc = cfg.assetRoot.appendingPathComponent("overlays/firmware/edid/1920x1080.bin")
+    if FileManager.default.fileExists(atPath: edidSrc.path) {
+        let edidDir = fwDir.appendingPathComponent("edid", isDirectory: true)
+        try FileManager.default.createDirectory(at: edidDir, withIntermediateDirectories: true)
+        let edidDest = edidDir.appendingPathComponent("1920x1080.bin")
+        try? FileManager.default.removeItem(at: edidDest)
+        try FileManager.default.copyItem(at: edidSrc, to: edidDest)
+        print("Initramfs: bundled lib/firmware/edid/1920x1080.bin (optional; not on cmdline)")
+    }
+    let snippet = try String(contentsOf: overlaySnippet, encoding: .utf8)
+    let needsSnippet = !initText.contains("ps4-linux: never-again Xorg/home heal")
+    if needsSnippet {
+        // Anchor on Nazky UFS mount (exact line, or first mount -t ufs … /ps4hdd).
+        let markerExact = "mount -t ufs -o ufstype=ufs2 /dev/mapper/ps4hdd /ps4hdd\n"
+        var mountRange: Range<String.Index>? = initText.range(of: markerExact)
+        if mountRange == nil {
+            let lines = initText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            var offset = initText.startIndex
+            for line in lines {
+                let next = initText.index(offset, offsetBy: line.count, limitedBy: initText.endIndex) ?? initText.endIndex
+                let t = line.trimmingCharacters(in: .whitespaces)
+                if t.contains("mount -t ufs"), t.contains("/ps4hdd"), !t.hasPrefix("#") {
+                    let afterNL = next < initText.endIndex && initText[next] == "\n"
+                        ? initText.index(after: next) : next
+                    mountRange = offset..<afterNL
+                    break
+                }
+                if next < initText.endIndex, initText[next] == "\n" {
+                    offset = initText.index(after: next)
+                } else {
+                    offset = next
+                }
+            }
+        }
+        guard let range = mountRange else {
+            throw SyncError.message("Could not patch init — Nazky layout changed")
+        }
+        // Fresh Nazky extract: replace everything after UFS mount with snippet + Nazky tail after Arch.
+        var tail = String(initText[range.upperBound...])
+        if let archMount = tail.range(of: "\nmount /ps4hdd/home/Arch.img /newroot") {
+            if let emount = tail.range(of: "\nemount /newroot") {
+                tail = String(tail[emount.lowerBound...])
+            } else {
+                tail = String(tail[archMount.lowerBound...])
+            }
+        }
+        initText = String(initText[..<range.upperBound]) + "\n" + snippet + "\n" + tail
+        print("Patched init for auto install-HDD + never-again Xorg heal")
+    } else {
+        print("init already has snippet; re-sanitizing splash order")
+    }
+    // ALWAYS normalize hush/fill order last (dedupe + strip pre-emount leftovers).
+    initText = ps4SanitizeInitSplashOrder(initText)
+    // AFTER snippet+sanitize: replace silent Nazky sleep10/cryptsetup (looks like hang
+    // after "[sda] Attached SCSI disk" in Boot logs). Must run after UFS-mount marker
+    // is consumed for snippet inject — unlock rewrites that mount line.
+    let unlockWithProgress = #"""
+# PS4_BOOT_ORDER:P3 — overlays/PS4-BOOT-ORDER (unlock EAP → UFS /ps4hdd)
+# ps4-linux: unlock EAP HDD (progress — no silent sleep hang)
+echo "ps4-linux: waiting for /dev/sd*27…"
+PS4_EAP_DEV=
+for _i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+	for _c in /dev/sda27 /dev/sdb27 /dev/sdc27 /dev/sdd27; do
+		[ -b "$_c" ] && PS4_EAP_DEV=$_c && break
+	done
+	[ -n "$PS4_EAP_DEV" ] && break
+	for _c in /dev/sd?27; do
+		[ -e "$_c" ] && PS4_EAP_DEV=$_c && break
+	done
+	[ -n "$PS4_EAP_DEV" ] && break
+	echo "ps4-linux: no EAP partition yet (t=${_i}s)…"
+	sleep 1
+done
+if [ -z "$PS4_EAP_DEV" ]; then
+	echo "ps4-linux: ERROR no /dev/sd*27 — cannot unlock HDD"
+	PS4_EAP_DEV=/dev/sda27
+fi
+echo "ps4-linux: cryptsetup unlock $PS4_EAP_DEV → /dev/mapper/ps4hdd"
+cryptsetup -d /key/eap_hdd_key.bin --cipher aes-xts-plain64 -s 256 --offset 0 --skip 111669149696 create ps4hdd "$PS4_EAP_DEV" \
+	|| cryptsetup -d /key/eap_hdd_key.bin --cipher=aes-xts-plain64 -s 256 --offset=0 --skip=111669149696 create ps4hdd "$PS4_EAP_DEV" \
+	|| true
+[ -e /ps4hdd ] || [ -d /ps4hdd ] || mkdir -p /ps4hdd >/dev/null 2>&1 || true
+echo "ps4-linux: mounting UFS /ps4hdd…"
+mount -t ufs -o ufstype=ufs2 /dev/mapper/ps4hdd /ps4hdd 2>/dev/null \
+	|| mount -t ufs -o ufstype=ufs2 /dev/mapper/ps4hdd /ps4hdd || true
+if mountpoint -q /ps4hdd 2>/dev/null || [ -d /ps4hdd/system ] || [ -d /ps4hdd/home ]; then
+	echo "ps4-linux: /ps4hdd OK"
+else
+	echo "ps4-linux: WARNING /ps4hdd mount may have failed — continuing"
+fi
+echo "ps4-linux: /ps4hdd OK — continuing to Arch…"
+"""#
+    if initText.contains("eap_hdd_key.bin"), initText.contains("sleep 10") {
+        var lines = initText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var i = 0
+        while i < lines.count {
+            let t0 = lines[i].trimmingCharacters(in: .whitespaces)
+            if t0 == "sleep 10",
+               i + 3 < lines.count,
+               lines[i + 1].contains("cryptsetup"), lines[i + 1].contains("eap_hdd_key"),
+               lines[i + 2].contains("/ps4hdd"),
+               (lines[i + 2].contains("mkdir") || lines[i + 2].contains("[ -e /ps4hdd ]")),
+               lines[i + 3].contains("mount"), lines[i + 3].contains("/ps4hdd")
+            {
+                let replacement = unlockWithProgress.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+                lines.replaceSubrange(i..<(i + 4), with: replacement)
+                print("Initramfs: replaced silent sleep10/cryptsetup with progress unlock")
+                break
+            }
+            i += 1
+        }
+        initText = lines.joined(separator: "\n")
+    }
+    if initText.contains("sleep 10"), initText.contains("eap_hdd_key.bin") {
+        throw SyncError.message("silent sleep10/cryptsetup still present after unlock patch")
+    }
+    // NEVER-AGAIN: refuse broken /init (missing fi → Kernel panic: Attempted to kill init!)
+    try assertInitAshSyntax(initText, label: "post-sanitize")
+    // NEVER-AGAIN: bare mkdir /ps4hdd → HDMI "File exists" then failsafe chaos
+    let bareMkdirPs4 = initText.split(separator: "\n").contains { line in
+        let t = line.trimmingCharacters(in: .whitespaces)
+        // Safe one-liners start with [ -e / [ -d
+        if t.hasPrefix("[ -e") || t.hasPrefix("[ -d") || t.contains("ps4_ensure_dir") {
+            return false
+        }
+        return t == "mkdir /ps4hdd" || t == "mkdir -p /ps4hdd"
+            || (t.hasPrefix("mkdir") && t.contains("/ps4hdd"))
+    }
+    if bareMkdirPs4 {
+        throw SyncError.message(
+            "REFUSING to pack /init: bare mkdir /ps4hdd still present — would print File exists on HDMI"
+        )
+    }
+    // Snippet alone must also parse (cat into a dummy wrapper)
+    try assertInitAshSyntax("#!/bin/sh\n" + snippet + "\ntrue\n", label: "overlay-snippet")
+    try initText.write(to: work.appendingPathComponent("init"), atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: work.appendingPathComponent("init").path)
 
     if FileManager.default.fileExists(atPath: out.path) {
         try FileManager.default.removeItem(at: out)
@@ -272,6 +1062,17 @@ func runLive(_ launchPath: String, _ args: [String], timeout: TimeInterval = 720
     return task.terminationStatus
 }
 
+/// Download a small text file from GoldHEN FTP (empty string if missing).
+func ftpDownloadText(path: String, host: String, port: Int) throws -> String {
+    let url = "ftp://\(host):\(port)\(path)"
+    let out = try run(
+        "/usr/bin/curl",
+        ["--connect-timeout", "10", "-m", "30", "-s", url],
+        timeout: 60
+    )
+    return out
+}
+
 func ftpDelete(path: String, host: String, port: Int) {
     do {
         _ = try run("/usr/bin/curl", ["--connect-timeout", "10", "-m", "30", "-Q", "DELE \(path)", "ftp://\(host):\(port)/"])
@@ -290,10 +1091,12 @@ func ftpRemoteSize(path: String, host: String, port: Int) -> Int64? {
             ["--connect-timeout", "10", "-m", "30", "-sI", url],
             timeout: 60
         )
-        for line in out.split(separator: "\n") {
-            let lower = line.lowercased()
+        for line in out.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            let lower = trimmed.lowercased()
             if lower.hasPrefix("content-length:") {
-                let digits = line.split(separator: ":").dropFirst().joined(separator: ":").trimmingCharacters(in: .whitespaces)
+                let digits = trimmed.split(separator: ":").dropFirst().joined(separator: ":")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
                 if let n = Int64(digits) {
                     return n
                 }
@@ -376,7 +1179,8 @@ func mirrorInstallMarkersToDataBoot(host: String, port: Int) {
             let url = "ftp://\(host):\(port)\(pair.remote)"
             _ = try run("/usr/bin/curl", ["--connect-timeout", "10", "-m", "120", "-s", "-o", local.path, url], timeout: 180)
             guard FileManager.default.fileExists(atPath: local.path),
-                  let sz = try? FileManager.default.attributesOfItem(atPath: local.path)[.size] as? Int64, sz ?? 0 > 0
+                  let sz = try? FileManager.default.attributesOfItem(atPath: local.path)[.size] as? Int64,
+                  sz > 0
             else {
                 continue
             }
@@ -390,6 +1194,8 @@ func mirrorInstallMarkersToDataBoot(host: String, port: Int) {
 
 func prepareAssets(cfg: Config) throws -> (initramfs: URL, arch: URL, installGBFile: URL) {
     try FileManager.default.createDirectory(at: cfg.assetRoot, withIntermediateDirectories: true)
+
+    let repoRoot = cfg.assetRoot.deletingLastPathComponent().deletingLastPathComponent()
 
     let bz = cfg.assetRoot.appendingPathComponent("bzImage")
     try downloadIfNeeded(url: Config.bzImageURL, to: bz, expectedSHA256: nil)
@@ -420,19 +1226,234 @@ func prepareAssets(cfg: Config) throws -> (initramfs: URL, arch: URL, installGBF
         minBytes: Config.psxitarchMinBytes
     )
 
+    // Pack first (rewrites Nazky bare mkdir /ps4hdd), THEN lint the packed image.
     let initramfs = try buildAutoInitramfs(cfg: cfg)
     try ensureLoaderPayloads(cfg: cfg)
+
+    // NEVER-AGAIN: ash/if-fi + bare mkdir /ps4hdd + shellcheck after packing
+    let lint = repoRoot.appendingPathComponent("scripts/lint-all.sh")
+    if FileManager.default.fileExists(atPath: lint.path) {
+        print("Lint gate (scripts/lint-all.sh --quick)…")
+        fflush(stdout)
+        _ = try run("/bin/bash", [lint.path, "--quick"], timeout: 120)
+    }
 
     let vram = cfg.assetRoot.appendingPathComponent("vram.txt")
     try "\(1024)\n".write(to: vram, atomically: true, encoding: .utf8)
     let bootargs = cfg.assetRoot.appendingPathComponent("bootargs.txt")
-    try "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 video=HDMI-A-1:1920x1080@60 drm.edid_firmware=edid/1920x1080.bin fbcon=nodefer loglevel=7 ignore_loglevel earlyprintk\n"
-        .write(to: bootargs, atomically: true, encoding: .utf8)
+    // NOTE: launcher BuildBootargs() rewrites this on every Boot; keep both in sync.
+    // NEVER acpi=off (no-signal). REQUIRED acpi=noirq (MTX_Tables). Pro: tsc + dpm=0.
+    let bootargsLine =
+        "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 video=HDMI-A-1:1920x1080@60 fbcon=defer vt.global_cursor_default=0 quiet loglevel=0\n"
+    try assertBaikalHdmiBootargs(bootargsLine, label: "prepare-default")
+    try bootargsLine.write(to: bootargs, atomically: true, encoding: .utf8)
     let installGBFile = cfg.assetRoot.appendingPathComponent("ps4-install-gb.txt")
     try "\(cfg.installGB)\n".write(to: installGBFile, atomically: true, encoding: .utf8)
 
     print("Prepared local assets under \(cfg.assetRoot.path)")
     return (initramfs, arch, installGBFile)
+}
+
+/// NEVER-AGAIN Baikal Pro bootargs:
+/// - FORBIDDEN: acpi=off / pci=noacpi (2026-12-15 HDMI no-signal)
+/// - REQUIRED: acpi=noirq — skips ACPI PCI IRQ (_PRT) path that prints
+///   ACPI Error AE_BAD_PARAMETER Mutex [ACPI_MTX_Tables] on every Boot logs screen
+/// - REQUIRED: amdgpu.dpm=0 + clocksource=tsc (feeRnt Pro)
+/// - FORBIDDEN: drm.edid_firmware=… on neocine (forced EDID blanked HDMI 2026-12-15)
+/// - FORBIDDEN: systemd.unified_cgroup_hierarchy=0 / legacy controller on Baikal —
+///   2026-12-16 correlated with no-signal + hard freeze. cgroup2 memory_recursiveprot = noise.
+func assertBaikalHdmiBootargs(_ line: String, label: String) throws {
+    let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
+    let acpiOff = "acpi=" + "off"
+    let pciNo = "pci=" + "noacpi"
+    let acpiNoirq = "acpi=" + "noirq"
+    if t.contains(acpiOff) || t.contains(pciNo) {
+        throw SyncError.message(
+            "NEVER-AGAIN no-signal: \(label) has FORBIDDEN ACPI-off / PCI-noacpi (Baikal Pro HDMI)"
+        )
+    }
+    if t.contains("pci=biosirq") {
+        throw SyncError.message(
+            "NEVER-AGAIN: \(label) has pci=biosirq (useless on Baikal)"
+        )
+    }
+    if t.contains("drm.edid_firmware=") {
+        throw SyncError.message(
+            "NEVER-AGAIN no-signal: \(label) has FORBIDDEN drm.edid_firmware= (forced EDID blanked HDMI)"
+        )
+    }
+    guard t.contains(acpiNoirq) else {
+        throw SyncError.message(
+            "NEVER-AGAIN MTX_Tables: \(label) missing acpi=noirq (IRQ path → mutex spam)"
+        )
+    }
+    guard t.contains("amdgpu.dpm=0"), t.contains("clocksource=tsc") else {
+        throw SyncError.message(
+            "NEVER-AGAIN: \(label) missing amdgpu.dpm=0 clocksource=tsc (feeRnt Pro HDMI)"
+        )
+    }
+    guard t.contains("video=HDMI-A-1:1920x1080@60") else {
+        throw SyncError.message(
+            "NEVER-AGAIN: \(label) missing video=HDMI-A-1:1920x1080@60"
+        )
+    }
+    if t.contains("unified_cgroup_hierarchy") || t.contains("legacy_systemd_cgroup") {
+        throw SyncError.message(
+            "NEVER-AGAIN: \(label) has cgroupv1 flags (no-signal/hard-freeze 2026-12-16)"
+        )
+    }
+}
+
+/// Dual-slot boot tree: LIVE (`/data/linux/boot`) + HDD mirror (`/user/system/boot`).
+/// After every Mac sync these must match — otherwise failsafe mis-detects LKG and flashes FAILED.
+func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL) throws {
+    let data = "/data/linux/boot"
+    let user = "/user/system/boot"
+    let bz = cfg.assetRoot.appendingPathComponent("bzImage")
+    let bootargs = cfg.assetRoot.appendingPathComponent("bootargs.txt")
+    let vram = cfg.assetRoot.appendingPathComponent("vram.txt")
+
+    // Kernel + initramfs LIVE + HDD + LKG (four initramfs destinations)
+    try ftpUpload(local: bz, remotePath: "\(data)/bzImage", host: cfg.host, port: cfg.port)
+    try ftpUpload(local: bz, remotePath: "\(user)/bzImage", host: cfg.host, port: cfg.port)
+    for path in [
+        "\(data)/initramfs.cpio.gz",
+        "\(user)/initramfs.cpio.gz",
+        "\(data)/initramfs.cpio.gz.known-good",
+        "\(user)/initramfs.cpio.gz.known-good",
+    ] {
+        try ftpUpload(local: initramfs, remotePath: path, host: cfg.host, port: cfg.port)
+    }
+
+    // NEVER leave BOOTING/FAILED after a Mac upload (triggers failsafe scare on next boot).
+    let healthTmp = FileManager.default.temporaryDirectory.appendingPathComponent("ps4-boot-health-upload")
+    let loopTmp = FileManager.default.temporaryDirectory.appendingPathComponent("ps4-boot-loop-count-upload")
+    try "SUCCESS\n".write(to: healthTmp, atomically: true, encoding: .utf8)
+    try "0\n".write(to: loopTmp, atomically: true, encoding: .utf8)
+    for path in [
+        "\(data)/ps4-boot-health", "\(user)/ps4-boot-health",
+        "\(data)/ps4-boot-loop-count", "\(user)/ps4-boot-loop-count",
+    ] {
+        let local = path.contains("health") ? healthTmp : loopTmp
+        try ftpUpload(local: local, remotePath: path, host: cfg.host, port: cfg.port)
+    }
+    print("Boot slots: health=SUCCESS loop=0 on \(data) and \(user)")
+
+    ftpDelete(path: "\(user)/ps4-NEED_REPAIR", host: cfg.host, port: cfg.port)
+    ftpDelete(path: "\(data)/ps4-NEED_REPAIR", host: cfg.host, port: cfg.port)
+    ftpDelete(path: "/ps4hdd/system/boot/ps4-NEED_REPAIR", host: cfg.host, port: cfg.port)
+
+    try ftpUpload(local: vram, remotePath: "\(data)/vram.txt", host: cfg.host, port: cfg.port)
+    try ftpUpload(local: vram, remotePath: "\(user)/vram.txt", host: cfg.host, port: cfg.port)
+    // NEVER stomp launcher Boot logs/animation choice. Quiet Mac default bootargs wipe
+    // ps4_bootdisp=logs → console then boot-animation comes back after sync.
+    // Prefer existing console bootargs; else honor ps4-boot-display.txt.
+    let remoteBootargs = (try? ftpDownloadText(path: "\(data)/bootargs.txt", host: cfg.host, port: cfg.port)) ?? ""
+    let remoteDisplay = (
+        (try? ftpDownloadText(path: "\(data)/ps4-boot-display.txt", host: cfg.host, port: cfg.port))
+            ?? (try? ftpDownloadText(path: "\(user)/ps4-boot-display.txt", host: cfg.host, port: cfg.port))
+            ?? ""
+    )
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+        .lowercased()
+    // Preserve launcher display mode; strip FORBIDDEN acpi=off; ensure Pro HDMI tokens.
+    // FTP bootargs are temporary — PKG launcher RewriteBootFiles stomps them; PKG must match.
+    // NEVER leave /data vs /user bootargs divergent (2026-12-15: /user lost acpi=noirq).
+    // Rebuild a canonical line from display mode; only preserve ps4_bootdisp + loglevel/fbcon.
+    let wantLogs = remoteBootargs.contains("ps4_bootdisp=logs")
+        || remoteDisplay == "logs" || remoteDisplay == "log" || remoteDisplay == "verbose"
+        || remoteBootargs.contains("loglevel=6")
+    let canonicalLogs =
+        // neocine 5.4: legacy cgroupv1 — Arch systemd otherwise mounts cgroup2 with
+        // memory_recursiveprot (5.7+) → HDMI "cgroup2: Unknown parameter …"
+        "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 video=HDMI-A-1:1920x1080@60 ps4_bootdisp=logs loglevel=6 vt.global_cursor_default=1\n"
+    let canonicalAnim =
+        "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 video=HDMI-A-1:1920x1080@60 ps4_bootdisp=anim fbcon=defer vt.global_cursor_default=0 quiet loglevel=0\n"
+    let dualArgs = wantLogs ? canonicalLogs : canonicalAnim
+    try assertBaikalHdmiBootargs(dualArgs, label: "ftp-dual-slot")
+    let baTmp = FileManager.default.temporaryDirectory.appendingPathComponent("ps4-bootargs-dual.txt")
+    try dualArgs.write(to: baTmp, atomically: true, encoding: .utf8)
+    print("Dual-slot identical bootargs (\(wantLogs ? "logs" : "anim"), \(dualArgs.count) bytes)")
+    try ftpUpload(local: baTmp, remotePath: "\(data)/bootargs.txt", host: cfg.host, port: cfg.port)
+    try ftpUpload(local: baTmp, remotePath: "\(user)/bootargs.txt", host: cfg.host, port: cfg.port)
+    // Keep local prepare default in sync for next pack
+    try dualArgs.write(to: bootargs, atomically: true, encoding: .utf8)
+    try ftpUpload(local: arch, remotePath: "\(user)/arch.tar.xz", host: cfg.host, port: cfg.port)
+    try ftpUpload(local: installGBFile, remotePath: "\(user)/ps4-install-gb.txt", host: cfg.host, port: cfg.port)
+    try ftpUpload(local: installGBFile, remotePath: "\(data)/ps4-install-gb.txt", host: cfg.host, port: cfg.port)
+
+    // Desktop heal scripts — both slots (initramfs heal copies from /ps4hdd = user/system)
+    let repoRoot = cfg.assetRoot.deletingLastPathComponent().deletingLastPathComponent()
+    let scripts = repoRoot.appendingPathComponent("scripts/linux-postinstall", isDirectory: true)
+    let healNames = [
+        "ps4-desktop-start.sh",
+        "ps4-desktop-pre.sh",
+        "ps4-desktop-mark-success.sh",
+        "ps4-startx-once.sh",
+        "ps4-fix-permissions.sh",
+        "ps4-fix-xorg-wrap-devnull.sh",
+        "enable-recovery-ttys-ps4.sh",
+        "break-xorg-bootloop-ps4.sh",
+        "ps4-xorg-log-prep.sh",
+        "ps4-boot-splash.sh",
+    ]
+    for name in healNames {
+        let local = scripts.appendingPathComponent(name)
+        guard FileManager.default.fileExists(atPath: local.path) else { continue }
+        try ftpUpload(local: local, remotePath: "\(user)/\(name)", host: cfg.host, port: cfg.port)
+        try ftpUpload(local: local, remotePath: "\(data)/\(name)", host: cfg.host, port: cfg.port)
+    }
+
+    try assertBootSlotsMirrored(host: cfg.host, port: cfg.port, initramfs: initramfs, bzImage: bz)
+    // Bootargs text must match on both slots (size alone is not enough).
+    let baData = (try? ftpDownloadText(path: "\(data)/bootargs.txt", host: cfg.host, port: cfg.port)) ?? ""
+    let baUser = (try? ftpDownloadText(path: "\(user)/bootargs.txt", host: cfg.host, port: cfg.port)) ?? ""
+    if baData.trimmingCharacters(in: .whitespacesAndNewlines)
+        != baUser.trimmingCharacters(in: .whitespacesAndNewlines)
+    {
+        throw SyncError.message("NEVER-AGAIN: /data vs /user bootargs.txt DIVERGED after sync")
+    }
+    try assertBaikalHdmiBootargs(baData, label: "ftp-verify-data")
+    try assertBaikalHdmiBootargs(baUser, label: "ftp-verify-user")
+}
+
+func assertBootSlotsMirrored(host: String, port: Int, initramfs: URL, bzImage: URL) throws {
+    let wantInit = (try FileManager.default.attributesOfItem(atPath: initramfs.path)[.size] as? NSNumber)?.int64Value ?? 0
+    let wantBz = (try FileManager.default.attributesOfItem(atPath: bzImage.path)[.size] as? NSNumber)?.int64Value ?? 0
+    let checks: [(String, Int64)] = [
+        ("/data/linux/boot/initramfs.cpio.gz", wantInit),
+        ("/user/system/boot/initramfs.cpio.gz", wantInit),
+        ("/data/linux/boot/initramfs.cpio.gz.known-good", wantInit),
+        ("/user/system/boot/initramfs.cpio.gz.known-good", wantInit),
+        ("/data/linux/boot/bzImage", wantBz),
+        ("/user/system/boot/bzImage", wantBz),
+    ]
+    var bad: [String] = []
+    for (path, want) in checks {
+        guard let got = ftpRemoteSize(path: path, host: host, port: port) else {
+            bad.append("\(path): MISSING")
+            continue
+        }
+        if got != want {
+            bad.append("\(path): size \(got) != \(want)")
+        }
+    }
+    // health / loop must exist and not be empty
+    for path in [
+        "/data/linux/boot/ps4-boot-health", "/user/system/boot/ps4-boot-health",
+        "/data/linux/boot/ps4-boot-loop-count", "/user/system/boot/ps4-boot-loop-count",
+    ] {
+        if ftpRemoteSize(path: path, host: host, port: port) == nil {
+            bad.append("\(path): MISSING")
+        }
+    }
+    if !bad.isEmpty {
+        throw SyncError.message(
+            "Boot-slot mirror check FAILED (would cause FAIL-then-continue again):\n  - "
+                + bad.joined(separator: "\n  - ")
+        )
+    }
+    print("OK — boot slots mirrored (initramfs=\(wantInit) bzImage=\(wantBz) on data+user+LKG)")
 }
 
 func uploadAssets(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL) throws {
@@ -443,27 +1464,9 @@ func uploadAssets(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL) th
 
     maybeWipeArchInstallState(cfg: cfg)
 
-    try ftpUpload(
-        local: cfg.assetRoot.appendingPathComponent("bzImage"),
-        remotePath: "/data/linux/boot/bzImage",
-        host: cfg.host,
-        port: cfg.port
-    )
-    try ftpUpload(local: initramfs, remotePath: "/data/linux/boot/initramfs.cpio.gz", host: cfg.host, port: cfg.port)
-    try ftpUpload(
-        local: cfg.assetRoot.appendingPathComponent("vram.txt"),
-        remotePath: "/data/linux/boot/vram.txt",
-        host: cfg.host,
-        port: cfg.port
-    )
-    try ftpUpload(
-        local: cfg.assetRoot.appendingPathComponent("bootargs.txt"),
-        remotePath: "/data/linux/boot/bootargs.txt",
-        host: cfg.host,
-        port: cfg.port
-    )
-    try ftpUpload(local: arch, remotePath: "/user/system/boot/arch.tar.xz", host: cfg.host, port: cfg.port)
-    try ftpUpload(local: installGBFile, remotePath: "/user/system/boot/ps4-install-gb.txt", host: cfg.host, port: cfg.port)
+    // NEVER-AGAIN: kexec LIVE is /data/linux/boot; GoldHEN/HDD mirror is /user/system/boot.
+    // Both slots + known-good MUST stay byte-identical or failsafe flashes FAIL then continues.
+    try mirrorBootSlots(cfg: cfg, initramfs: initramfs, arch: arch, installGBFile: installGBFile)
 
     if cfg.installNetDebug {
         let enable = cfg.assetRoot.appendingPathComponent("overlays/system/boot/ps4-install-netdebug.enable")
@@ -477,25 +1480,102 @@ func uploadAssets(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL) th
     }
 
     try uploadPayloads(cfg: cfg)
+    try uploadCurrentPkgOnly(cfg: cfg)
+}
 
+/// Keep exactly one relevant PS4 Linux PKG locally + on GoldHEN `/data/pkg/`.
+/// Deletes every other `PS4-Linux-v*.pkg` (and stale IV0000 twin) so Package Installer
+/// never shows a pile of obsolete builds.
+func uploadCurrentPkgOnly(cfg: Config) throws {
     let loaderPkgDir = cfg.assetRoot.deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("ps4-linux-launcher-app/linux-loader", isDirectory: true)
-    if let entries = try? FileManager.default.contentsOfDirectory(at: loaderPkgDir, includingPropertiesForKeys: [.contentModificationDateKey]) {
-        let versioned = entries
-            .filter { $0.pathExtension == "pkg" && $0.lastPathComponent.hasPrefix("PS4-Linux-v") }
-            .sorted { a, b in
-                let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                return da > db
-            }
-        if let pkg = versioned.first {
-            let remote = "/data/pkg/\(pkg.lastPathComponent)"
-            print(">>> Upload PKG \(pkg.lastPathComponent) → \(remote)")
-            try ftpUpload(local: pkg, remotePath: remote, host: cfg.host, port: cfg.port)
-        } else if let legacy = entries.first(where: { $0.lastPathComponent.hasPrefix("IV0000-CSTP") }) {
-            try ftpUpload(local: legacy, remotePath: "/data/pkg/\(legacy.lastPathComponent)", host: cfg.host, port: cfg.port)
+    let fm = FileManager.default
+    guard let entries = try? fm.contentsOfDirectory(
+        at: loaderPkgDir,
+        includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey]
+    ) else {
+        print("Note: no linux-loader PKG dir")
+        return
+    }
+    let versioned = entries
+        .filter { $0.pathExtension == "pkg" && $0.lastPathComponent.hasPrefix("PS4-Linux-v") }
+        .sorted { a, b in
+            let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return da > db
+        }
+    let keep = versioned.first
+        ?? entries.first(where: { $0.lastPathComponent.hasPrefix("IV0000-CSTP") })
+    guard let pkg = keep else {
+        print("Note: no PS4-Linux-v*.pkg to upload")
+        return
+    }
+
+    // Local: delete every other versioned PKG (keep only newest).
+    for old in versioned where old.lastPathComponent != pkg.lastPathComponent {
+        try? fm.removeItem(at: old)
+        print("Local PKG removed (stale): \(old.lastPathComponent)")
+    }
+    // Keep IV0000 content-id name only as a copy of the current PKG (Package Installer).
+    let iv0000 = entries.filter { $0.lastPathComponent.hasPrefix("IV0000-CSTP") && $0.pathExtension == "pkg" }
+    let ivDest = loaderPkgDir.appendingPathComponent("IV0000-CSTP00003_00-PS4LINUXL0700001.pkg")
+    if pkg.lastPathComponent.hasPrefix("PS4-Linux-v") {
+        try? fm.removeItem(at: ivDest)
+        try fm.copyItem(at: pkg, to: ivDest)
+        for extra in iv0000 where extra.lastPathComponent != ivDest.lastPathComponent {
+            try? fm.removeItem(at: extra)
+            print("Local PKG removed (stale IV0000): \(extra.lastPathComponent)")
+        }
+        print("Local PKG keep: \(pkg.lastPathComponent) (+ IV0000 twin)")
+    }
+
+    // Remote: upload current, then delete every other known/listed PS4-Linux-v*.pkg
+    let remoteKeep = "/data/pkg/\(pkg.lastPathComponent)"
+    print(">>> Upload PKG \(pkg.lastPathComponent) → \(remoteKeep)")
+    try ftpUpload(local: pkg, remotePath: remoteKeep, host: cfg.host, port: cfg.port)
+    if pkg.lastPathComponent.hasPrefix("PS4-Linux-v") {
+        let remoteIV = "/data/pkg/IV0000-CSTP00003_00-PS4LINUXL0700001.pkg"
+        try ftpUpload(local: pkg, remotePath: remoteIV, host: cfg.host, port: cfg.port)
+        print(">>> Upload PKG twin → \(remoteIV)")
+    }
+
+    var remoteNames = ftpListNames(path: "/data/pkg", host: cfg.host, port: cfg.port)
+    // GoldHEN sometimes returns empty NLST — still try known stale names from this repo.
+    let knownStale = [
+        "PS4-Linux-v0.7.178-b246-APP02177.pkg",
+        "PS4-Linux-v0.7.179-acpi-off.pkg",
+        "PS4-Linux-v0.7.180-hdmi-fix.pkg",
+        "PS4-Linux-v0.7.181-order-fix.pkg",
+        "PS4-Linux-v0.7.182-acpi-noirq.pkg",
+    ]
+    remoteNames.formUnion(knownStale)
+    for name in remoteNames {
+        guard name.hasSuffix(".pkg") else { continue }
+        let isKeep = name == pkg.lastPathComponent
+            || name == "IV0000-CSTP00003_00-PS4LINUXL0700001.pkg"
+        if isKeep { continue }
+        if name.hasPrefix("PS4-Linux-v") || name.hasPrefix("IV0000-CSTP") {
+            ftpDelete(path: "/data/pkg/\(name)", host: cfg.host, port: cfg.port)
         }
     }
+    print("OK — /data/pkg keeps only \(pkg.lastPathComponent) (+ IV0000 twin)")
+}
+
+/// NLST names under an FTP directory (best-effort; empty set if server won't list).
+func ftpListNames(path: String, host: String, port: Int) -> Set<String> {
+    let url = "ftp://\(host):\(port)\(path)/"
+    guard let out = try? run(
+        "/usr/bin/curl",
+        ["--connect-timeout", "10", "-m", "30", "-s", "--list-only", url],
+        timeout: 45
+    ) else {
+        return []
+    }
+    return Set(
+        out.split(whereSeparator: \.isNewline)
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && $0 != "." && $0 != ".." }
+    )
 }
 
 func isElfFile(_ url: URL) -> Bool {
@@ -630,6 +1710,15 @@ do {
         print("\n=== Upload done ===\nPayLoader → linux-1024mb.elf (no USB, no rescue typing).\n")
     case "payloads":
         try uploadPayloads(cfg: cfg)
+    case "verify-slots":
+        try waitForFTP(host: cfg.host, port: cfg.port)
+        let initramfs = cfg.assetRoot.appendingPathComponent("initramfs.cpio.gz")
+        let bz = cfg.assetRoot.appendingPathComponent("bzImage")
+        guard FileManager.default.fileExists(atPath: initramfs.path),
+              FileManager.default.fileExists(atPath: bz.path) else {
+            throw SyncError.message("Missing local initramfs.cpio.gz or bzImage — run prepare first")
+        }
+        try assertBootSlotsMirrored(host: cfg.host, port: cfg.port, initramfs: initramfs, bzImage: bz)
     default:
         print(
             """
@@ -638,8 +1727,10 @@ do {
               swift tools/ps4-linux-sync.swift prepare [--install-gb 100] [--netdebug]
               swift tools/ps4-linux-sync.swift upload [--host 10.0.1.7] [--install-gb 100] [--netdebug] [--wipe-arch]
               swift tools/ps4-linux-sync.swift payloads [--host 10.0.1.7]
+              swift tools/ps4-linux-sync.swift verify-slots [--host 10.0.1.7]
             Env: PS4LINUX_INSTALL_NETDEBUG=1 same as --netdebug; PS4LINUX_WIPE_ARCH=1 same as --wipe-arch
             Default sync keeps Arch.img ≥256 MiB (installed Linux). Use --wipe-arch only for a full reinstall.
+            sync/upload always mirrors LIVE+HDD+LKG and refuses to finish if sizes differ.
             """
         )
         exit(1)

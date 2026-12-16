@@ -1,0 +1,327 @@
+#!/usr/bin/env bash
+# PS4_SUDO_ELEVATE
+[[ "$(id -u)" -eq 0 ]] || exec /usr/bin/sudo -n /bin/bash "$0" "$@"
+# PS4 Arch boot splash — stable paint (no tear/flash).
+# amdgpudrmfb tears if we rewrite /dev/fb0 mid-scan; so:
+#   - exact-size frames only
+#   - one atomic dd per frame
+#   - unblank, never clear between frames
+#   - ≤1 fps spinner (not 0.15s)
+set -euo pipefail
+
+SPLASH_DIR="${PS4_BOOT_SPLASH_DIR:-/usr/share/ps4-linux/boot-splash}"
+STATE_DIR=/run/ps4-linux-splash
+PIDFILE=$STATE_DIR/pid
+MODEFILE=$STATE_DIR/mode
+FBDEV="${PS4_FBDEV:-/dev/fb0}"
+CHOSEN_FILE=$STATE_DIR/chosen-img
+
+mkdir -p "$STATE_DIR"
+
+fb_geom() {
+  # prints: WIDTH HEIGHT BPP STRIDE NEED
+  local w=0 h=0 bpp=32 stride=0 need=0
+  if [[ -r /sys/class/graphics/fb0/virtual_size ]]; then
+    IFS=',' read -r w h < /sys/class/graphics/fb0/virtual_size || true
+  fi
+  if [[ -z "${w:-}" || -z "${h:-}" || "$w" -le 0 || "$h" -le 0 ]]; then
+    if [[ -r /sys/class/graphics/fb0/modes ]]; then
+      local mode
+      mode=$(head -1 /sys/class/graphics/fb0/modes 2>/dev/null || true)
+      if [[ "$mode" =~ ([0-9]+)x([0-9]+) ]]; then
+        w="${BASH_REMATCH[1]}"
+        h="${BASH_REMATCH[2]}"
+      fi
+    fi
+  fi
+  [[ -r /sys/class/graphics/fb0/bits_per_pixel ]] && bpp=$(cat /sys/class/graphics/fb0/bits_per_pixel 2>/dev/null || echo 32)
+  [[ -r /sys/class/graphics/fb0/stride ]] && stride=$(cat /sys/class/graphics/fb0/stride 2>/dev/null || echo 0)
+  w=${w:-0}; h=${h:-0}; bpp=${bpp:-32}; stride=${stride:-0}
+  if [[ "$stride" -gt 0 && "$h" -gt 0 ]]; then
+    need=$((stride * h))
+  elif [[ "$w" -gt 0 && "$h" -gt 0 ]]; then
+    need=$((w * h * (bpp / 8)))
+  fi
+  echo "${w} ${h} ${bpp} ${stride} ${need}"
+}
+
+fb_size() {
+  local w h bpp stride need
+  read -r w h bpp stride need < <(fb_geom)
+  echo "${w} ${h}"
+}
+
+unblank_fb() {
+  echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
+}
+
+pick_splash_img() {
+  if [[ -n "${PS4_BOOT_SPLASH_IMG:-}" && -r "${PS4_BOOT_SPLASH_IMG}" ]]; then
+    echo "$PS4_BOOT_SPLASH_IMG"
+    return
+  fi
+  local w h
+  read -r w h < <(fb_size)
+  local tag=1080p
+  if [[ "$h" -ge 2000 || "$w" -ge 3500 ]]; then
+    tag=2160p
+  elif [[ "$h" -ge 1300 || "$w" -ge 2400 ]]; then
+    tag=1440p
+  elif [[ "$h" -ge 900 || "$w" -ge 1600 ]]; then
+    tag=1080p
+  elif [[ "$h" -gt 0 || "$w" -gt 0 ]]; then
+    tag=720p
+  fi
+  local candidates=(
+    "$SPLASH_DIR/ps4-arch-boot-splash-${tag}.png"
+    "/data/linux/boot/ps4-arch-boot-splash-${tag}.png"
+    "/ps4hdd/system/boot/ps4-arch-boot-splash-${tag}.png"
+    "$SPLASH_DIR/ps4-arch-boot-splash.png"
+    "/data/linux/boot/ps4-arch-boot-splash.png"
+    "/ps4hdd/system/boot/ps4-arch-boot-splash.png"
+  )
+  local c
+  for c in "${candidates[@]}"; do
+    if [[ -r "$c" ]]; then
+      echo "splash pick fb=${w}x${h} tag=$tag file=$c" >"$STATE_DIR/pick.log" 2>/dev/null || true
+      echo "$c"
+      return
+    fi
+  done
+  echo ""
+}
+
+paint_raw() {
+  local raw="$1" need="$2"
+  [[ -r "$raw" && -n "$need" && "$need" -gt 0 ]] || return 1
+  local sz
+  sz=$(wc -c <"$raw" | tr -d ' ')
+  [[ "$sz" == "$need" ]] || return 1
+  unblank_fb
+  # Single sized write — reduces mid-scan tearing vs streaming cat
+  dd if="$raw" of="$FBDEV" bs="$need" count=1 conv=fsync status=none 2>/dev/null || \
+    dd if="$raw" of="$FBDEV" bs="$need" count=1 status=none 2>/dev/null || \
+    cat "$raw" >"$FBDEV" 2>/dev/null || return 1
+  return 0
+}
+
+paint_splash() {
+  local img="${1:-}"
+  [[ -n "$img" && -r "$img" ]] || img=$(pick_splash_img)
+  [[ -e "$FBDEV" ]] || return 1
+
+  local w h bpp stride need
+  read -r w h bpp stride need < <(fb_geom)
+  [[ "$need" -gt 0 ]] || need=8294400
+
+  local idx raw
+  idx=$(printf '%02d' "$(( ${PS4_SPLASH_FRAME:-0} % 12 ))")
+  # Animated frames ONLY — static 1080p.fbraw fallback froze the spinner on every tick
+  for raw in \
+    "$SPLASH_DIR/ps4-arch-boot-splash-frame${idx}.fbraw" \
+    "/data/linux/boot/ps4-arch-boot-splash-frame${idx}.fbraw" \
+    "/ps4hdd/system/boot/ps4-arch-boot-splash-frame${idx}.fbraw"
+  do
+    if paint_raw "$raw" "$need"; then
+      [[ -n "$img" ]] && echo "$img" >"$CHOSEN_FILE"
+      return 0
+    fi
+  done
+  # Last resort static (frame 0 / 1080p) — only when this idx missing
+  for raw in \
+    "$SPLASH_DIR/ps4-arch-boot-splash-frame00.fbraw" \
+    "/ps4hdd/system/boot/ps4-arch-boot-splash-frame00.fbraw" \
+    "$SPLASH_DIR/ps4-arch-boot-splash-1080p.fbraw" \
+    "/ps4hdd/system/boot/ps4-arch-boot-splash-1080p.fbraw"
+  do
+    if paint_raw "$raw" "$need"; then
+      return 0
+    fi
+  done
+
+  # PNG fallback only if no matching raw (slow; still one shot)
+  [[ -n "$img" && -r "$img" ]] || return 1
+  echo "$img" >"$CHOSEN_FILE"
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "$img" "$FBDEV" "$w" "$h" <<'PY' 2>/dev/null || return 1
+import sys
+img_path, fbdev, w, h = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+try:
+    from PIL import Image
+except ImportError:
+    sys.exit(1)
+im = Image.open(img_path).convert("RGB").resize((w, h), Image.LANCZOS)
+px = im.tobytes("raw", "BGRX")
+with open(fbdev, "wb", buffering=0) as f:
+    f.write(px)
+    f.flush()
+PY
+    unblank_fb
+    return 0
+  fi
+  return 1
+}
+
+show_error_console() {
+  local msg="${1:-boot failed}"
+  echo fail >"$MODEFILE"
+  if [[ -f "$PIDFILE" ]]; then
+    kill "$(cat "$PIDFILE")" 2>/dev/null || true
+    rm -f "$PIDFILE"
+  fi
+  chvt 1 2>/dev/null || true
+  clear 2>/dev/null || true
+  printf '\n\n  *** PS4 Linux boot ERROR ***\n  %s\n\n' "$msg"
+  journalctl -b -p err..alert --no-pager 2>/dev/null | tail -80 || dmesg | tail -80 || true
+  printf '\n  (splash hidden — fix above, then: systemctl restart getty@tty1)\n\n'
+}
+
+cmd="${1:-start}"
+case "$cmd" in
+start)
+  # Menu Boot logs → never paint Arch boot animation; desktop owns HDMI.
+  _bd=$(tr -d ' \n\r\t' </ps4hdd/system/boot/ps4-boot-display.txt 2>/dev/null | tr 'A-Z' 'a-z')
+  [[ -z "$_bd" ]] && _bd=$(tr -d ' \n\r\t' </data/linux/boot/ps4-boot-display.txt 2>/dev/null | tr 'A-Z' 'a-z')
+  if [[ "$_bd" == "logs" || "$_bd" == "log" || "$_bd" == "verbose" || "$_bd" == "console" ]] || \
+     [[ -f /ps4hdd/system/boot/ps4-no-boot-anim ]] || [[ -f /data/linux/boot/ps4-no-boot-anim ]] || \
+     grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null; then
+    echo ok >"$MODEFILE"
+    touch /run/ps4-splash-stop /run/ps4-splash-closed 2>/dev/null || true
+    echo "splash start refused — Boot logs / no-anim (go to desktop)"
+    exit 0
+  fi
+  # NEVER restart if already exited/closed/failed/handoff (wipes text / fights Mate).
+  _mode_now=$(cat "$MODEFILE" 2>/dev/null || true)
+  if [[ "$_mode_now" == "ok" || "$_mode_now" == "fail" ]] || \
+     [[ -f /run/ps4-splash-closed ]] || [[ -f /run/ps4-splash-frozen ]] || \
+     [[ -f /ps4hdd/system/boot/ps4-splash-closed ]] || \
+     [[ -f /ps4hdd/system/boot/ps4-splash-handoff.txt ]] || \
+     [[ -f /data/linux/boot/ps4-splash-closed ]] || \
+     [[ -f /data/linux/boot/ps4-splash-handoff.txt ]] || \
+     [[ -f /run/ps4-boot-success ]] || [[ -f /run/ps4-linux-boot/failed ]]; then
+    echo ok >"$MODEFILE"
+    touch /run/ps4-splash-stop /run/ps4-splash-closed 2>/dev/null || true
+    for _d in /ps4hdd/system/boot /data/linux/boot; do
+      [ -e "$_d" ] || mkdir -p "$_d" >/dev/null 2>&1 || true
+    done
+    echo "closed" >/ps4hdd/system/boot/ps4-splash-closed 2>/dev/null || true
+    echo "splash start refused — already closed/exited/error"
+    exit 0
+  fi
+  echo splash >"$MODEFILE"
+  mount -o remount,rw,errors=continue / 2>/dev/null || true
+  echo 0 >/proc/sys/kernel/printk 2>/dev/null || true
+  dmesg -n 0 2>/dev/null || true
+  for v in /sys/class/vtconsole/vtcon*; do
+    [[ -e "$v/bind" ]] && echo 0 >"$v/bind" 2>/dev/null || true
+  done
+  # Stop any leftover initramfs animator
+  touch /run/ps4-splash-stop 2>/dev/null || true
+  [[ -f /run/ps4-splash.pid ]] && kill "$(cat /run/ps4-splash.pid)" 2>/dev/null || true
+  unblank_fb
+  umask 000
+  mkdir -p /var/log /tmp
+  chmod 1777 /tmp
+  # Keep /var/log root-owned 755 — 1777 breaks logrotate ("can't create"/skip wtmp)
+  chmod 755 /var/log 2>/dev/null || true
+  rm -f /var/log/Xorg.*.log /var/log/Xorg.*.log.old /tmp/Xorg.*.log /tmp/Xorg.*.log.old 2>/dev/null || true
+
+  # First paint immediately, then ~4 fps until desktop (Xorg/jwm) is ready
+  PS4_SPLASH_FRAME=0 paint_splash || true
+  (
+    fr=0
+    while [[ -f "$MODEFILE" ]] && [[ "$(cat "$MODEFILE" 2>/dev/null)" == splash ]]; do
+      # Desktop ready — jwm/mate, or Xorg without fatal log (not bare pgrep Xorg)
+      _x_ok=0
+      if pgrep -x jwm >/dev/null 2>&1 || pgrep -x mate-session >/dev/null 2>&1; then
+        _x_ok=1
+      elif pgrep -x Xorg >/dev/null 2>&1; then
+        if [[ ! -f /tmp/startx.log ]] || ! grep -qE 'Only console users|Fatal server error' /tmp/startx.log 2>/dev/null; then
+          _x_ok=1
+        fi
+      fi
+      if [[ "$_x_ok" -eq 1 ]]; then
+        echo ok >"$MODEFILE"
+        touch /run/ps4-boot-success 2>/dev/null || true
+        break
+      fi
+      if [[ -f /run/ps4-boot-success ]] || [[ -f /run/ps4-splash-stop ]]; then
+        echo ok >"$MODEFILE"
+        break
+      fi
+      if command -v usleep >/dev/null 2>&1; then
+        usleep 250000
+      elif [[ -x /bin/busybox ]]; then
+        /bin/busybox usleep 250000 2>/dev/null || sleep 1
+      else
+        sleep 1
+      fi
+      [[ "$(cat "$MODEFILE" 2>/dev/null)" == splash ]] || break
+      fr=$(( (fr + 1) % 12 ))
+      PS4_SPLASH_FRAME=$fr paint_splash || true
+      # Auto-heal startx from systemd (Xorg.wrap + /dev/null) — stop infinite spinner
+      for _sxlog in /ps4hdd/system/boot/ps4-startx.log /data/linux/boot/ps4-startx.log /tmp/startx.log; do
+        [[ -r "$_sxlog" ]] || continue
+        if grep -qE 'Only console users|/dev/null: Permission denied' "$_sxlog" 2>/dev/null; then
+          if [[ -x /usr/local/sbin/ps4-fix-xorg-wrap-devnull.sh ]]; then
+            /usr/local/sbin/ps4-fix-xorg-wrap-devnull.sh || true
+            systemctl reset-failed ps4-desktop.service 2>/dev/null || true
+            systemctl restart ps4-desktop.service 2>/dev/null || true
+          fi
+          break
+        fi
+      done
+      if systemctl is-failed --quiet local-fs.target 2>/dev/null; then
+        show_error_console "local-fs.target failed"
+        exit 0
+      fi
+      if [[ -f /run/ps4-linux-boot/failed ]]; then
+        show_error_console "$(cat /run/ps4-linux-boot/failed 2>/dev/null || echo boot failed)"
+        exit 0
+      fi
+    done
+    rm -f "$PIDFILE" 2>/dev/null || true
+  ) &
+  echo $! >"$PIDFILE"
+  ;;
+stop|stop-ok)
+  # Permanent close — later start must refuse
+  echo ok >"$MODEFILE"
+  [[ "$cmd" == "stop-ok" ]] && touch /run/ps4-boot-success 2>/dev/null || true
+  touch /run/ps4-splash-stop /run/ps4-splash-closed 2>/dev/null || true
+  mkdir -p /ps4hdd/system/boot /data/linux/boot 2>/dev/null || true
+  echo "$cmd" >/ps4hdd/system/boot/ps4-splash-closed 2>/dev/null || true
+  echo "$cmd" >/data/linux/boot/ps4-splash-closed 2>/dev/null || true
+  if [[ -f "$PIDFILE" ]]; then
+    _pid=$(cat "$PIDFILE" 2>/dev/null || true)
+    # Graceful: mode=ok ends the loop; wait briefly, then SIGTERM/SIGKILL
+    for _ in 1 2 3 4 5 6 7 8; do
+      kill -0 "$_pid" 2>/dev/null || break
+      if command -v usleep >/dev/null 2>&1; then usleep 100000
+      else sleep 1; fi
+    done
+    if kill -0 "$_pid" 2>/dev/null; then
+      kill "$_pid" 2>/dev/null || true
+      if command -v usleep >/dev/null 2>&1; then usleep 100000; else sleep 1; fi
+      kill -9 "$_pid" 2>/dev/null || true
+    fi
+    rm -f "$PIDFILE"
+  fi
+  # Also clear any leftover initramfs animator pid
+  [[ -f /run/ps4-splash.pid ]] && kill "$(cat /run/ps4-splash.pid)" 2>/dev/null || true
+  rm -f /run/ps4-splash.pid 2>/dev/null || true
+  ;;
+fail)
+  shift || true
+  echo fail >"$MODEFILE"
+  touch /run/ps4-splash-stop /run/ps4-splash-closed 2>/dev/null || true
+  mkdir -p /ps4hdd/system/boot /data/linux/boot /run/ps4-linux-boot 2>/dev/null || true
+  echo "fail:$*" >/ps4hdd/system/boot/ps4-splash-closed 2>/dev/null || true
+  echo "fail:$*" >/run/ps4-linux-boot/failed 2>/dev/null || true
+  show_error_console "$*"
+  ;;
+*)
+  echo "usage: $0 start|stop|stop-ok|fail [msg]" >&2
+  exit 2
+  ;;
+esac

@@ -1,0 +1,34 @@
+---
+description: Never spam "can't create /sys" on PS4 HDMI boot
+globs: downloads/ps4-linux-baikal/**/*,tools/ps4-linux-sync.swift,scripts/**/ps4-hush*.sh,scripts/**/ps4-init-splash.sh
+---
+
+# Initramfs `/proc` `/sys` + splash order (never-again)
+
+Busybox **ash** prints `can't create /path: nonexistent directory` for **any** failed `>` redirect — `2>/dev/null` does **not** hide it on HDMI.
+
+## Canonical boot order
+
+1. `emount /proc /sys` → **hush only** (printk + vtcon off)
+2. `emount /dev` → **hush + `fill`** (solid blue hold; frame files are on HDD)
+3. `mount -t ufs … /ps4hdd` → snippet: **`once` + `animate`** (NO initramfs-ssh / dropbear)
+4. Never bare `clear` before splash (black flash)
+5. Never start SSH/dropbear/early-ssh during initramfs or Arch early boot
+
+`ps4SanitizeInitSplashOrder` in `tools/ps4-linux-sync.swift` enforces 1–2 on every prepare. Snippet owns 3.
+
+## Forbidden
+
+- Call `ps4-hush-console.sh` / `ps4-init-splash.sh` **before** `emount /proc /sys`
+- `fill` / `once` / `animate` **before** `emount /dev` (need fb0)
+- `once` / `animate` **before** UFS `/ps4hdd` (frames live on HDD)
+- Bare `echo … >/proc/sys/…` or `>/sys/…` without `[ -e path ] &&`
+- Bare `echo … >/proc/sysrq-trigger` or `>/proc/sys/kernel/sysrq` — same HDMI spam; use `/bin/ps4-orbis-reboot.sh`
+
+## Required
+
+- Writes via `sysw`: `[ -e "$1" ] || return 0; printf … >"$1"`
+- Orbis reboot / LKG restore / watchdog timeout → **`/bin/ps4-orbis-reboot.sh`** only
+- Before any boot log/health/status write: **`. /bin/ps4-boot-paths.sh`** + **`ps4_ensure_boot_tree`** / **`ps4_write`** (mkdir -p + chmod 0777). Never assume `/ps4hdd/system/boot` or `/run` already exist.
+- After uploading a new initramfs, set **`ps4-boot-health=SUCCESS`** + **loop-count=0** (leftover `BOOTING` otherwise LKG-wipes the upload)
+- After `swift tools/ps4-linux-sync.swift prepare`, run `bash scripts/check-initramfs-no-sys-spam.sh`, `bash scripts/test-no-bare-sysrq.sh`, and `bash scripts/test-boot-paths-ensure.sh`

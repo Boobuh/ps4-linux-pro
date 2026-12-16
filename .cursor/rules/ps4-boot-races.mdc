@@ -1,0 +1,22 @@
+---
+description: Boot-sequence race rules — singletons, FB lock, stop-before-kill
+globs: downloads/ps4-linux-baikal/**/*,tools/ps4-linux-sync.swift,scripts/check-boot-races.sh
+---
+
+# Boot races (never-again)
+
+## Required
+
+- **One animator:** `ps4_splash_start_animate` / `ps4_splash_stop_clean` (stop flag **before** kill, wait for death, then clear stop + start).
+- **One status worker:** `ps4_status_worker_start` only from animate (not from fill).
+- **One post-UFS watchdog:** `ps4_watchdog_start_postufs` (cancel/kill early first).
+- **FB mutex:** `ps4_fb_lock` around frame `dd` + status blit (`PS4_FB_LOCK_HELD=1` for nested blit).
+- **Atomic health:** `ps4_write` via `.tmp` + `mv -f`.
+- Run `bash scripts/check-boot-races.sh` after changing splash/watchdog/snippet/sync inject.
+
+## Forbidden
+
+- `rm -f /run/ps4-splash-stop` then kill later (revives dying animator).
+- Starting a second `animate`/`fbstatus`/`watchdog` without stopping the first.
+- Blitting status while another process writes `/dev/fb0` without the FB lock.
+- `fill` starting a status worker (animate starts next — two rebuilders tear the strip).

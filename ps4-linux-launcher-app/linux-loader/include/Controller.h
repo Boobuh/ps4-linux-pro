@@ -14,13 +14,16 @@ constexpr unsigned int PS4LINUX_TV_REMOTE_HOME_MASK =
 // Bravia colored Options key → ORBIS_TRIANGLE (0x1000). Not Enter; must not open settings either.
 constexpr unsigned int PS4LINUX_TV_REMOTE_OPTIONS_KEY_MASK = ORBIS_PAD_BUTTON_TRIANGLE;
 
-// If center OK ever reaches the PS4 it is often 0x8 (ORBIS Options) or Cross/L3 on USER_STD — not 0x1000.
+// Center OK / face bits when the TV actually sends them (plus Right, remapped to Cross below).
 constexpr unsigned int PS4LINUX_TV_REMOTE_OK_MASK =
-    ORBIS_PAD_BUTTON_OPTIONS | ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_CIRCLE |
-    ORBIS_PAD_BUTTON_L3 | ORBIS_PAD_BUTTON_R3 | ORBIS_PAD_BUTTON_TOUCH_PAD | 0x00010000u;
+    ORBIS_PAD_BUTTON_OPTIONS | ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_RIGHT |
+    ORBIS_PAD_BUTTON_L3 | ORBIS_PAD_BUTTON_R3 | ORBIS_PAD_BUTTON_TOUCH_PAD;
+
+// Menu Left on Bravia Sync remote → Circle (cancel/back). Menu Right → Cross (confirm).
+constexpr unsigned int PS4LINUX_TV_REMOTE_CANCEL_MASK = ORBIS_PAD_BUTTON_LEFT;
 
 constexpr unsigned int PS4LINUX_TV_REMOTE_DPAD_MASK =
-    ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN | ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT;
+    ORBIS_PAD_BUTTON_UP | ORBIS_PAD_BUTTON_DOWN;
 
 class Controller {
 public:

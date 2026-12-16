@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Repo-local rg: prefers ripgrep; falls back to grep -E for simple pipelines (no brew).
+set -euo pipefail
+
+find_rg() {
+	local c
+	for c in \
+		"/opt/homebrew/bin/rg" \
+		"/usr/local/bin/rg" \
+		"${HOME}/.local/bin/rg"
+	do
+		[[ -x "$c" ]] && echo "$c" && return 0
+	done
+	if command -v rg >/dev/null 2>&1; then
+		local p here
+		p="$(command -v rg)"
+		here="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+		[[ "$p" != "$here" ]] && [[ -x "$p" ]] && echo "$p" && return 0
+	fi
+	return 1
+}
+
+try_brew_install() {
+	[[ "$(uname -s)" == Darwin ]] && command -v brew >/dev/null 2>&1 || return 1
+	brew list ripgrep >/dev/null 2>&1 || brew install -q ripgrep
+	return 0
+}
+
+grep_fallback() {
+	local args=("$@")
+	local -a grep_args=()
+	local pattern=""
+	local after=0 after_n=0
+	local head_limit=""
+	local ignore_case=0
+	local line_numbers=0
+	local max_count=""
+	local paths=()
+	local pass=0
+
+	while ((${#args[@]})); do
+		local a="${args[0]}"
+		args=("${args[@]:1}")
+		case "$a" in
+		-i | --ignore-case) ignore_case=1 ;;
+		-n | --line-number) line_numbers=1 ;;
+		--no-line-number) line_numbers=0 ;;
+		-E) pass=1 ; grep_args+=(-E) ;;
+		-A)
+			after=1
+			after_n="${args[0]:-0}"
+			args=("${args[@]:1}")
+			;;
+		-m | --max-count)
+			max_count="${args[0]:-}"
+			args=("${args[@]:1}")
+			;;
+		--)
+			paths+=("${args[@]}")
+			break
+			;;
+		-h | --help | -V | --version)
+			echo "rg (grep fallback) — install ripgrep: bash scripts/macos-install-ripgrep.sh"
+			exit 0
+			;;
+		-*)
+			# Unknown flag: still try with remaining args as pattern/files
+			;;
+		*)
+			if [[ -z "$pattern" ]]; then
+				pattern="$a"
+			else
+				paths+=("$a")
+			fi
+			;;
+		esac
+	done
+
+	[[ -n "$pattern" ]] || {
+		echo "rg: missing pattern" >&2
+		exit 2
+	}
+
+	[[ "$ignore_case" -eq 1 ]] && grep_args+=(-i)
+	[[ "$line_numbers" -eq 1 ]] && grep_args+=(-n)
+	[[ "$after" -eq 1 ]] && grep_args+=(-A "$after_n")
+	[[ -n "$max_count" ]] && grep_args+=(-m "$max_count")
+
+	if ((${#paths[@]})); then
+		grep "${grep_args[@]}" -E -- "$pattern" "${paths[@]}"
+	else
+		grep "${grep_args[@]}" -E -- "$pattern"
+	fi
+}
+
+bin=""
+bin="$(find_rg)" || true
+if [[ -z "$bin" ]]; then
+	try_brew_install || true
+	bin="$(find_rg)" || true
+fi
+if [[ -n "$bin" ]]; then
+	exec "$bin" "$@"
+fi
+
+# Debian/Ubuntu agent containers often have ripgrep as `rg` after apt — already handled.
+if grep_fallback "$@"; then
+	exit 0
+fi
+echo "rg: no match (grep fallback); for full ripgrep: bash scripts/macos-install-ripgrep.sh" >&2
+exit 1

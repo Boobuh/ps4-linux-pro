@@ -37,6 +37,14 @@ public:
   static bool IsPS5();
   static bool IsJailbroken();
 
+  /// mkdir -p with mode 0777 (full rwx for jailbroken I/O).
+  static bool EnsureDirTreeFullPerms(const char *p_DirPath);
+  /// Ensure parent dirs of a file path exist with 0777.
+  static bool EnsureParentDirFullPerms(const char *p_FilePath);
+  /// Boot / install / detect I/O: require jailbreak + create all boot dirs at 0777.
+  /// Returns false if not jailbroken (caller must not continue kexec).
+  static bool EnsureBootSequenceFullPermissions();
+
   static int MemoryProtectedCreate(MemoryProtected **p_Memory, size_t p_Size);
   static int MemoryProtectedDestroy(MemoryProtected *p_Memory);
   static int MemoryProtectedGetWritableAddress(MemoryProtected *p_Memory, void **p_Address);

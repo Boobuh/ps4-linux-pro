@@ -209,24 +209,28 @@ func scpPull(_ cfg: Cfg, remote: String, local: String) throws {
 func captureScreenshot(_ cfg: Cfg, output: String) throws {
     _ = try ensureSSHKey(cfg)
     let script = cfg.scriptsDir.appendingPathComponent("ps4-hdmi-screenshot.sh")
-    try scpPush(cfg, local: script.path, remote: "/tmp/ps4-hdmi-screenshot.sh")
+    let scratch = cfg.sshUser == "root" ? "/root/ps4-hdmi-screenshot.sh" : "/tmp/ps4-hdmi-screenshot.sh"
+    try scpPush(cfg, local: script.path, remote: scratch)
     _ = try sh("/usr/bin/ssh", [
         "-o", "StrictHostKeyChecking=no", "-i", cfg.sshKey.path,
-        "\(cfg.sshUser)@\(cfg.host)", "bash", "/tmp/ps4-hdmi-screenshot.sh",
+        "\(cfg.sshUser)@\(cfg.host)", "bash", scratch,
     ], timeout: 60)
     var outURL = URL(fileURLWithPath: output)
     if !outURL.path.hasPrefix("/") {
         outURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(output)
     }
+    try? FileManager.default.removeItem(at: outURL)
+    // Prefer Lightshot/scrot X11 PNG (fb0 is often black on PS4 amdgpudrmfb).
+    for remote in ["/tmp/lightshot-now.png", "/tmp/ps4-x11.png", "/tmp/ps4-hdmi.png"] {
+        if (try? scpPull(cfg, remote: remote, local: outURL.path)) != nil,
+           FileManager.default.fileExists(atPath: outURL.path),
+           ((try? outURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 50_000 {
+            print(outURL.path)
+            return
+        }
+    }
     let rawURL = outURL.deletingPathExtension().appendingPathExtension("raw")
     try scpPull(cfg, remote: "/tmp/ps4-fb.raw", local: rawURL.path)
-    let x11 = outURL.deletingLastPathComponent().appendingPathComponent("ps4-x11.png")
-    if (try? scpPull(cfg, remote: "/tmp/ps4-x11.png", local: x11.path)) != nil,
-       FileManager.default.fileExists(atPath: x11.path) {
-        try FileManager.default.copyItem(at: x11, to: outURL)
-        print(outURL.path)
-        return
-    }
     let py = cfg.repoRoot.appendingPathComponent("tools/ps4-linux-fb-to-png.py")
     let (conv, st) = try sh("/usr/bin/python3", [py.path, rawURL.path, "-o", outURL.path], timeout: 30)
     guard st == 0 else {

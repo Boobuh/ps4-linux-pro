@@ -1,0 +1,413 @@
+#!/bin/bash
+# Root prep + launch desktop (proven 2026-12-16).
+# NEVER-AGAIN 2026-12-16:
+#  - do NOT enable ps4-startx.service (Conflicts=getty) — no-signal hard freeze
+#  - do NOT bare `exec startx` in .bash_profile — getty start-limit + black HDMI
+#  - do NOT bind dummy vtcon — black HDMI while Arch SSH still works
+#  - do NOT runuser/startx as psxita alone — DRM "Unable to retrieve master"
+# Proven: root /usr/lib/Xorg :0 vt1 + jwm as psxita (see ps4-desktop-launch.sh)
+# PS4_SUDO_ELEVATE
+[[ "$(id -u)" -eq 0 ]] || exec /usr/bin/sudo -n /bin/bash "$0" "$@"
+umask 000
+HDD=/ps4hdd/system/boot
+mount -o remount,rw,errors=continue / 2>/dev/null || true
+echo "desktop-pre $(date -Is 2>/dev/null || date)" >"$HDD/ps4-desktop-start.log" 2>/dev/null || true
+step() { echo "desktop-pre: $*" >>"$HDD/ps4-desktop-start.log" 2>/dev/null || true; }
+sctl() {
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 15 systemctl "$@" 2>/dev/null || true
+  else
+    systemctl "$@" 2>/dev/null || true
+  fi
+}
+
+reclaim_fbcon() {
+  # Bind real amdgpu fbcon only — never dummy (dummy-bound = black HDMI)
+  printf '6 4 1 7' >/proc/sys/kernel/printk 2>/dev/null || true
+  dmesg -n 6 2>/dev/null || true
+  for v in /sys/class/vtconsole/vtcon*; do
+    [ -e "$v/name" ] || continue
+    case "$(cat "$v/name" 2>/dev/null)" in
+      *dummy*) echo 0 >"$v/bind" 2>/dev/null || true ;;
+      *'frame buffer'*) echo 1 >"$v/bind" 2>/dev/null || true ;;
+    esac
+  done
+  echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
+}
+
+# Logs mode: reclaim HDMI text early
+if grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null \
+	|| [[ -f /ps4hdd/system/boot/ps4-no-boot-anim ]] \
+	|| grep -qiE '^(logs|log)$' /ps4hdd/system/boot/ps4-boot-display.txt 2>/dev/null; then
+  reclaim_fbcon
+  step "reclaimed fbcon (logs mode, no dummy)"
+fi
+
+# Kill splash hard — it steals fb0 from getty/X
+sctl stop ps4-boot-splash.service
+sctl mask ps4-boot-splash.service
+rm -f /etc/systemd/system/multi-user.target.wants/ps4-boot-splash.service 2>/dev/null || true
+[ -x /usr/local/sbin/ps4-boot-splash.sh ] && /usr/local/sbin/ps4-boot-splash.sh stop >/dev/null 2>&1 || true
+# PID-only kill — never pkill -f (matches this script)
+for p in $(pidof ps4-boot-splash 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
+touch /run/ps4-splash-stop /run/ps4-splash-closed 2>/dev/null || true
+: >/ps4hdd/system/boot/ps4-no-boot-anim 2>/dev/null || true
+
+# Mask broken/dangerous units
+ln -sf /dev/null /etc/systemd/system/ps4-desktop.service 2>/dev/null || true
+rm -f /etc/systemd/system/multi-user.target.wants/ps4-desktop.service 2>/dev/null || true
+ln -sf /dev/null /etc/systemd/system/ps4-startx.service 2>/dev/null || true
+rm -f /etc/systemd/system/multi-user.target.wants/ps4-startx.service 2>/dev/null || true
+rm -f /etc/systemd/system/getty@tty1.service 2>/dev/null || true
+
+# Full permissions + xserverrc
+if [ -x /usr/local/sbin/ps4-fix-permissions.sh ]; then
+  /usr/local/sbin/ps4-fix-permissions.sh psxita || true
+elif [ -x "$HDD/ps4-fix-permissions.sh" ]; then
+  bash "$HDD/ps4-fix-permissions.sh" psxita || true
+elif [ -x /usr/local/sbin/ps4-fix-xorg-wrap-devnull.sh ]; then
+  /usr/local/sbin/ps4-fix-xorg-wrap-devnull.sh psxita || true
+elif [ -x "$HDD/ps4-fix-xorg-wrap-devnull.sh" ]; then
+  bash "$HDD/ps4-fix-xorg-wrap-devnull.sh" psxita || true
+fi
+[ -x /usr/local/sbin/ps4-xorg-log-prep.sh ] && /usr/local/sbin/ps4-xorg-log-prep.sh || true
+
+XBIN=/usr/lib/Xorg
+for c in /usr/lib/Xorg /usr/lib/xorg/Xorg /usr/libexec/Xorg /usr/lib/xorg-server/Xorg; do
+  [ -x "$c" ] || continue
+  case "$(head -c 4 "$c" 2>/dev/null)" in
+    $'\x7fELF') XBIN=$c; break ;;
+  esac
+done
+[ -n "$XBIN" ] && [ ! -e /usr/lib/Xorg ] && ln -sf "$XBIN" /usr/lib/Xorg 2>/dev/null || true
+step "xbin=$XBIN"
+
+# Install helpers
+step "install helpers"
+for src in \
+  "$HDD/ps4-desktop-launch.sh" \
+  /usr/local/sbin/ps4-desktop-launch.sh \
+  "$HDD/ps4-startx-once.sh" \
+  /usr/local/sbin/ps4-startx-once.sh
+ do
+  [ -f "$src" ] || continue
+  case "$src" in
+    *desktop-launch*)
+      cp -f "$src" /usr/local/sbin/ps4-desktop-launch.sh
+      chmod 755 /usr/local/sbin/ps4-desktop-launch.sh
+      ;;
+    *startx-once*)
+      cp -f "$src" /home/psxita/.ps4-startx-once
+      chmod 755 /home/psxita/.ps4-startx-once
+      chown psxita:psxita /home/psxita/.ps4-startx-once
+      ;;
+  esac
+done
+# Prefer HDD launch script if present
+[ -f "$HDD/ps4-desktop-launch.sh" ] && cp -f "$HDD/ps4-desktop-launch.sh" /usr/local/sbin/ps4-desktop-launch.sh && chmod 755 /usr/local/sbin/ps4-desktop-launch.sh
+
+step "profile hooks (no bare exec startx)"
+for pf in /home/psxita/.bash_profile /home/psxita/.profile; do
+  cat >"$pf" <<'P'
+# PS4: never bare exec startx (getty start-limit / black HDMI 2026-12-16)
+[[ -f ~/.bashrc ]] && . ~/.bashrc
+# Desktop is launched by ps4-desktop-launch.sh (root X + jwm). Profile is fallback only.
+[[ -f ~/.ps4-startx-once ]] && source ~/.ps4-startx-once
+P
+  chown psxita:psxita "$pf" 2>/dev/null || true
+done
+
+reclaim_fbcon
+step "fbcon reclaim (frame buffer only)"
+
+# Tray keyboard switcher EN/UA (left of Dock / sound)
+step "kb tray EN/UA"
+for src in "$HDD/enable-kb-tray-ps4.sh" /usr/local/sbin/enable-kb-tray-ps4.sh; do
+  [ -f "$src" ] || continue
+  bash "$src" psxita >/tmp/ps4-enable-kb-tray.log 2>&1 || true
+  break
+done
+
+# Uniform tray icon size + Lightshot button
+step "tray uniform + lightshot"
+for src in "$HDD/enable-tray-uniform-lightshot-ps4.sh" \
+           /usr/local/sbin/enable-tray-uniform-lightshot-ps4.sh; do
+  [ -f "$src" ] || continue
+  bash "$src" psxita >/tmp/ps4-enable-tray-lightshot.log 2>&1 || true
+  break
+done
+
+# HDMI stay-on across TV input switches (Bravia Sync)
+step "hdmi display stay-on"
+for src in "$HDD/display-stay-on-ps4.sh" /usr/local/sbin/display-stay-on-ps4.sh; do
+  [ -f "$src" ] || continue
+  bash "$src" psxita >/tmp/ps4-display-stay-on-install.log 2>&1 || true
+  break
+done
+systemctl enable --now ps4-display-stay-on.service 2>/dev/null || true
+systemctl enable --now ps4-display-watchdog.timer 2>/dev/null || true
+
+# Desktop RMB: Align Icons Horizontally / Vertically (JWM onroot=3)
+step "desktop icon align menu"
+for src in "$HDD/enable-desktop-icon-align-ps4.sh" \
+           /usr/local/sbin/enable-desktop-icon-align-ps4.sh; do
+  [ -f "$src" ] || continue
+  bash "$src" psxita >/tmp/ps4-enable-icon-align.log 2>&1 || true
+  break
+done
+
+# NTP + Europe/Kyiv (fixes 1h skew from Europe/Rome) + clock with seconds
+step "ntp timezone kyiv + clock seconds"
+for src in "$HDD/enable-ntp-timezone-ps4.sh" /usr/local/sbin/enable-ntp-timezone-ps4.sh; do
+  [ -f "$src" ] || continue
+  bash "$src" psxita >/tmp/ps4-ntp-tz.log 2>&1 || true
+  break
+done
+
+# Center date+time+seconds on JWM tray; drop trailing time-only clock if present
+step "jwm tray center date+time+seconds"
+JWMRC=/home/psxita/.jwmrc
+if [ -f "$JWMRC" ]; then
+  if ! grep -q '%A  %d %B %Y   %H:%M:%S' "$JWMRC" 2>/dev/null; then
+    if grep -q '<TaskList' "$JWMRC" && grep -q '<Dock/>' "$JWMRC"; then
+      cp -a "$JWMRC" "$JWMRC.bak-date-tray" 2>/dev/null || true
+      sed -i 's|format="%A  %d %B %Y   %H:%M"|format="%A  %d %B %Y   %H:%M:%S"|g' "$JWMRC" 2>/dev/null || true
+      if ! grep -q '%H:%M:%S' "$JWMRC" 2>/dev/null; then
+        if grep -q '%A  %d %B %Y' "$JWMRC" 2>/dev/null; then
+          sed -i 's|<Clock format="%A  %d %B %Y"/>|<Clock format="%A  %d %B %Y   %H:%M:%S"><Button mask="123">exec:xclock</Button></Clock>|' "$JWMRC" 2>/dev/null || true
+        else
+          sed -i '/<TaskList/{
+            n
+            a\
+\
+        <Spacer/>\
+        <Clock format="%A  %d %B %Y   %H:%M:%S"><Button mask="123">exec:xclock</Button></Clock>\
+        <Spacer/>
+          }' "$JWMRC" 2>/dev/null || true
+        fi
+      fi
+    fi
+  fi
+  # Remove right-side time-only clock (now in center)
+  sed -i '/<Clock format="%H:%M"><Button mask="123">exec:xclock<\/Button><\/Clock>/d' "$JWMRC" 2>/dev/null || true
+  sed -i '/<Clock format="%H:%M:%S"><Button mask="123">exec:xclock<\/Button><\/Clock>/d' "$JWMRC" 2>/dev/null || true
+  chown psxita:psxita "$JWMRC" 2>/dev/null || true
+fi
+
+# One pasystray only — xdg autostart + bare JWM `pasystray &` stack N volume icons
+# on every jwm restart. Hide xdg; install single-instance wrapper; rewrite jwmrc.
+step "single-instance pasystray (tray volume icon)"
+mkdir -p /etc/xdg/autostart /home/psxita/.config/autostart /usr/local/bin
+for src in "$HDD/ps4-pasystray.sh" /usr/local/share/ps4/ps4-pasystray.sh; do
+  [ -f "$src" ] || continue
+  install -m755 "$src" /usr/local/bin/ps4-pasystray
+  break
+done
+if [ ! -x /usr/local/bin/ps4-pasystray ]; then
+  cat >/usr/local/bin/ps4-pasystray <<'WRAP'
+#!/bin/bash
+set -euo pipefail
+uid="$(id -u)"
+[[ -x /usr/bin/pasystray ]] || exit 0
+pgrep -u "$uid" -x pasystray >/dev/null 2>&1 && exit 0
+lock="${XDG_RUNTIME_DIR:-/tmp}/ps4-pasystray.lock"
+exec 9>"$lock"
+flock -n 9 || exit 0
+pgrep -u "$uid" -x pasystray >/dev/null 2>&1 && exit 0
+exec /usr/bin/pasystray "$@"
+WRAP
+  chmod 755 /usr/local/bin/ps4-pasystray
+fi
+if [ -f /etc/xdg/autostart/pasystray.desktop ] \
+  && ! grep -q 'Hidden=true' /etc/xdg/autostart/pasystray.desktop 2>/dev/null; then
+  cp -a /etc/xdg/autostart/pasystray.desktop \
+    /etc/xdg/autostart/pasystray.desktop.bak-dual-tray 2>/dev/null || true
+fi
+cat >/etc/xdg/autostart/pasystray.desktop <<'EOF'
+[Desktop Entry]
+Name=PulseAudio System Tray
+Comment=Disabled — one instance via /usr/local/bin/ps4-pasystray only
+Exec=/usr/local/bin/ps4-pasystray
+Hidden=true
+X-GNOME-Autostart-enabled=false
+Type=Application
+EOF
+cat >/home/psxita/.config/autostart/pasystray.desktop <<'EOF'
+[Desktop Entry]
+Name=PulseAudio System Tray
+Hidden=true
+X-GNOME-Autostart-enabled=false
+Type=Application
+EOF
+chown psxita:psxita /home/psxita/.config/autostart/pasystray.desktop 2>/dev/null || true
+# JWM StartupCommand: bare pasystray → wrapper (every .jwmrc* profile)
+for j in /home/psxita/.jwmrc /home/psxita/.jwmrc-*; do
+  [ -f "$j" ] || continue
+  # Avoid double-wrapping
+  if grep -qE '[[:space:]]pasystray( |&|<|$)' "$j" \
+    && ! grep -q '/usr/local/bin/ps4-pasystray' "$j"; then
+    sed -i -E 's#(^|[[:space:]])pasystray(&amp;|&)?#\1/usr/local/bin/ps4-pasystray\2#g' "$j"
+  fi
+  chown psxita:psxita "$j" 2>/dev/null || true
+done
+# Live prune: keep oldest pasystray, kill the rest
+if command -v pgrep >/dev/null 2>&1; then
+  _pids=$(pgrep -u psxita -x pasystray 2>/dev/null || true)
+  _keep=$(printf '%s\n' $_pids | awk 'NR==1{print; exit}')
+  for _p in $_pids; do
+    [ -n "$_keep" ] && [ "$_p" = "$_keep" ] && continue
+    kill -9 "$_p" 2>/dev/null || true
+  done
+  unset _pids _keep _p
+fi
+
+# One nm-applet only — same rule as pasystray (xdg + bare JWM stack N Wi‑Fi icons)
+step "single-instance nm-applet (tray Wi‑Fi icon)"
+mkdir -p /etc/xdg/autostart /home/psxita/.config/autostart /usr/local/bin /usr/local/share/ps4
+for src in "$HDD/ps4-nm-applet.sh" /usr/local/share/ps4/ps4-nm-applet.sh \
+  "$(dirname "$0")/ps4-nm-applet.sh"; do
+  [ -f "$src" ] || continue
+  install -m755 "$src" /usr/local/bin/ps4-nm-applet
+  cp -f "$src" /usr/local/share/ps4/ps4-nm-applet.sh 2>/dev/null || true
+  cp -f "$src" "$HDD/ps4-nm-applet.sh" 2>/dev/null || true
+  break
+done
+if [ ! -x /usr/local/bin/ps4-nm-applet ]; then
+  cat >/usr/local/bin/ps4-nm-applet <<'WRAP'
+#!/bin/bash
+set -euo pipefail
+uid="$(id -u)"
+[[ -x /usr/bin/nm-applet ]] || exit 0
+pgrep -u "$uid" -x nm-applet >/dev/null 2>&1 && exit 0
+lock="${XDG_RUNTIME_DIR:-/tmp}/ps4-nm-applet.lock"
+exec 9>"$lock"
+flock -n 9 || exit 0
+pgrep -u "$uid" -x nm-applet >/dev/null 2>&1 && exit 0
+exec /usr/bin/nm-applet "$@"
+WRAP
+  chmod 755 /usr/local/bin/ps4-nm-applet
+fi
+if [ -f /etc/xdg/autostart/nm-applet.desktop ] \
+  && ! grep -q 'Hidden=true' /etc/xdg/autostart/nm-applet.desktop 2>/dev/null; then
+  cp -a /etc/xdg/autostart/nm-applet.desktop \
+    /etc/xdg/autostart/nm-applet.desktop.bak-dual-tray 2>/dev/null || true
+fi
+cat >/etc/xdg/autostart/nm-applet.desktop <<'EOF'
+[Desktop Entry]
+Name=Network
+Comment=Disabled — one instance via /usr/local/bin/ps4-nm-applet only
+Exec=/usr/local/bin/ps4-nm-applet
+Hidden=true
+X-GNOME-Autostart-enabled=false
+Type=Application
+EOF
+cat >/home/psxita/.config/autostart/nm-applet.desktop <<'EOF'
+[Desktop Entry]
+Name=Network
+Hidden=true
+X-GNOME-Autostart-enabled=false
+Type=Application
+EOF
+chown psxita:psxita /home/psxita/.config/autostart/nm-applet.desktop 2>/dev/null || true
+# JWM StartupCommand: bare nm-applet → wrapper (every .jwmrc* profile)
+for j in /home/psxita/.jwmrc /home/psxita/.jwmrc-*; do
+  [ -f "$j" ] || continue
+  if grep -qE '[[:space:]]nm-applet( |&|<|$)' "$j" \
+    && ! grep -q '/usr/local/bin/ps4-nm-applet' "$j"; then
+    sed -i -E 's#(^|[[:space:]])nm-applet(&amp;|&)?#\1/usr/local/bin/ps4-nm-applet\2#g' "$j"
+  fi
+  chown psxita:psxita "$j" 2>/dev/null || true
+done
+# Live prune: keep oldest nm-applet, kill the rest (tray UI only — not NetworkManager)
+if command -v pgrep >/dev/null 2>&1; then
+  _pids=$(pgrep -u psxita -x nm-applet 2>/dev/null || true)
+  _keep=$(printf '%s\n' $_pids | awk 'NR==1{print; exit}')
+  for _p in $_pids; do
+    [ -n "$_keep" ] && [ "$_p" = "$_keep" ] && continue
+    kill -9 "$_p" 2>/dev/null || true
+  done
+  unset _pids _keep _p
+fi
+
+# Combo KB/mouse dock: drop Consumer Control fake pointer; force us,ua
+step "xorg hid-combo + us,ua"
+mkdir -p /etc/X11/xorg.conf.d
+for src in "$HDD/40-ps4-hid-combo.conf" /usr/local/share/ps4/40-ps4-hid-combo.conf; do
+  [ -f "$src" ] || continue
+  cp -f "$src" /etc/X11/xorg.conf.d/40-ps4-hid-combo.conf
+  break
+done
+if [ ! -f /etc/X11/xorg.conf.d/40-ps4-hid-combo.conf ]; then
+  cat >/etc/X11/xorg.conf.d/40-ps4-hid-combo.conf <<'EOF'
+Section "InputClass"
+    Identifier "PS4 ignore HID Consumer Control"
+    MatchProduct "Consumer Control"
+    Option "Ignore" "true"
+EndSection
+Section "InputClass"
+    Identifier "PS4 ignore System Control noise"
+    MatchProduct "System Control"
+    Option "Ignore" "true"
+EndSection
+Section "InputClass"
+    Identifier "PS4 libinput pointer accel"
+    MatchIsPointer "on"
+    MatchDevicePath "/dev/input/event*"
+    Driver "libinput"
+    Option "AccelSpeed" "-0.5"
+    Option "AccelProfile" "flat"
+EndSection
+Section "InputClass"
+    Identifier "PS4 system keyboard us,ua"
+    MatchIsKeyboard "on"
+    Option "XkbLayout" "us,ua"
+    Option "XkbOptions" "grp:alt_shift_toggle,grp_led:scroll"
+EndSection
+EOF
+fi
+
+step "xinitrc"
+if [ ! -f /home/psxita/.xinitrc ] || ! grep -qE 'jwm|mate|openbox' /home/psxita/.xinitrc 2>/dev/null; then
+  if [ -x /usr/bin/mate-session ]; then
+    printf '%s\n' '#!/bin/sh' 'exec mate-session >/tmp/mate-session.log 2>&1' >/home/psxita/.xinitrc
+  else
+    printf '%s\n' '#!/bin/sh' 'exec jwm >/tmp/jwm-session.log 2>&1' >/home/psxita/.xinitrc
+  fi
+  chmod 755 /home/psxita/.xinitrc
+  chown psxita:psxita /home/psxita/.xinitrc
+fi
+
+# Keep getty override for rescue, but do NOT restart getty on tty1 before X —
+# launch script stops tty1 + recovery tty2/tty3 (active recovery steals seat0 input).
+step "getty@tty1 override on disk (not started)"
+[ -d /etc/systemd/system/getty@tty1.service.d ] || mkdir -p /etc/systemd/system/getty@tty1.service.d
+AG=/sbin/agetty
+[ -x /usr/bin/agetty ] && AG=/usr/bin/agetty
+cat >/etc/systemd/system/getty@tty1.service.d/override.conf <<EOF
+[Service]
+ExecStart=
+ExecStart=-$AG --autologin psxita --noclear %I \$TERM
+Type=idle
+Restart=always
+RestartSec=1
+EOF
+sctl daemon-reload
+
+rm -f /run/user/1000/ps4-startx-attempted /tmp/ps4-startx-attempted-1000 2>/dev/null || true
+
+# Proven desktop launch
+step "launch desktop (root X + jwm)"
+if [ -x /usr/local/sbin/ps4-desktop-launch.sh ]; then
+  /usr/local/sbin/ps4-desktop-launch.sh >>"$HDD/ps4-desktop-start.log" 2>&1 \
+    && step "ready desktop launched xbin=$XBIN" \
+    || step "desktop-launch FAILED xbin=$XBIN"
+elif [ -x "$HDD/ps4-desktop-launch.sh" ]; then
+  bash "$HDD/ps4-desktop-launch.sh" >>"$HDD/ps4-desktop-start.log" 2>&1 \
+    && step "ready desktop launched xbin=$XBIN" \
+    || step "desktop-launch FAILED xbin=$XBIN"
+else
+  step "MISSING ps4-desktop-launch.sh"
+fi
+
+sync 2>/dev/null || true
+exit 0

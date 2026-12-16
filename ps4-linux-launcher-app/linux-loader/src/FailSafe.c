@@ -29,13 +29,13 @@ static int failSafeEnsureParentDir(const char *filePath) {
       continue;
     }
     *p = '\0';
-    if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
+    if (mkdir(dir, 0777) != 0 && errno != EEXIST) {
       *p = '/';
       continue;
     }
     *p = '/';
   }
-  if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
+  if (mkdir(dir, 0777) != 0 && errno != EEXIST) {
     return -1;
   }
   return 0;

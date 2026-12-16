@@ -78,9 +78,14 @@ public enum LinuxInstallDetectLogic {
             if let meta {
                 if readMetaField(meta, key: "install_complete") == "1" {
                     complete = true
+                } else if !meta.contains("install_complete"), meta.count < 128,
+                          (meta.contains("psxitarch") || meta.contains("arch") || meta.contains("installed")) {
+                    complete = true
                 }
                 if let d = readMetaField(meta, key: "distro") {
                     fromMarkers.distro = d
+                } else if meta.contains("psxitarch") {
+                    fromMarkers.distro = "psxitarch"
                 }
                 if let gbStr = readMetaField(meta, key: "arch_gb"), let gb = Int(gbStr) {
                     fromMarkers.metaArchGb = gb

@@ -1,0 +1,20 @@
+---
+description: Always verify PS4 desktop/HDMI claims with Lightshot screenshots
+alwaysApply: true
+---
+
+# Lightshot — always check yourself
+
+After any change that affects **what the TV shows** (wallpaper, desktop icons, JWM tray, splash, black screen, input, Bluetooth UI):
+
+1. Capture with Lightshot (not fb0 alone — `amdgpudrmfb` is often black while HDMI is fine):
+
+```bash
+export PATH="/Users/Shared/dev/ps4-linux-pro/tools/bin:$HOME/.local/bin:$PATH"
+swift tools/ps4-linux-remote.swift screenshot --host 10.0.1.11 tmp/ps4-hdmi-screenshot.png
+```
+
+2. **Read the PNG** (vision) before telling the user it worked.
+3. Do not thrash `pcmanfm`/jwm between capture and claim — that blanks the wallpaper (`desktop_bg=#000000`).
+
+Prefer `/tmp/lightshot-now.png` on the console (`scripts/linux-postinstall/ps4-hdmi-screenshot.sh`). Fallback order is already in `ps4-linux-remote.swift screenshot`.

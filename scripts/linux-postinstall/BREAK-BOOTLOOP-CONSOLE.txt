@@ -1,0 +1,36 @@
+# On the PS4 (boot-loop screen): plug USB keyboard
+#   Ctrl+C          (stop startx if it's retrying)
+#   — or — Ctrl+Alt+F2 then login root
+#
+# Paste this as root (one block):
+
+mount -o remount,rw,errors=continue /
+systemctl stop getty@tty1.service
+pkill -9 Xorg; pkill -9 startx; pkill -9 xinit
+umask 000
+mkdir -p /home/psxita/.local/share/xorg /tmp /tmp/psxita-xdg/share/xorg
+chmod 1777 /tmp /home/psxita/.local/share/xorg
+chown -R psxita:psxita /home/psxita
+rm -f /home/psxita/.Xauthority* /home/psxita/.local/share/xorg/Xorg.* /tmp/Xorg.* /tmp/serverauth.*
+install -m 600 -o psxita -g psxita /dev/null /home/psxita/.Xauthority
+printf '%s\n' '#!/bin/sh' 'exec /usr/bin/X -nolisten tcp -logfile /tmp/Xorg.0.log "$@"' >/home/psxita/.xserverrc
+chmod 755 /home/psxita/.xserverrc; chown psxita:psxita /home/psxita/.xserverrc
+cp -a /home/psxita/.xserverrc /etc/X11/xinit/xserverrc
+# stop infinite startx:
+sed -i -E 's/^[[:space:]]*startx/# startx/' /home/psxita/.bash_profile /home/psxita/.profile 2>/dev/null
+grep -q ps4-startx-once /home/psxita/.bash_profile 2>/dev/null || echo '[[ -f ~/.ps4-startx-once ]] && source ~/.ps4-startx-once' >>/home/psxita/.bash_profile
+cat >/home/psxita/.ps4-startx-once <<'EOF'
+[[ -z $DISPLAY && $(tty) == /dev/tty1 ]] || return 0
+M=/tmp/ps4-startx-once; [[ -f $M ]] && { echo startx already tried; return 0; }
+touch $M; export XDG_DATA_HOME=/tmp/psxita-xdg/share
+startx -- -logfile /tmp/Xorg.0.log || echo STARTX_FAILED
+EOF
+chown psxita:psxita /home/psxita/.ps4-startx-once /home/psxita/.bash_profile
+chmod 755 /home/psxita/.ps4-startx-once
+sed -i 's/errors=remount-ro/errors=continue/g' /etc/fstab
+systemctl start getty@tty1.service
+# optional net:
+systemctl start sshd NetworkManager 2>/dev/null; dhcpcd &
+
+# If /ps4hdd is mounted and has the full script instead:
+#   bash /ps4hdd/system/boot/break-xorg-bootloop-ps4.sh

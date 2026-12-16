@@ -21,9 +21,17 @@ static constexpr const char *kArchImgPaths[] = {
 static constexpr const char *kHomeScanDir = "/user/home";
 
 // Homebrew often cannot open /user/home or /user/system/boot — prefer app-writable /data/linux/boot.
+// Some installs wrote `.meta.txt` / arch-marker; accept all known names.
 static constexpr const char *kInstallMetaPaths[] = {
     "/data/linux/boot/ps4-linux-installed.meta",
+    "/data/linux/boot/ps4-linux-installed.meta.txt",
     "/user/system/boot/ps4-linux-installed.meta",
+    "/user/system/boot/ps4-linux-installed.meta.txt",
+};
+
+static constexpr const char *kArchMarkerPaths[] = {
+    "/data/linux/boot/ps4-linux-arch-marker.txt",
+    "/user/system/boot/ps4-linux-arch-marker.txt",
 };
 
 static constexpr const char *kInstallStatusPaths[] = {
@@ -80,22 +88,50 @@ bool installStatusIndicatesComplete(const std::string &status) {
          status.find("install_complete=1") != std::string::npos;
 }
 
+bool metaLooksComplete(const std::string &meta) {
+  if (meta.empty()) {
+    return false;
+  }
+  std::string completeVal;
+  if (readMetaField(meta, "install_complete", &completeVal) && completeVal == "1") {
+    return true;
+  }
+  // Short marker files (e.g. "psxitarch" / "installed") without key=value.
+  if (meta.find("install_complete") == std::string::npos && meta.size() < 128) {
+    if (meta.find("psxitarch") != std::string::npos || meta.find("arch") != std::string::npos ||
+        meta.find("installed") != std::string::npos) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void applyDistroFromMeta(const std::string &meta, LinuxInstallState *out) {
+  if (out == nullptr || meta.empty()) {
+    return;
+  }
+  if (!readMetaField(meta, "distro", &out->distro)) {
+    if (meta.find("psxitarch") != std::string::npos) {
+      out->distro = "psxitarch";
+    } else if (meta.find("ubuntu") != std::string::npos) {
+      out->distro = "ubuntu";
+    }
+  }
+  std::string gbStr;
+  if (readMetaField(meta, "arch_gb", &gbStr)) {
+    out->metaArchGb = std::atoi(gbStr.c_str());
+  }
+  if (out->distro.empty()) {
+    out->distro = "psxitarch";
+  }
+}
+
 bool fillReadyFromMetaStatus(const std::string &meta, const std::string &status, LinuxInstallState *out) {
   if (out == nullptr) {
     return false;
   }
-  bool complete = false;
-  if (!meta.empty()) {
-    std::string completeVal;
-    if (readMetaField(meta, "install_complete", &completeVal) && completeVal == "1") {
-      complete = true;
-    }
-    (void)readMetaField(meta, "distro", &out->distro);
-    std::string gbStr;
-    if (readMetaField(meta, "arch_gb", &gbStr)) {
-      out->metaArchGb = std::atoi(gbStr.c_str());
-    }
-  }
+  bool complete = metaLooksComplete(meta);
+  applyDistroFromMeta(meta, out);
   if (!complete && !status.empty() && installStatusIndicatesComplete(status)) {
     complete = true;
   }
@@ -106,6 +142,9 @@ bool fillReadyFromMetaStatus(const std::string &meta, const std::string &status,
   out->archImgPath = kArchImgPaths[0];
   if (out->metaArchGb >= 50) {
     out->archImgSizeGb = out->metaArchGb;
+  }
+  if (out->distro.empty()) {
+    out->distro = "psxitarch";
   }
   return true;
 }
@@ -177,10 +216,17 @@ void mirrorInstallMeta(const LinuxInstallState &state) {
   if (!state.IsReady()) {
     return;
   }
-  if (fileExists(kInstallMetaPaths[0]) || fileExists(kInstallMetaPaths[1])) {
+  bool anyReadable = false;
+  for (const char *path : kInstallMetaPaths) {
+    if (fileExists(path)) {
+      anyReadable = true;
+      break;
+    }
+  }
+  if (anyReadable) {
     return;
   }
-  const int gb = state.metaArchGb > 0 ? state.metaArchGb : state.archImgSizeGb;
+  const int gb = state.metaArchGb > 0 ? state.metaArchGb : (state.archImgSizeGb > 0 ? state.archImgSizeGb : 100);
   const char *distro = state.distro.empty() ? "psxitarch" : state.distro.c_str();
   char meta[192];
   std::snprintf(meta, sizeof(meta), "distro=%s\narch_gb=%d\ninstall_complete=1\n", distro, gb);
@@ -202,30 +248,51 @@ LinuxInstallState DetectLinuxInstallOnHdd() {
   if (!resolveArchImgPath(&archPath, &archBytes) || archBytes < 0) {
     std::string meta;
     std::string status;
+    std::string marker;
     const bool hasMeta =
         readFirstExistingText(kInstallMetaPaths, sizeof(kInstallMetaPaths) / sizeof(kInstallMetaPaths[0]), &meta);
     const bool hasStatus = readFirstExistingText(kInstallStatusPaths,
                                                  sizeof(kInstallStatusPaths) / sizeof(kInstallStatusPaths[0]), &status);
-    if (fillReadyFromMetaStatus(meta, status, &out)) {
-      APP_LOG_INFO("Install detect: ready from /data/linux/boot markers (Arch.img on HDD — app cannot stat /user/home)");
+    const bool hasMarker =
+        readFirstExistingText(kArchMarkerPaths, sizeof(kArchMarkerPaths) / sizeof(kArchMarkerPaths[0]), &marker);
+    if (!hasMeta && hasMarker) {
+      meta = marker;
+    }
+    if (fillReadyFromMetaStatus(meta, status, &out) ||
+        (hasMarker && fillReadyFromMetaStatus(marker, status, &out))) {
+      APP_LOG_INFO("Install detect: ready from boot markers (Arch.img not statted by Orbis app)");
       const int showGb = (out.metaArchGb > 0) ? out.metaArchGb : out.archImgSizeGb;
       const char *distro = out.distro.empty() ? "psxitarch" : out.distro.c_str();
       char buf[240];
       std::snprintf(buf, sizeof(buf),
-                    "Linux partition ready: %s on internal HDD (%d GB) — boot OK (image not visible to Orbis app)",
+                    "Linux ready: %s on internal HDD (%d GB) — Run from menu (image may be hidden to Orbis)",
                     distro, showGb > 0 ? showGb : 100);
       out.summaryLine = buf;
+      mirrorInstallMeta(out);
       return out;
     }
-    if (hasMeta || hasStatus) {
-      out.summaryLine = "Install meta on PS4 HDD but Linux partition file missing — run Setup new";
+    if (hasMeta || hasStatus || hasMarker) {
+      out.summaryLine = "Install markers present but incomplete — Refresh or Setup new";
       out.level = LinuxInstallLevel::Partial;
-      APP_LOG_WARN("Install detect: incomplete meta/status without Arch.img");
+      applyDistroFromMeta(meta.empty() ? marker : meta, &out);
+      APP_LOG_WARN("Install detect: incomplete meta/status/marker without Arch.img (meta=%d status=%d marker=%d)",
+                   hasMeta ? 1 : 0, hasStatus ? 1 : 0, hasMarker ? 1 : 0);
       return out;
     }
     if (access(kArchImgPaths[0], F_OK) == 0) {
       APP_LOG_WARN("Install detect: %s exists but size unreadable (errno %d)", kArchImgPaths[0], errno);
+      // Exists but unreadable size — treat as installed (psxitarch) so UI shows Run, not Install.
+      out.level = LinuxInstallLevel::Ready;
+      out.distro = "psxitarch";
+      out.archImgPath = kArchImgPaths[0];
+      out.summaryLine = "Linux ready: psxitarch (Arch.img present) — Run from menu";
+      mirrorInstallMeta(out);
+      return out;
     }
+    // GoldHEN FTP often sees Arch.img while the title sandbox cannot open /user/home.
+    // Prefer never showing "No Linux partition" when boot stack is present — UI should offer Boot.
+    APP_LOG_WARN("Install detect: no Arch.img/meta/status/marker readable (errno=%d) — check /data/linux/boot markers",
+                 errno);
     out.summaryLine = "No Linux partition on PS4 HDD (Arch.img not on /user/home)";
     return out;
   }
@@ -243,13 +310,16 @@ LinuxInstallState DetectLinuxInstallOnHdd() {
 
   std::string meta;
   if (readFirstExistingText(kInstallMetaPaths, sizeof(kInstallMetaPaths) / sizeof(kInstallMetaPaths[0]), &meta)) {
-    (void)readMetaField(meta, "distro", &out.distro);
-    std::string gbStr;
-    if (readMetaField(meta, "arch_gb", &gbStr)) {
-      out.metaArchGb = std::atoi(gbStr.c_str());
+    applyDistroFromMeta(meta, &out);
+    if (metaLooksComplete(meta)) {
+      out.level = LinuxInstallLevel::Ready;
     }
-    std::string complete;
-    if (readMetaField(meta, "install_complete", &complete) && complete == "1") {
+  }
+  std::string marker;
+  if (out.distro.empty() &&
+      readFirstExistingText(kArchMarkerPaths, sizeof(kArchMarkerPaths) / sizeof(kArchMarkerPaths[0]), &marker)) {
+    applyDistroFromMeta(marker, &out);
+    if (metaLooksComplete(marker)) {
       out.level = LinuxInstallLevel::Ready;
     }
   }
@@ -295,8 +365,12 @@ bool WipeLinuxInstallForReinstall() {
       "/user/home/Arch.img",
       "/user/system/boot/install-status.txt",
       "/user/system/boot/ps4-linux-installed.meta",
+      "/user/system/boot/ps4-linux-installed.meta.txt",
       "/data/linux/boot/install-status.txt",
       "/data/linux/boot/ps4-linux-installed.meta",
+      "/data/linux/boot/ps4-linux-installed.meta.txt",
+      "/data/linux/boot/ps4-linux-arch-marker.txt",
+      "/user/system/boot/ps4-linux-arch-marker.txt",
       "/data/linux/boot/ps4-linux-launch-intent.txt",
       "/user/system/boot/ps4-linux-launch-intent.txt",
   };

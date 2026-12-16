@@ -1,0 +1,21 @@
+---
+description: Never ignore any line the user writes in chat
+alwaysApply: true
+---
+
+# Never ignore user lines
+
+Every line the user writes in a message is an instruction. Do not drop, skip, defer, or “prioritize away” any of them.
+
+## Required
+
+- Treat **each distinct ask / constraint / check** in the message as mandatory work in that turn (or start it immediately if blocked).
+- If the message has multiple parts (e.g. “retry FTP” **and** “make a rule”), do **all** of them before ending the turn.
+- Side asks count: “also check SSH”, “don’t ignore …”, typos that name a real bug — handle them, don’t only answer the loudest line.
+- If something cannot be done yet (FTP down, missing file), say so **for that specific item** — do not silently omit it.
+
+## Forbidden
+
+- Answering only the first / easiest request and ignoring the rest
+- Bundling several asks into one vague reply that leaves some undone
+- “I’ll do X later” for something the user asked in the same message unless blocked; then state the blocker and keep polling/retrying when that was the ask

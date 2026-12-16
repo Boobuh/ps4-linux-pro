@@ -45,26 +45,64 @@ mv "${APPIMAGE}.part" "$APPIMAGE"
 chmod +x "$APPIMAGE"
 chown "$CURSOR_USER:$CURSOR_USER" "$APPIMAGE"
 
-cat >"$BIN_DIR/cursor" <<EOF
+# Prefer repo single-instance wrapper when present
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+if [[ -f "$SCRIPT_DIR/ps4-cursor.sh" ]]; then
+  install -m755 "$SCRIPT_DIR/ps4-cursor.sh" /usr/local/bin/ps4-cursor
+fi
+cat >"$BIN_DIR/cursor" <<'EOF'
 #!/bin/bash
-exec "$APPIMAGE" --no-sandbox "\$@" >/dev/null 2>&1 &
+exec /usr/local/bin/ps4-cursor "$@"
 EOF
 chmod +x "$BIN_DIR/cursor"
 chown "$CURSOR_USER:$CURSOR_USER" "$BIN_DIR/cursor"
+# Ensure wrapper exists even without sibling script (reinstall path)
+if [[ ! -x /usr/local/bin/ps4-cursor ]]; then
+  cat >/usr/local/bin/ps4-cursor <<EOF
+#!/bin/bash
+exec "$APPIMAGE" --no-sandbox --disable-gpu-sandbox --disable-dev-shm-usage "\$@" >/dev/null 2>&1 &
+EOF
+  chmod 755 /usr/local/bin/ps4-cursor
+fi
+
+PIXMAP_DIR="$HOME_DIR/.local/share/pixmaps"
+mkdir -p "$PIXMAP_DIR"
+CURSOR_ICON="$PIXMAP_DIR/cursor.png"
+# Prefer real AppImage artwork over theme name "cursor" (Papirus maps that to a gear)
+runuser -u "$CURSOR_USER" -- bash -c "
+  tmp=\$(mktemp -d)
+  cd \"\$tmp\"
+  '$APPIMAGE' --appimage-extract 'usr/share/icons/hicolor/256x256/apps/cursor.png' >/dev/null 2>&1 || true
+  '$APPIMAGE' --appimage-extract 'co.anysphere.cursor.png' >/dev/null 2>&1 || true
+  src=\$(find . -name 'cursor.png' -o -name 'co.anysphere.cursor.png' 2>/dev/null | head -1)
+  [[ -n \"\$src\" ]] && cp -f \"\$src\" '$CURSOR_ICON'
+  rm -rf \"\$tmp\"
+" || true
+[[ -s "$CURSOR_ICON" ]] || CURSOR_ICON=cursor
+chown -R "$CURSOR_USER:$CURSOR_USER" "$PIXMAP_DIR" 2>/dev/null || true
 
 cat >"$DESKTOP_DIR/cursor.desktop" <<EOF
 [Desktop Entry]
 Name=Cursor
 Comment=AI IDE
-Exec=$APPIMAGE --no-sandbox %F
+Exec=/usr/local/bin/ps4-cursor %F
+Icon=$CURSOR_ICON
 Terminal=false
 Type=Application
 Categories=Development;IDE;
 StartupWMClass=Cursor
+StartupNotify=true
 EOF
 chown "$CURSOR_USER:$CURSOR_USER" "$DESKTOP_DIR/cursor.desktop"
+# Desktop shortcut too
+mkdir -p "$HOME_DIR/Desktop"
+cp -f "$DESKTOP_DIR/cursor.desktop" "$HOME_DIR/Desktop/Cursor.desktop"
+chmod 755 "$HOME_DIR/Desktop/Cursor.desktop"
+chown "$CURSOR_USER:$CURSOR_USER" "$HOME_DIR/Desktop/Cursor.desktop"
 
 grep -q '.local/bin' "$HOME_DIR/.bashrc" 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$PATH"' >>"$HOME_DIR/.bashrc"
 
-echo "OK — log in as $CURSOR_USER, open Terminal or app menu: cursor"
-echo "First launch may be slow on PS4 (Electron). Use --no-sandbox if needed."
+echo "OK — log in as $CURSOR_USER (same desktop user)."
+echo "Launch: Desktop Cursor icon, menu, or: ps4-cursor / cursor"
+echo "Single-instance wrapper; earlyoom prefers killing Cursor under pressure."
+echo "Note: Arch.img still wants offline fsck when Orbis FTP is available."

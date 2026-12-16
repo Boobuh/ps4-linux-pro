@@ -1,0 +1,18 @@
+# Never change the PS4 desktop wallpaper
+
+## Forbidden
+
+- Forcing `/home/psxita/wallpapers/ubuntu.png` or any Ubuntu stock wallpaper
+- Rewriting `wallpaper=` / `wallpaper0=` in pcmanfm conf to a “default” path
+- `pcmanfm --set-wallpaper=...` unless the user explicitly asked to change the wallpaper
+- Overwriting `desktop-items-0.conf` wholesale in a way that replaces the wallpaper path
+
+## Required
+
+- Canonical user wallpaper: **`/home/psxita/.icons/jwm/wallpsxita.png`** (fallback `wallpsxita2.png`)
+- Scripts may only: keep existing `wallpaper=` if set and non-ubuntu; un-black `desktop_bg`; restore stock **PSXITA** wall if path is missing/ubuntu/black
+- After any desktop/pcmanfm change: Lightshot and confirm the wall is still PSXITA art, not Ubuntu purple/orange
+
+## Why
+
+2026-12-16: `ensure_wallpaper` kept stomping the user’s PSXITA wall with ubuntu.png. User rule: never again.

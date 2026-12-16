@@ -41,3 +41,7 @@ tmp/
 **/eboot-test.bin
 **/eboot-fself-test.bin*
 **/stage12*
+
+# Raw framebuffer dumps (regenerate from PNG / generate-boot-splash)
+assets/boot-splash/*.fbraw
+assets/boot-splash/frames/*.fbraw

@@ -17,7 +17,8 @@ struct LinuxBootConfig {
   PayloadProfile payload = PayloadProfile::Auto;
   InstallTarget installTarget = InstallTarget::InternalHdd;
   int archGb = kArchGbDefault;
-  bool verboseBoot = true;
+  /// Default OFF — verbose (loglevel=7/ignore_loglevel) paints spaghetti on HDMI fbcon.
+  bool verboseBoot = false;
   SouthbridgeKind southbridgeOverride = SouthbridgeKind::Unknown;
 
   static constexpr const char *kConfigPath = "/data/linux/boot/ps4-linux-config.json";

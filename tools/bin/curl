@@ -1,0 +1,13 @@
+#!/bin/sh
+# Prefer system curl when PATH is broken (agent/sandbox).
+if [ -x /usr/bin/curl ]; then
+  exec /usr/bin/curl "$@"
+fi
+if [ -x /opt/homebrew/opt/curl/bin/curl ]; then
+  exec /opt/homebrew/opt/curl/bin/curl "$@"
+fi
+if [ -x /usr/local/opt/curl/bin/curl ]; then
+  exec /usr/local/opt/curl/bin/curl "$@"
+fi
+echo "curl: not found" >&2
+exit 127

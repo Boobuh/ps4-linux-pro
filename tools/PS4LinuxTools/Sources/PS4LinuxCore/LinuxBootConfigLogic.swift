@@ -18,7 +18,7 @@ public enum LinuxBootConfigLogic {
         public init(
             vramMb: Int = 1024,
             archGb: Int = archGbDefault,
-            verboseBoot: Bool = true,
+            verboseBoot: Bool = false,
             payload: String = "auto",
             installTarget: String = "internal_hdd"
         ) {
@@ -92,9 +92,10 @@ public enum LinuxBootConfigLogic {
     private static func readBoolField(_ raw: String, key: String) -> Bool? {
         let needle = "\"\(key)\":"
         guard let range = raw.range(of: needle) else { return nil }
-        let tail = raw[range.upperBound...]
-        if tail.hasPrefix("true") { return true }
-        if tail.hasPrefix("false") { return false }
+        var p = raw[range.upperBound...]
+        while p.first == " " || p.first == "\t" { p = p.dropFirst() }
+        if p.hasPrefix("true") { return true }
+        if p.hasPrefix("false") { return false }
         return nil
     }
 

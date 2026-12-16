@@ -1,0 +1,34 @@
+---
+description: Never break PS4 Arch Wi‑Fi/SSH from heal or boot scripts
+alwaysApply: true
+---
+
+# PS4 network fail-safe (never-again)
+
+Live Arch SSH dying mid-session is worse than a noisy journal. When editing **heal**, **dual-net**, **apply-pending**, or initramfs heal:
+
+**No boot-time SSH:** never start dropbear / `ps4-initramfs-ssh` / `ps4-early-ssh` during initramfs or Arch early boot. Mask leftovers in heal.
+
+## Forbidden while any global IPv4 exists (or SSH may be up)
+
+- `pkill` / `killall` of `dhcpcd`, `NetworkManager`, `wpa_supplicant`, `dhclient`
+- `systemctl mask` or `systemctl stop --now` on those units
+- `ip addr flush` on an iface that already has a global IPv4
+- `nmcli connection modify` on a **currently active** Wi‑Fi/Ethernet profile (forces reconnect → drops SSH)
+- `nmcli device disconnect`, `nmcli networking off`, `nmcli radio wifi off`
+- `pacman -Sy` / `-Syu` inside heal or early boot oneshots
+
+## Allowed
+
+- `systemctl enable` / `disable` **without** `--now` (next boot only)
+- `nmcli` connect **only** if device state is not already `connected` and **no** global IPv4 yet
+- File edits under `/etc` (smb.conf, systemd drop-ins, chmod)
+- Copy scripts to HDD / initramfs for the **next** Boot
+
+## Shared helpers
+
+Source `scripts/lib/ps4-net-failsafe.sh` (also shipped as `/usr/local/lib/ps4-net-failsafe.sh` / `/ps4hdd/system/boot/ps4-net-failsafe.sh`).
+
+## Agent ops on a live console
+
+Prefer **upload files only**. Do not run heal/dual-net live over SSH unless the user explicitly asks and accepts a possible reconnect. After Orbis button reboot, push via GoldHEN FTP, then Boot.

@@ -39,13 +39,13 @@ static void ensureLogParentDir(const char *filePath) {
       continue;
     }
     *p = '\0';
-    if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
+    if (mkdir(dir, 0777) != 0 && errno != EEXIST) {
       *p = '/';
       continue;
     }
     *p = '/';
   }
-  (void)mkdir(dir, 0755);
+  (void)mkdir(dir, 0777);
 }
 
 static void appendLineToPath(const char *path, const char *line) {

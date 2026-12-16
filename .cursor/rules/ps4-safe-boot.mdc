@@ -1,0 +1,30 @@
+---
+description: Durable safe-boot / LKG / watchdog — never leave PS4 needing 15s power hold
+alwaysApply: true
+---
+
+# PS4 safe-boot (durable)
+
+## Why the 15s power hold happened
+
+1. Initramfs had **no `/bin/sleep`** → splash/watchdog CPU-spun → HDMI “no signal”.
+2. Watchdog then could not **sysrq/reboot** → stuck until hard power.
+3. **Failsafe used `/run/failed`** which is wiped every boot → never restored last-known-good.
+4. Arch watchdog treated **sshd alone as success** → never marked a real desktop boot.
+
+## Required forever
+
+- Busybox applet symlinks including `sleep` (see `ps4-linux-sync.swift`).
+- **Early watchdog** starts at `emount /dev` (before UFS) — freeze must reboot Orbis without Ctrl+Alt+Del.
+- Post-UFS watchdog default **300s (5 min)**. Cancel via `/run/ps4-boot-watchdog-cancel` **and** UFS mirrors `/ps4hdd|data/.../ps4-boot-watchdog-cancel`, or `/run/ps4-boot-success` — **never** `/run/ps4-splash-stop`.
+- Before `switch_root`: **`ps4_watchdog_handoff_kill`** (durable cancel + SIGKILL). `/run` alone is replaced at switch_root — cancel-only is not enough. Leftover WD → `/bin/busybox` gone → spam → false-TIMEOUT → FAILED → LKG thrash (HDMI frozen on last splash, e.g. `booting… (15s)`).
+- WD must **self-exit 0** (no FAILED) when busybox/initramfs tools vanish, systemd root appears, sleep fails repeatedly, or durable cancel is set. Never bind `SLEEP="/bin/busybox sleep"`. Never call `/bin/busybox sleep|usleep` in the WD hot loop.
+- Arch unit is `WantedBy=sysinit.target`. Run `bash scripts/check-boot-watchdog-handoff.sh` after WD/snippet/paths changes.
+- Post-UFS watchdog writes **`ps4-boot-health`**: `BOOTING` → `SUCCESS` / `FAILED` / `PENDING_LKG`.
+- On `FAILED`/`BOOTING` leftover: restore LKG, verify copy with `cmp`, paint message, **reboot Orbis**. Cap with `ps4-boot-loop-count` (stop after 3).
+- If live already equals LKG and still failed: hard STOP (no reboot-loop).
+- Mirror health to `/data/linux/boot/ps4-boot-health` (GoldHEN FTP can read it).
+- **Never** overwrite `.known-good` from an unproven FTP upload — only Arch `failsafe success` (desktop up) updates LKG.
+- Desktop (Xorg/jwm) = success; SSH-only must **not** clear the watchdog (use `/run/ps4-ssh-hold` to pause).
+- **Never** let stale `ps4-NEED_REPAIR` override health `SUCCESS` (that LKG-wiped good uploads). Clear NEED_REPAIR on SUCCESS / Mac upload.
+- Soft reboot to Orbis often **unavailable** (no `/proc/sysrq-trigger`). After LKG restore, if reboot fails → **continue boot** (LKG already on disk); never hard-STOP the TV on “reboot failed”.

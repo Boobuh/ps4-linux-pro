@@ -3,7 +3,9 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
+#include "Graphics.h"
 #include "LinuxBootConfig.h"
 #include "LinuxInstallDetect.h"
 #include "PlatformDetect.h"
@@ -40,7 +42,15 @@ private:
   int m_MenuIndex;
 
   enum class SubScreen { None, PickInstallGb, PickVram, PickKernel, AdjustInstallGb, ConfirmReinstall };
-  enum class MainMenuAction { PrimaryLaunch, NewInstallWipe, InstallGb, Vram, DownloadKernel, Refresh };
+  enum class MainMenuAction {
+    PrimaryLaunch,
+    NewInstallWipe,
+    InstallGb,
+    Vram,
+    BootDisplay,
+    DownloadKernel,
+    Refresh
+  };
   SubScreen m_SubScreen;
   int m_PickerSelected;
   int m_ManualArchGb;
@@ -60,6 +70,17 @@ private:
   float LaunchProgress01() const;
   int RenderLaunchBlockUi();
   bool LaunchLinuxPayload(LaunchIntent intent);
+  /// Kept at 1.f — intro slide disabled (static menu).
+  float m_UiIntroT;
+  void TickUiIntro();
+  static float EaseOutCubic(float t);
+  /// Selection Y (snap only — no slide animation).
+  float m_SelectionHighlightY;
+  void TickSelectionHighlight(float targetY);
+  void ResetSelectionHighlight();
+  void DrawMenuRowsWithSlidingSelect(int menuX, int menuW, int rowY0, int rowStep,
+                                     const std::vector<std::string> &labels, int selectedIndex, Color fgHi,
+                                     Color fgDim);
 };
 
 #endif

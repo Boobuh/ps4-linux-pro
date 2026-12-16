@@ -9,8 +9,8 @@ ROOT_DEV="$(awk '$2=="/"{print $1; exit}' /proc/mounts)"
 [[ -n "$ROOT_DEV" ]] || { echo "no root device" >&2; exit 1; }
 echo "root device: $ROOT_DEV"
 
-if [[ -f /var/cache/pacman/pkg/e2fsprogs-*.pkg.tar.* ]]; then
-  pkg=(/var/cache/pacman/pkg/e2fsprogs-*.pkg.tar.*)
+pkg=(/var/cache/pacman/pkg/e2fsprogs-*.pkg.tar.*)
+if [[ -e "${pkg[0]:-}" ]]; then
   pacman -U --noconfirm "${pkg[0]}" 2>/dev/null || true
 elif [[ -f /tmp/e2fsprogs.pkg.tar.zst ]]; then
   pacman -U --noconfirm /tmp/e2fsprogs.pkg.tar.zst 2>/dev/null || true

@@ -1,0 +1,32 @@
+---
+description: macOS/Linux shell PATH — repo tools (docker, rg) on PATH
+alwaysApply: true
+---
+
+# Dev PATH in this repo
+
+When running **shell** commands (especially `| rg` on build logs), ensure PATH includes:
+
+- `tools/bin` (wrapper `rg`, `docker` symlinks)
+- `~/.local/bin` after `bash scripts/macos-install-ripgrep.sh` or `macos-install-docker-cli.sh`
+
+Before grepping logs in bash/zsh, either:
+
+```bash
+source scripts/lib/repo-path.sh
+```
+
+or prefix pipelines with explicit paths:
+
+```bash
+export PATH="/Users/Shared/dev/ps4-linux-pro/tools/bin:$HOME/.local/bin:$PATH"
+```
+
+Prefer the editor **Grep** tool for repo searches; use `rg` in the **terminal** only with `tools/bin` on PATH.
+
+One-time Mac setup:
+
+```bash
+bash scripts/macos-install-ripgrep.sh
+bash scripts/macos-setup-shell-path.sh
+```

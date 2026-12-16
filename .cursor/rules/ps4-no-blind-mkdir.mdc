@@ -1,0 +1,27 @@
+---
+description: Never mkdir/mknod/touch over existing paths — HDMI "File exists" is a bug
+globs: downloads/ps4-linux-baikal/**/*,scripts/**/ps4-*.sh,scripts/check-no-blind-mkdir.sh
+---
+
+# No blind mkdir / create
+
+## Forbidden
+
+- `mkdir -p /ps4hdd` (or any path) without an existence check first
+- Calling `mkdir` when `[ -e path ]` is already true (dir, file, mount, device)
+- Unquoted `case $* in` — ash dies on args like `paint ok: … (8294400)` with
+  `syntax error: unexpected word (expecting ")")`
+
+## Required
+
+- Use **`ps4_ensure_dir` / `ps4_mkdir` / `ps4_mkdir_p` / `ps4_ensure_file` / `ps4_ensure_node`** from
+  `/bin/ps4-boot-paths.sh` (source with `PS4_BOOT_PATHS_SOURCED=1`).
+- Fallback one-liner only: `[ -e "$d" ] || mkdir -p "$d" >/dev/null 2>&1 || true`
+- **Every** overlay `mkdir -p` must be wrapper/guarded — `check-no-blind-mkdir.sh` fails otherwise
+- Always `case "$*" in` (quoted) in splash/status helpers
+- Run `bash scripts/check-no-blind-mkdir.sh` after editing overlay boot scripts
+
+## Why
+
+Busybox prints `mkdir: can't create directory '/ps4hdd': File exists` on HDMI.
+Unquoted `case $*` turns a successful paint log into a splash syntax crash → black console.

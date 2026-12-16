@@ -9,7 +9,8 @@ When Linux shows **JWM only**, **black XFCE**, **bus error** on `openbox`/`xfwm4
 3. On macOS:
 
 ```bash
-brew install e2fsprogs   # if needed
+# Optional on Mac (Homebrew): brew install e2fsprogs
+# Or run e2fsck inside a Linux Docker container on the .img file — Homebrew is not required for PS4 remote/SFTP work.
 img="$HOME/Desktop/Arch.img"
 hdiutil attach -imagekey diskimage-class=CRawDiskImage -nomount "$img"   # or: losetup on Linux
 # Note the loop/raw device, then:

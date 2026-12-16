@@ -1,0 +1,14 @@
+---
+description: Keep docs/PS4-BOOT-STATE.md WORKS/BREAKS accurate from hardware proof
+alwaysApply: true
+---
+
+# PS4 WORKS / BREAKS scoreboard
+
+Canonical live list: **`docs/PS4-BOOT-STATE.md`**.
+
+After a proven desktop/HDMI/input/boot outcome (especially Lightshot + physical KB/mouse):
+
+1. Update that file’s WORKS or BREAKS table (date + one-line evidence).
+2. Do not “fix” items listed under BREAKS without new hardware proof.
+3. Baikal Pro USB host driver name may still be `xhci_aeolia` — that is normal.

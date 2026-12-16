@@ -5,6 +5,14 @@
 <IconPath>/usr/share/icons/Papirus/22x22/panel</IconPath>
 <IconPath>/usr/share/jwm</IconPath>
 
+<!-- pcmanfm owns desktop icons + RMB context menu; JWM wallpaper is fallback only -->
+<StartupCommand>
+  pcmanfm --desktop &amp;
+  nm-applet &amp;
+  xset s off &amp;
+  xset -dpms &amp;
+</StartupCommand>
+
 <Desktops width="2" height="2">
   <Background type="image">/home/psxita/wallpapers/ubuntu.png</Background>
   <Desktop name="Workspace 1"/>
@@ -25,7 +33,8 @@
   <Clock format="%H:%M"/>
 </Tray>
 
-<RootMenu onroot="1" width="240" height="20">
+<!-- onroot 1+2 = LMB/MMB JWM menu; leave button 3 for pcmanfm desktop RMB -->
+<RootMenu onroot="12" width="240" height="20">
   <Program label="Files">pcmanfm</Program>
   <Program label="Terminal">xterm</Program>
   <Separator/>

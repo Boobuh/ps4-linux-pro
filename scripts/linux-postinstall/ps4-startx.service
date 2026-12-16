@@ -1,0 +1,28 @@
+[Unit]
+Description=PS4 startx on tty1 (bypass flaky getty profile hooks)
+DefaultDependencies=no
+After=local-fs.target ps4-desktop-prep.service ps4-hush-console.service
+Wants=ps4-desktop-prep.service
+# Own tty1 — getty profile never wrote ps4-startx.log
+Conflicts=getty@tty1.service
+[Service]
+Type=simple
+User=psxita
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=no
+TTYVHangup=no
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+WorkingDirectory=/home/psxita
+Environment=HOME=/home/psxita
+Environment=USER=psxita
+Environment=LOGNAME=psxita
+Environment=XDG_VTNR=1
+ExecStartPre=-/usr/bin/chvt 1
+ExecStart=/bin/bash /home/psxita/.ps4-startx-once
+Restart=no
+TimeoutStartSec=infinity
+[Install]
+WantedBy=multi-user.target

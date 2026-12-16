@@ -43,6 +43,19 @@ tools/ps4-linux-serve-scripts.sh
 5. **fix-psxita-permissions** + **ubuntu-jwm-look** (full getty restart).
 6. **display-stay-on**, **bluetooth** menu if installed.
 7. **ubuntu-look-arch** with `PS4_SKIP_SYU=1` (fonts/icons only).
+8. **harden-psxitarch-stability-ps4.sh** — zram swap, lower dirty ratios, I/O/OOM guard timer, sshd OOM protect, Discord updater wrapper.
+
+## Stability / avoid `dm-0` Buffer I/O freezes
+
+Discord’s live `updater_bootstrap` previously OOM’d the box and triggered **lost async page write** on `Arch.img`. Mitigations:
+
+| Guard | Script |
+|-------|--------|
+| zram + writeback sysctls + remount-ro + dmesg guard | `harden-psxitarch-stability-ps4.sh` |
+| Memory-capped Discord install only | `install-discord-safe-ps4.sh` (never bare updater) |
+| Archive pacman freeze (no modern glibc/qt6) | `install-missing-packages-ps4.sh` |
+
+After a freeze: power-cycle → Orbis → offline **fsck** `Arch.img` (`docs/PS4-ARCHIMG-FSCK.md`) before heavy installs again.
 
 ## Boot / reinstall (community)
 
@@ -55,7 +68,7 @@ tools/ps4-linux-serve-scripts.sh
 
 ## Roll back to stock psxitarch UI
 
-`rollback-psxitarch-ui-defaults-ps4.sh` undoes **PS4-Linux-Pro** Ubuntu/JWM tweaks: Gtk overrides, custom `jwmrc`, `jwm -f` in `.xinitrc`. It restores **`~/.ps4-linux-pro-ui-backup`** when that exists (saved on the **first** `ubuntu-jwm-look-ps4.sh`), otherwise copies **`/etc/system.jwmrc`**. Restarts `getty@tty1`.
+`rollback-psxitarch-ui-defaults-ps4.sh` / `restore-psxitarch-ui-stock-ps4.sh` undo **PS4-Linux-Pro** tweaks. They restore a **pre-tweak snapshot** when large enough, else **`assets/psxitarch-stock/`** (real ~7 KB PSXITA menu from `psxitarch.tar.xz`) — **not** `/etc/system.jwmrc` (that generic file is wrong).
 
 ```bash
 sudo bash /tmp/rollback-psxitarch-ui-defaults-ps4.sh

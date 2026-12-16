@@ -6,8 +6,10 @@ set -euo pipefail
 U="${DESKTOP_USER:-psxita}"
 HOME_DIR="/home/$U"
 BACKUP_DIR="${HOME_DIR}/.ps4-linux-pro-ui-backup"
-SYSTEM_JWM="/etc/system.jwmrc"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)" || SCRIPT_DIR="${PS4_SCRIPT_DIR:-/tmp}"
+STOCK_DIR="${PS4_STOCK_UI_DIR:-${SCRIPT_DIR}/assets/psxitarch-stock}"
 FULL_RESTART="${FULL_RESTART:-1}"
+MIN_STOCK_JWM_BYTES=5000
 
 echo "=== rollback-psxitarch-ui-defaults-ps4 $(date) ==="
 
@@ -15,27 +17,29 @@ systemctl disable ps4-ubuntu-gui-install.service 2>/dev/null || true
 systemctl stop ps4-ubuntu-gui-install.service 2>/dev/null || true
 rm -f /var/lib/ps4-ubuntu-gui-installed /var/lib/pacman/db.lck 2>/dev/null || true
 
-# --- JWM: prefer snapshot taken before our tweaks, else distro system.jwmrc ---
-if [[ -d "$BACKUP_DIR" ]] && [[ -f "$BACKUP_DIR/.jwmrc-en_US" ]]; then
-  echo "restore JWM from $BACKUP_DIR"
-  for f in "$BACKUP_DIR"/.jwmrc-*; do
-    [[ -f "$f" ]] || continue
-    base="$(basename "$f")"
-    cp -a "$f" "$HOME_DIR/$base"
-  done
-  if [[ -L "$BACKUP_DIR/.jwmrc" ]] || [[ -f "$BACKUP_DIR/.jwmrc" ]]; then
-    cp -a "$BACKUP_DIR/.jwmrc" "$HOME_DIR/.jwmrc" 2>/dev/null || true
+# --- JWM: pre-tweak snapshot (full-size only), else repo psxitarch-stock (not /etc/system.jwmrc) ---
+restored=0
+if [[ -f "$BACKUP_DIR/.jwmrc-en_US" ]]; then
+  sz="$(wc -c <"$BACKUP_DIR/.jwmrc-en_US" | tr -d ' ')"
+  if [[ "$sz" -ge "$MIN_STOCK_JWM_BYTES" ]]; then
+    echo "restore JWM from $BACKUP_DIR"
+    for f in "$BACKUP_DIR"/.jwmrc-* "$BACKUP_DIR"/.jwmrc; do
+      [[ -e "$f" ]] || continue
+      base="$(basename "$f")"
+      cp -a "$f" "$HOME_DIR/$base"
+    done
+    restored=1
   fi
-else
-  if [[ ! -r "$SYSTEM_JWM" ]]; then
-    echo "missing $SYSTEM_JWM — cannot restore stock JWM" >&2
+fi
+if [[ "$restored" -eq 0 ]]; then
+  if [[ -f "${STOCK_DIR}/jwmrc-en_US.xml" ]] && [[ -f "${SCRIPT_DIR}/restore-psxitarch-ui-stock-ps4.sh" ]]; then
+    PS4_STOCK_UI_DIR="$STOCK_DIR" PS4_SCRIPT_DIR="$SCRIPT_DIR" FULL_RESTART=0 \
+      bash "${SCRIPT_DIR}/restore-psxitarch-ui-stock-ps4.sh"
+    restored=1
+  else
+    echo "missing stock assets — run from repo with assets/psxitarch-stock" >&2
     exit 1
   fi
-  echo "restore JWM from $SYSTEM_JWM (psxitarch stock)"
-  for loc in en_US de_DE es_ES fr_FR it_IT; do
-    cp -a "$SYSTEM_JWM" "$HOME_DIR/.jwmrc-${loc}"
-  done
-  ln -sf "$HOME_DIR/.jwmrc-en_US" "$HOME_DIR/.jwmrc"
 fi
 
 # --- xinitrc: backup from XFCE install path, else minimal stock ---
@@ -76,7 +80,7 @@ fi
 
 cat <<'EOF'
 
-OK — stock psxitarch JWM UI (bottom tray from /etc/system.jwmrc, plain startx).
+OK — psxitarch stock JWM UI (PSXITA ~7kB jwmrc, not generic system.jwmrc).
 Custom wallpaper under ~/wallpapers and /usr/share/backgrounds/ubuntu are left in place (delete manually if unwanted).
 Re-apply Ubuntu look: bash ubuntu-jwm-look-ps4.sh
 Re-apply full stack: bash apply-psxitarch-best-practices-ps4.sh

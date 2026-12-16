@@ -37,6 +37,13 @@ SDIR          := src
 EXTRAFLAGS    := $(INCLUDES) $(ERRORFLAGS) $(OTHERFLAGS)
 CFLAGS        := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -c -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include $(EXTRAFLAGS)
 CXXFLAGS      := $(CFLAGS) -isystem $(TOOLCHAIN)/include/c++/v1 $(OTHERCXXFLAGS)
+# ProsperoEden chrome OFF by default — static menu first; re-enable with =1 later.
+PS4LINUX_PROSPERO_EDEN_UI ?= 0
+ifeq ($(PS4LINUX_PROSPERO_EDEN_UI),1)
+CXXFLAGS      += -DPS4LINUX_PROSPERO_EDEN_UI=1
+else
+CXXFLAGS      += -DPS4LINUX_PROSPERO_EDEN_UI=0
+endif
 LDFLAGS       := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L$(TOOLCHAIN)/lib $(TOOLCHAIN)/lib/crt1.o
 
 CFILES        := $(wildcard $(SDIR)/*.c)

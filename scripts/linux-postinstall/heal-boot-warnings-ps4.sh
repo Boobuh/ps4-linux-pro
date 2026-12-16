@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# PS4_SUDO_ELEVATE
+[[ "$(id -u)" -eq 0 ]] || exec /usr/bin/sudo -n /bin/bash "$0" "$@"
+# Never-again boot warning heal — FAIL-SAFE for networking.
+# Config / permissions / systemd drop-ins only. Never tear down live Wi‑Fi/SSH.
+set -u
+LOG=/tmp/ps4-heal-boot-warnings.log
+exec >>"$LOG" 2>&1
+echo "=== heal-boot-warnings $(date -Is 2>/dev/null || date) uname=$(uname -r) ==="
+
+[[ "$(id -u)" -eq 0 ]] || { echo "need root"; exit 1; }
+mount -o remount,rw,errors=continue / 2>/dev/null || true
+umask 022
+
+# shellcheck source=/dev/null
+for lib in /usr/local/lib/ps4-net-failsafe.sh /ps4hdd/system/boot/ps4-net-failsafe.sh \
+           "$(cd "$(dirname "$0")" 2>/dev/null && pwd)/../lib/ps4-net-failsafe.sh"; do
+  [[ -f "$lib" ]] && . "$lib" && break
+done
+
+fix_perms_quiet_conf() {
+  echo "-- systemd quiet conf world-writable"
+  for f in /etc/systemd/system.conf.d/99-ps4-quiet.conf \
+           /etc/systemd/journald.conf.d/99-ps4-quiet.conf \
+           /etc/sysctl.d/99-ps4-quiet-console.conf; do
+    [[ -f "$f" ]] || continue
+    chmod 644 "$f" || true
+    chown root:root "$f" 2>/dev/null || true
+  done
+  find /etc/systemd -name '99-ps4-*.conf' -exec chmod 644 {} + 2>/dev/null || true
+}
+
+fix_hidepid() {
+  echo "-- hidepid / ProtectProc=invisible on kernel 5.4"
+  if [[ -x /usr/local/sbin/fix-hidepid-ps4.sh ]]; then
+    bash /usr/local/sbin/fix-hidepid-ps4.sh || true
+  elif [[ -x /ps4hdd/system/boot/fix-hidepid-ps4.sh ]]; then
+    bash /ps4hdd/system/boot/fix-hidepid-ps4.sh || true
+  fi
+  install -d /etc/systemd/system/service.d /etc/systemd/user/service.d
+  cat >/etc/systemd/system/service.d/00-ps4-no-hidepid.conf <<'EOF'
+[Service]
+ProtectProc=default
+EOF
+  cat >/etc/systemd/user/service.d/00-ps4-no-hidepid.conf <<'EOF'
+[Service]
+ProtectProc=default
+EOF
+  chmod 644 /etc/systemd/system/service.d/00-ps4-no-hidepid.conf \
+            /etc/systemd/user/service.d/00-ps4-no-hidepid.conf
+}
+
+fix_steam_group() {
+  echo "-- steamcontroller udev group"
+  getent group steamcontroller >/dev/null 2>&1 || groupadd -r steamcontroller 2>/dev/null || \
+    groupadd steamcontroller 2>/dev/null || true
+  id psxita >/dev/null 2>&1 && usermod -aG steamcontroller,input psxita 2>/dev/null || true
+}
+
+fix_samba_conf_only() {
+  echo "-- samba smb.conf (file only; no service restart while SSH may be up)"
+  local conf=/etc/samba/smb.conf
+  [[ -f "$conf" ]] || return 0
+  cp -a "$conf" "$conf.bak-heal-$(date +%Y%m%d%H%M%S)" 2>/dev/null || true
+  if grep -qE '^[[:space:]]*unix extensions' "$conf"; then
+    sed -i '/^[[:space:]]*unix extensions[[:space:]]*=/d' "$conf"
+    if grep -q '^\[global\]' "$conf"; then
+      sed -i '/^\[global\]/a\   unix extensions = no' "$conf"
+    else
+      printf '%s\n' '[global]' '   unix extensions = no' '' | cat - "$conf" >"$conf.tmp" && mv "$conf.tmp" "$conf"
+    fi
+  fi
+  awk '/^[[:space:]]*unix extensions/{ if (seen++) next } { print }' "$conf" >"$conf.tmp" && mv "$conf.tmp" "$conf"
+  for u in smb nmb smbd nmbd; do
+    install -d "/etc/systemd/system/${u}.service.d"
+    cat >"/etc/systemd/system/${u}.service.d/00-ps4-network-online.conf" <<'EOF'
+[Unit]
+After=network-online.target NetworkManager-wait-online.service
+Wants=network-online.target
+EOF
+    chmod 644 "/etc/systemd/system/${u}.service.d/00-ps4-network-online.conf"
+  done 2>/dev/null || true
+}
+
+fix_pulse_polkit_dunst() {
+  echo "-- pulse / polkit / dunst"
+  mkdir -p /etc/pulse/default.pa.d
+  chmod 755 /etc/pulse/default.pa.d
+  local agent=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
+  if [[ -x "$agent" ]]; then
+    for desk in /home/psxita/.config/autostart/polkit-gnome.desktop \
+                /etc/xdg/autostart/xfce-polkit-gnome-authentication-agent-1.desktop; do
+      [[ -f "$desk" ]] || continue
+      sed -i "s|^Exec=.*|Exec=$agent|" "$desk"
+      chmod 644 "$desk"
+    done
+  fi
+  if [[ -f /usr/lib/systemd/user/dunst.service ]]; then
+    install -d /etc/systemd/user/dunst.service.d
+    cat >/etc/systemd/user/dunst.service.d/00-ps4-soft.conf <<'EOF'
+[Service]
+Restart=on-failure
+RestartSec=3
+SuccessExitStatus=1 2
+EOF
+    chmod 644 /etc/systemd/user/dunst.service.d/00-ps4-soft.conf
+  fi
+}
+
+fix_dhcpcd_unit_file_only() {
+  echo "-- dhcpcd: disable unit for next boot only (never --now/mask/pkill)"
+  systemctl disable dhcpcd.service 2>/dev/null || true
+}
+
+fix_dual_net_files_only() {
+  echo "-- dual-net: install scripts/unit only (no live nmcli)"
+  if [[ -x /ps4hdd/system/boot/enable-dual-net-ps4.sh ]]; then
+    SELF=$(readlink -f /ps4hdd/system/boot/enable-dual-net-ps4.sh 2>/dev/null || true)
+    DEST=/usr/local/sbin/enable-dual-net-ps4.sh
+    DEST_R=$(readlink -f "$DEST" 2>/dev/null || true)
+    if [[ -n "$SELF" && "$SELF" != "$DEST_R" ]]; then
+      install -m 0755 /ps4hdd/system/boot/enable-dual-net-ps4.sh "$DEST" 2>/dev/null || true
+    fi
+  fi
+  # Copy failsafe lib into place
+  for src in /ps4hdd/system/boot/ps4-net-failsafe.sh /data/linux/boot/ps4-net-failsafe.sh; do
+    if [[ -f "$src" ]]; then
+      install -d /usr/local/lib
+      install -m 0644 "$src" /usr/local/lib/ps4-net-failsafe.sh 2>/dev/null || true
+      break
+    fi
+  done
+  systemctl reset-failed ps4-dual-net.service 2>/dev/null || true
+  systemctl enable ps4-dual-net.service 2>/dev/null || true
+}
+
+fix_regulatory_link_only() {
+  echo "-- regulatory.db symlink only (never pacman)"
+  if [[ -f /usr/lib/firmware/regulatory.db && ! -e /lib/firmware/regulatory.db ]]; then
+    mkdir -p /lib/firmware
+    ln -sf /usr/lib/firmware/regulatory.db /lib/firmware/regulatory.db
+    [[ -f /usr/lib/firmware/regulatory.db.p7s ]] && \
+      ln -sf /usr/lib/firmware/regulatory.db.p7s /lib/firmware/regulatory.db.p7s
+  fi
+}
+
+schedule_e2fsck_if_needed() {
+  # Only if kernel already reported EXT4/ext2 errors this boot — do not force every heal
+  if dmesg 2>/dev/null | grep -qiE 'EXT4-fs error|EXT2-fs error|ext4.*error'; then
+    echo "-- EXT4 errors seen — schedule e2fsck next initramfs"
+    echo "scheduled $(date -Is 2>/dev/null || date)" >/ps4hdd/system/boot/ps4-arch-e2fsck-force
+    # Force must win over skip (never-again: skip blocked repair forever)
+    rm -f /ps4hdd/system/boot/ps4-arch-e2fsck-done \
+          /ps4hdd/system/boot/ps4-arch-e2fsck-skip 2>/dev/null || true
+    mkdir -p /data/linux/boot 2>/dev/null || true
+    echo "scheduled $(date -Is 2>/dev/null || date)" >/data/linux/boot/ps4-arch-e2fsck-force 2>/dev/null || true
+  else
+    echo "-- no EXT4 errors in dmesg — skip force e2fsck"
+  fi
+}
+
+fix_journal_soft() {
+  echo "-- journal vacuum (non-fatal)"
+  journalctl --rotate 2>/dev/null || true
+  journalctl --vacuum-time=7d 2>/dev/null || true
+}
+
+# --- run (never touches live routing/NM profiles) ---
+fix_perms_quiet_conf
+fix_hidepid
+fix_steam_group
+fix_samba_conf_only
+fix_pulse_polkit_dunst
+fix_dhcpcd_unit_file_only
+fix_dual_net_files_only
+fix_regulatory_link_only
+schedule_e2fsck_if_needed
+fix_journal_soft
+
+systemctl daemon-reload 2>/dev/null || true
+# Do NOT try-restart samba/nmb here — can race with clients; next boot picks up conf
+
+echo "=== remaining failed units ==="
+systemctl --failed --no-pager 2>/dev/null || true
+echo "=== heal-boot-warnings done (net-failsafe) ==="
+exit 0

@@ -11,6 +11,8 @@ Arch has **no** GoldHEN FTP. Full control from the Mac means **SSH keys**, not p
 
 **Image login (hippie68 psxitarch):** desktop user **`psxita`** / **`changeit`** (for `sudo` in a local terminal). That password works for `ssh psxita@10.0.1.7`, but **`root` SSH password is normally disabled** — use the one-time bootstrap below for passwordless `root@` from the Mac.
 
+**Homebrew:** not required. If you see `command not found: brew`, ignore it or run `source scripts/macos-brew-path.sh` only when Homebrew is installed. One-time Mac deps: `scripts/macos-ps4-dev-deps.sh` (Pillow via `pip`, plus built-in `ssh`/`expect`).
+
 ## One-time bootstrap (5 minutes)
 
 ```bash

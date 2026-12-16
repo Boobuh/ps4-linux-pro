@@ -14,6 +14,11 @@ let workspaceFolder = "file:///Users/Shared/dev/ps4-linux-pro"
 let workspaceFolderPath = "/Users/Shared/dev/ps4-linux-pro"
 let setupWorkspaceFolder = "file:///Users/Shared/dev/cursor-setup"
 let setupCursorProjectSlug = "Users-Shared-dev-cursor-setup"
+let appleDotCursor = URL(fileURLWithPath: "/Users/Shared/AppProfiles/dot-cursor-Apple")
+let stagingFromApple = repoRoot.appendingPathComponent(
+    "docs/cursor-chats/staging/from-Apple",
+    isDirectory: true
+)
 
 struct ComposerMeta: Codable {
     var selectedComposerIds: [String]
@@ -37,6 +42,26 @@ func usage() -> Never {
           swift tools/\(me) copy-workspace-from-setup
             Copy composer sidebar state from the cursor-setup workspace into ps4-linux-pro
             (workspaceStorage composer keys + agent-transcripts, re-home composer ids).
+
+          swift tools/\(me) export-from-apple [--sudo]
+            Copy ps4-linux-pro agent-transcripts from macOS user Apple into staging.
+            Log in as Apple, or pass --sudo (admin password) when running as oleh.
+
+          swift tools/\(me) import-from-apple-staging
+            Run as oleh after export-from-apple. Merges staged jsonl into your .cursor project
+            and registers composer ids on this workspace (then install-local if needed).
+
+          swift tools/\(me) export-sqlite-from-apple [--sudo]
+            Export Apple global composerData/headers/bubbles (sidebar needs this, not jsonl alone).
+
+          swift tools/\(me) import-sqlite-from-apple-staging
+            Merge staged SQLite KV into oleh Cursor (quit Cursor first).
+
+          swift tools/\(me) hydrate-composers
+            Rebuild conversationMap from jsonl/bubbles (run after import; quit Cursor first).
+
+          python3 tools/ps4-linux-cursor-rebuild-from-jsonl.py --apply
+            Full Agent-host rebuild from jsonl (use if UI history still empty after hydrate).
 
         Archived chats live under docs/cursor-chats/ (also in git).
         Cursor does not import sidebar history from git alone — run install-local after opening this repo.
@@ -122,6 +147,57 @@ func patchGlobalComposerWorkspace(storageId: String) -> Bool {
     return status == 0
 }
 
+func promptMacOSAdminPassword() -> String? {
+    let script =
+        "display dialog \"Enter your Mac login password (admin).\" "
+        + "with title \"ps4-linux: read Apple Cursor chats\" "
+        + "default answer \"\" with hidden answer "
+        + "buttons {\"Cancel\", \"OK\"} default button \"OK\" "
+        + "giving up after 300"
+    let (status, out) = runShell("/usr/bin/osascript", ["-e", script, "-e", "text returned of result"])
+    let trimmed = out.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard status == 0, !trimmed.isEmpty else { return nil }
+    return trimmed
+}
+
+func runSudoDitto(from src: URL, to dest: URL, password: String) -> (status: Int32, out: String) {
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
+    task.arguments = ["-S", "/usr/bin/ditto", src.path, dest.path]
+    let inPipe = Pipe()
+    task.standardInput = inPipe
+    let outPipe = Pipe()
+    task.standardOutput = outPipe
+    task.standardError = outPipe
+    do {
+        try task.run()
+        let line = (password + "\n").data(using: .utf8)!
+        inPipe.fileHandleForWriting.write(line)
+        try inPipe.fileHandleForWriting.close()
+        task.waitUntilExit()
+        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+        return (task.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+    } catch {
+        return (127, "\(error)")
+    }
+}
+
+func runSudoChmod(_ path: String, password: String) {
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
+    task.arguments = ["-S", "/bin/chmod", "-R", "g+rwX", path]
+    let inPipe = Pipe()
+    task.standardInput = inPipe
+    let outPipe = Pipe()
+    task.standardError = outPipe
+    task.standardOutput = outPipe
+    try? task.run()
+    let line = (password + "\n").data(using: .utf8)!
+    inPipe.fileHandleForWriting.write(line)
+    try? inPipe.fileHandleForWriting.close()
+    task.waitUntilExit()
+}
+
 @discardableResult
 func runShell(_ launchPath: String, _ args: [String]) -> (status: Int32, out: String) {
     let task = Process()
@@ -141,33 +217,35 @@ func runShell(_ launchPath: String, _ args: [String]) -> (status: Int32, out: St
     }
 }
 
-func patchComposerData(db: URL) -> Bool {
+func patchComposerData(db: URL, addIds: [String] = [composerID]) -> Bool {
     let (readStatus, existing) = runShell("/usr/bin/sqlite3", [db.path, "SELECT value FROM ItemTable WHERE key='composer.composerData';"])
     guard readStatus == 0 else { return false }
 
     let meta: ComposerMeta
     if existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         meta = ComposerMeta(
-            selectedComposerIds: [composerID],
-            lastFocusedComposerIds: [composerID],
+            selectedComposerIds: addIds,
+            lastFocusedComposerIds: addIds,
             hasMigratedComposerData: true,
             hasMigratedMultipleComposers: true
         )
     } else if let data = existing.data(using: .utf8),
               var decoded = try? JSONDecoder().decode(ComposerMeta.self, from: data) {
-        if !decoded.selectedComposerIds.contains(composerID) {
-            decoded.selectedComposerIds.insert(composerID, at: 0)
-        }
-        if !decoded.lastFocusedComposerIds.contains(composerID) {
-            decoded.lastFocusedComposerIds.insert(composerID, at: 0)
+        for cid in addIds.reversed() {
+            if !decoded.selectedComposerIds.contains(cid) {
+                decoded.selectedComposerIds.insert(cid, at: 0)
+            }
+            if !decoded.lastFocusedComposerIds.contains(cid) {
+                decoded.lastFocusedComposerIds.insert(cid, at: 0)
+            }
         }
         decoded.hasMigratedComposerData = true
         decoded.hasMigratedMultipleComposers = true
         meta = decoded
     } else {
         meta = ComposerMeta(
-            selectedComposerIds: [composerID],
-            lastFocusedComposerIds: [composerID],
+            selectedComposerIds: addIds,
+            lastFocusedComposerIds: addIds,
             hasMigratedComposerData: true,
             hasMigratedMultipleComposers: true
         )
@@ -330,6 +408,283 @@ func cmdCopyWorkspaceFromSetup() throws {
     print("Reload Cursor window (Developer: Reload Window). Quit Cursor first if the list still ignores the copy.")
 }
 
+func appleProjectTranscripts() -> URL {
+    appleDotCursor
+        .appendingPathComponent("projects/\(cursorProjectSlug)/agent-transcripts", isDirectory: true)
+}
+
+func listComposerIds(in transcriptsRoot: URL) -> [String] {
+    guard let kids = try? FileManager.default.contentsOfDirectory(
+        at: transcriptsRoot,
+        includingPropertiesForKeys: [.isDirectoryKey],
+        options: [.skipsHiddenFiles]
+    ) else { return [] }
+    return kids.compactMap { url -> String? in
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else { return nil }
+        let name = url.lastPathComponent
+        guard name.contains("-") else { return nil }
+        return name
+    }.sorted()
+}
+
+func copyTranscriptsTree(from source: URL, to dest: URL) throws -> [String] {
+    let fm = FileManager.default
+    try fm.createDirectory(at: dest, withIntermediateDirectories: true)
+    var copied: [String] = []
+    for cid in listComposerIds(in: source) {
+        let srcDir = source.appendingPathComponent(cid, isDirectory: true)
+        let srcFile = srcDir.appendingPathComponent("\(cid).jsonl")
+        guard fm.fileExists(atPath: srcFile.path) else { continue }
+        let dstDir = dest.appendingPathComponent(cid, isDirectory: true)
+        try fm.createDirectory(at: dstDir, withIntermediateDirectories: true)
+        let dstFile = dstDir.appendingPathComponent("\(cid).jsonl")
+        if fm.fileExists(atPath: dstFile.path) {
+            try fm.removeItem(at: dstFile)
+        }
+        try fm.copyItem(at: srcFile, to: dstFile)
+        copied.append(cid)
+    }
+    return copied
+}
+
+func syncRawExports(stagingTranscripts: URL) throws {
+    let rawDir = repoRoot.appendingPathComponent("docs/cursor-chats/raw", isDirectory: true)
+    try FileManager.default.createDirectory(at: rawDir, withIntermediateDirectories: true)
+    let fm = FileManager.default
+    for cid in listComposerIds(in: stagingTranscripts) {
+        let src = stagingTranscripts.appendingPathComponent("\(cid)/\(cid).jsonl")
+        let dest = rawDir.appendingPathComponent("\(cid)-thread.jsonl")
+        let srcSize = (try? fm.attributesOfItem(atPath: src.path)[.size] as? NSNumber)?.int64Value ?? 0
+        let destSize: Int64
+        if fm.fileExists(atPath: dest.path) {
+            destSize = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? NSNumber)?.int64Value ?? 0
+        } else {
+            destSize = 0
+        }
+        if srcSize > destSize {
+            if fm.fileExists(atPath: dest.path) {
+                try fm.removeItem(at: dest)
+            }
+            try fm.copyItem(at: src, to: dest)
+            print("raw export:", dest.lastPathComponent, "←", cid, "(\(srcSize) bytes)")
+        }
+    }
+}
+
+func canReadAppleTranscripts() -> Bool {
+    FileManager.default.isReadableFile(atPath: appleProjectTranscripts().path)
+}
+
+func cmdExportFromApple(useSudo: Bool) throws {
+    let user = NSUserName()
+    let src = appleProjectTranscripts()
+    if !canReadAppleTranscripts() {
+        if useSudo {
+            guard let password = promptMacOSAdminPassword() else {
+                fputs("Password prompt cancelled.\n", stderr)
+                exit(1)
+            }
+            let dest = stagingFromApple.appendingPathComponent("agent-transcripts", isDirectory: true)
+            if FileManager.default.fileExists(atPath: dest.path) {
+                try? FileManager.default.removeItem(at: dest)
+            }
+            let (status, out) = runSudoDitto(from: src, to: dest, password: password)
+            guard status == 0 else {
+                fputs("sudo ditto failed (wrong password or no access):\n\(out)\n", stderr)
+                exit(1)
+            }
+            runSudoChmod(stagingFromApple.path, password: password)
+            guard canReadAppleTranscripts() || FileManager.default.fileExists(atPath: dest.path) else {
+                fputs("After sudo, still no transcripts at \(dest.path)\n", stderr)
+                exit(1)
+            }
+            let ids = listComposerIds(in: dest)
+            guard !ids.isEmpty else {
+                fputs("Apple has no ps4-linux-pro jsonl at \(src.path)\n", stderr)
+                exit(1)
+            }
+            let manifest: [String: Any] = [
+                "exportedAt": ISO8601DateFormatter().string(from: Date()),
+                "macOSUser": "Apple",
+                "exportedBy": user,
+                "viaSudo": true,
+                "composerIds": ids,
+                "source": src.path,
+            ]
+            let manifestData = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+            try manifestData.write(to: stagingFromApple.appendingPathComponent("manifest.json"))
+            print("Exported (sudo)", ids.count, "composer transcript(s) →", stagingFromApple.path)
+            for cid in ids { print(" ", cid) }
+            print("Run: swift tools/ps4-linux-cursor-chats-migrate.swift import-from-apple-staging")
+            return
+        }
+        fputs(
+            """
+            Cannot read Apple's Cursor data as '\(user)' (\(appleDotCursor.path) is mode 700).
+
+            Either fast user switch to **Apple** and run export-from-apple, or as oleh:
+              swift tools/ps4-linux-cursor-chats-migrate.swift export-from-apple --sudo
+
+            """,
+            stderr
+        )
+        exit(1)
+    }
+    guard FileManager.default.fileExists(atPath: src.path) else {
+        fputs("No agent-transcripts at \(src.path) — open ps4-linux-pro in Cursor as Apple first.\n", stderr)
+        exit(1)
+    }
+    let dest = stagingFromApple.appendingPathComponent("agent-transcripts", isDirectory: true)
+    let ids = try copyTranscriptsTree(from: src, to: dest)
+    guard !ids.isEmpty else {
+        fputs("No *.jsonl transcripts found under \(src.path)\n", stderr)
+        exit(1)
+    }
+    let manifest: [String: Any] = [
+        "exportedAt": ISO8601DateFormatter().string(from: Date()),
+        "macOSUser": user,
+        "composerIds": ids,
+        "source": src.path,
+    ]
+    let manifestData = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+    let manifestURL = stagingFromApple.appendingPathComponent("manifest.json")
+    try manifestData.write(to: manifestURL)
+    _ = runShell("/bin/chmod", ["-R", "g+rwX", stagingFromApple.path])
+    print("Exported", ids.count, "composer transcript(s) →", stagingFromApple.path)
+    for cid in ids { print(" ", cid) }
+    print("On user oleh: swift tools/ps4-linux-cursor-chats-migrate.swift import-from-apple-staging")
+}
+
+func cmdImportFromAppleStaging() throws {
+    let src = stagingFromApple.appendingPathComponent("agent-transcripts", isDirectory: true)
+    guard FileManager.default.fileExists(atPath: src.path) else {
+        fputs(
+            "Missing \(src.path). Run export-from-apple while logged in as Apple first.\n",
+            stderr
+        )
+        exit(1)
+    }
+    let dest = homeCursorProjects().appendingPathComponent("agent-transcripts", isDirectory: true)
+    let ids = try copyTranscriptsTree(from: src, to: dest)
+    guard !ids.isEmpty else {
+        fputs("Staging folder has no transcripts.\n", stderr)
+        exit(1)
+    }
+    print("Copied", ids.count, "transcript(s) →", dest.path)
+    try syncRawExports(stagingTranscripts: src)
+
+    if let ws = findWorkspaceDB(for: workspaceFolder) {
+        if patchComposerData(db: ws.db, addIds: ids) {
+            print("Updated composer.composerData with", ids.count, "id(s)")
+        } else {
+            fputs("Could not update composer.composerData\n", stderr)
+            exit(1)
+        }
+        var homed = 0
+        for cid in ids {
+            let py = """
+            import json, sqlite3, sys
+            db, cid, sid, folder, uri = sys.argv[1:6]
+            conn = sqlite3.connect(db, timeout=30)
+            conn.execute("PRAGMA busy_timeout=30000")
+            key = f"composerData:{cid}"
+            row = conn.execute("SELECT value FROM cursorDiskKV WHERE key=?", (key,)).fetchone()
+            if not row:
+                sys.exit(1)
+            doc = json.loads(row[0])
+            doc["workspaceIdentifier"] = {
+                "id": sid,
+                "uri": {"$mid": 1, "fsPath": folder, "external": uri, "path": folder, "scheme": "file"},
+            }
+            conn.execute(
+                "INSERT OR REPLACE INTO cursorDiskKV (key, value) VALUES (?, ?)",
+                (key, json.dumps(doc, separators=(",", ":"))),
+            )
+            conn.commit()
+            """
+            let (status, _) = runShell(
+                "/usr/bin/python3",
+                ["-c", py, globalStorageDB().path, cid, ws.storageId, workspaceFolderPath, workspaceFolder]
+            )
+            if status == 0 { homed += 1 }
+        }
+        print("Re-homed global composerData for", homed, "of", ids.count, "composer(s)")
+    } else {
+        print("Open ps4-linux-pro in Cursor, then re-run import-from-apple-staging or install-local.")
+    }
+    print("Developer: Reload Window when Cursor is open.")
+}
+
+let mergeAppleKVPy = repoRoot.appendingPathComponent("tools/ps4-linux-cursor-merge-apple-kv.py")
+
+func runSudoShell(_ args: [String], password: String) -> (status: Int32, out: String) {
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
+    task.arguments = ["-S"] + args
+    let inPipe = Pipe()
+    task.standardInput = inPipe
+    let outPipe = Pipe()
+    task.standardOutput = outPipe
+    task.standardError = outPipe
+    do {
+        try task.run()
+        inPipe.fileHandleForWriting.write((password + "\n").data(using: .utf8)!)
+        try inPipe.fileHandleForWriting.close()
+        task.waitUntilExit()
+        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+        return (task.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+    } catch {
+        return (127, "\(error)")
+    }
+}
+
+func cmdExportSqliteFromApple(useSudo: Bool) {
+    guard FileManager.default.isReadableFile(atPath: "/Users/Shared/AppProfiles/Cursor-Apple/User/globalStorage/state.vscdb")
+        || useSudo
+    else {
+        fputs("Pass --sudo to read Apple state.vscdb, or run as user Apple.\n", stderr)
+        exit(1)
+    }
+    let args = ["/usr/bin/python3", mergeAppleKVPy.path, "export", "--staging", stagingFromApple.path]
+    if useSudo {
+        guard let password = promptMacOSAdminPassword() else {
+            fputs("Password prompt cancelled.\n", stderr)
+            exit(1)
+        }
+        let (status, out) = runSudoShell(args, password: password)
+        print(out.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard status == 0 else { exit(1) }
+        runSudoChmod(stagingFromApple.path, password: password)
+    } else {
+        let (status, out) = runShell("/usr/bin/python3", Array(args.dropFirst()))
+        print(out.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard status == 0 else { exit(1) }
+    }
+    print("Next: quit Cursor, then: swift tools/ps4-linux-cursor-chats-migrate.swift import-sqlite-from-apple-staging")
+}
+
+func cmdImportSqliteFromAppleStaging() {
+    fputs("Quit Cursor (Cmd+Q) before import so state.vscdb is not locked.\n", stderr)
+    let (status, out) = runShell(
+        "/usr/bin/python3",
+        [mergeAppleKVPy.path, "import", "--staging", stagingFromApple.path]
+    )
+    print(out.trimmingCharacters(in: .whitespacesAndNewlines))
+    guard status == 0 else { exit(1) }
+}
+
+func cmdHydrateComposers() {
+    fputs("Quit Cursor (Cmd+Q) before hydrate.\n", stderr)
+    let py = repoRoot.appendingPathComponent("tools/ps4-linux-cursor-hydrate-composers.py")
+    let (status, out) = runShell(
+        "/usr/bin/python3",
+        [py.path]
+    )
+    print(out.trimmingCharacters(in: .whitespacesAndNewlines))
+    guard status == 0 else { exit(1) }
+}
+
 func cmdInstallLocal() throws {
     guard FileManager.default.fileExists(atPath: rawTranscript.path) else {
         fputs("Missing \(rawTranscript.path)\n", stderr)
@@ -373,6 +728,23 @@ case "copy-workspace-from-setup":
         fputs("\(error)\n", stderr)
         exit(1)
     }
+case "export-from-apple":
+    let sudo = CommandLine.arguments.contains("--sudo")
+    do { try cmdExportFromApple(useSudo: sudo) } catch {
+        fputs("\(error)\n", stderr)
+        exit(1)
+    }
+case "import-from-apple-staging":
+    do { try cmdImportFromAppleStaging() } catch {
+        fputs("\(error)\n", stderr)
+        exit(1)
+    }
+case "export-sqlite-from-apple":
+    cmdExportSqliteFromApple(useSudo: CommandLine.arguments.contains("--sudo"))
+case "import-sqlite-from-apple-staging":
+    cmdImportSqliteFromAppleStaging()
+case "hydrate-composers":
+    cmdHydrateComposers()
 default:
     usage()
 }

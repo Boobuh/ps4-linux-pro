@@ -3,7 +3,7 @@ import Foundation
 /// Blocks broken internal-HDD install scripts (wrong `switch_root`, tar without checks).
 /// See docs/PS4-LINUX-BAIKAL-ASSETS.md and overlay `install-HDD.sh`.
 public enum InstallHddScriptGuard {
-    public static let scriptRevision = 7
+    public static let scriptRevision = 8
 
   public static let forbiddenPatterns = [
         "switch_root /newroot /newroot/sbin/init",

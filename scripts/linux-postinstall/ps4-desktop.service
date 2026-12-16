@@ -1,0 +1,39 @@
+[Unit]
+Description=PS4 graphical session (psxita PAM login → startx on tty1)
+Documentation=https://github.com/rtyker/ps4-linux-baikal/blob/main/distro/desktop/ps4-session.service
+# Real logind seat0 session (uaccess for DRM/input). NEVER run startx via sudo/runuser.
+DefaultDependencies=no
+After=systemd-user-sessions.service systemd-logind.service local-fs.target
+After=ps4-ensure-ttys.service ps4-xorg-log-prep.service ps4-hush-console.service ps4-early-ssh.service
+Wants=systemd-logind.service ps4-ensure-ttys.service ps4-xorg-log-prep.service
+# Own tty1 — stock getty would race startx and freeze HDMI
+Conflicts=getty@tty1.service
+Before=ps4-boot-watchdog.service
+
+[Service]
+User=psxita
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+WorkingDirectory=~
+# Root prep: perms, real Xorg xserverrc (no -logfile), stop splash
+ExecStartPre=+/usr/local/sbin/ps4-desktop-pre.sh
+# '-' = ignore missing chvt; PAM TTYPath already binds the session to tty1
+ExecStartPre=-+/usr/bin/chvt 1
+# rtyker pattern: real /usr/lib/Xorg + vt of THIS PAM tty + keeptty. No -logfile.
+ExecStart=/usr/bin/startx -- /usr/lib/Xorg vt1 -keeptty -nolisten tcp
+# Mark health when X+WM are up (root helper, does not replace the session)
+ExecStartPost=+/usr/local/sbin/ps4-desktop-mark-success.sh
+Restart=on-failure
+RestartSec=2
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target
