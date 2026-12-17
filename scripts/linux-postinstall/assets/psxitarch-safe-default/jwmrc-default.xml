@@ -558,4 +558,5 @@ pcmanfm --desktop &amp;
     <Key key="Print">exec:/usr/local/bin/ps4-tray-lightshot.sh</Key>
     <Key mask="S" key="Print">exec:env LIGHTSHOT_MODE=full /usr/local/bin/ps4-tray-lightshot.sh</Key>
     <!-- PS4-KB-HOTKEY --><Key mask="C" key="space">exec:/usr/local/bin/ps4-kb-layout.sh toggle-quiet</Key><!-- /PS4-KB-HOTKEY -->
+    <!-- PS4-TASKMGR-HOTKEY --><Key mask="CS" key="Escape">exec:/usr/local/bin/ps4-task-manager</Key><!-- /PS4-TASKMGR-HOTKEY -->
 </JWM>

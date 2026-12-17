@@ -16,7 +16,8 @@ install -d /usr/local/bin /usr/local/share/applications \
   /etc/polkit-1/rules.d /etc/sudoers.d \
   "$H/.local/share/applications" "$H/Desktop"
 
-# User launcher → root xfce4-taskmanager (can End/Kill any PID)
+# User launcher → root xfce4-taskmanager (can End/Kill any PID).
+# Ctrl+Shift+Esc: raise existing, else start and force above (Wine desktop covers otherwise).
 cat >/usr/local/bin/ps4-task-manager <<EOF
 #!/bin/bash
 set -euo pipefail
@@ -29,9 +30,33 @@ if [[ -z "\${XAUTHORITY:-}" ]]; then
 fi
 export XDG_RUNTIME_DIR="\${XDG_RUNTIME_DIR:-/run/user/\$uid}"
 export HOME="\${HOME:-$H}"
-exec sudo -n env DISPLAY="\$DISPLAY" XAUTHORITY="\$XAUTHORITY" \
-  XDG_RUNTIME_DIR="\$XDG_RUNTIME_DIR" HOME="\$HOME" \
-  /usr/bin/xfce4-taskmanager "\$@"
+
+raise_tm() {
+  local wid
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    wid=\$(xdotool search --name 'Task Manager' 2>/dev/null | tail -1 || true)
+    [[ -z "\${wid:-}" ]] && wid=\$(xdotool search --class Xfce4-taskmanager 2>/dev/null | tail -1 || true)
+    if [[ -n "\${wid:-}" ]]; then
+      wmctrl -i -r "\$wid" -b add,above,sticky 2>/dev/null || true
+      xdotool windowmap "\$wid" windowactivate "\$wid" windowraise "\$wid" 2>/dev/null || true
+      xdotool windowsize "\$wid" 900 600 2>/dev/null || true
+      xdotool windowmove "\$wid" 120 80 2>/dev/null || true
+      return 0
+    fi
+    sleep 0.2
+  done
+  return 1
+}
+
+if pgrep -x xfce4-taskmanager >/dev/null 2>&1; then
+  raise_tm && exit 0
+fi
+
+sudo -n env DISPLAY="\$DISPLAY" XAUTHORITY="\$XAUTHORITY" \\
+  XDG_RUNTIME_DIR="\$XDG_RUNTIME_DIR" HOME="\$HOME" \\
+  /usr/bin/xfce4-taskmanager "\$@" >/dev/null 2>&1 &
+raise_tm || true
+exit 0
 EOF
 chmod 755 /usr/local/bin/ps4-task-manager
 
@@ -85,7 +110,23 @@ if [[ -f "$H/.jwmrc" ]] && ! grep -q 'ps4-task-manager' "$H/.jwmrc"; then
   elif grep -q '<RootMenu' "$H/.jwmrc"; then
     sed -i '/<RootMenu/a\        <Program icon="'"$ICON"'" label="Task Manager">/usr/local/bin/ps4-task-manager</Program>' "$H/.jwmrc"
   fi
+fi
+
+# Ctrl+Shift+Esc → Task Manager (Windows-like)
+if [[ -f "$H/.jwmrc" ]]; then
+  if grep -q 'PS4-TASKMGR-HOTKEY' "$H/.jwmrc"; then
+    sed -i 's#<!-- PS4-TASKMGR-HOTKEY -->.*<!-- /PS4-TASKMGR-HOTKEY -->#<!-- PS4-TASKMGR-HOTKEY --><Key mask="CS" key="Escape">exec:/usr/local/bin/ps4-task-manager</Key><!-- /PS4-TASKMGR-HOTKEY -->#' "$H/.jwmrc"
+  elif grep -q 'PS4-KB-HOTKEY' "$H/.jwmrc"; then
+    sed -i '/PS4-KB-HOTKEY/a\    <!-- PS4-TASKMGR-HOTKEY --><Key mask="CS" key="Escape">exec:/usr/local/bin/ps4-task-manager</Key><!-- /PS4-TASKMGR-HOTKEY -->' "$H/.jwmrc"
+  else
+    # before closing </JWM> if present
+    if grep -q '</JWM>' "$H/.jwmrc"; then
+      sed -i 's#</JWM>#    <!-- PS4-TASKMGR-HOTKEY --><Key mask="CS" key="Escape">exec:/usr/local/bin/ps4-task-manager</Key><!-- /PS4-TASKMGR-HOTKEY -->\n</JWM>#' "$H/.jwmrc"
+    else
+      echo '    <!-- PS4-TASKMGR-HOTKEY --><Key mask="CS" key="Escape">exec:/usr/local/bin/ps4-task-manager</Key><!-- /PS4-TASKMGR-HOTKEY -->' >>"$H/.jwmrc"
+    fi
+  fi
   chown "$U:$U" "$H/.jwmrc"
 fi
 
-echo "OK — /usr/local/bin/ps4-task-manager (sudo root) + Desktop/Task Manager.desktop"
+echo "OK — /usr/local/bin/ps4-task-manager (sudo root) + Desktop + Ctrl+Shift+Esc"
