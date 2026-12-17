@@ -69,6 +69,9 @@ ensure_applet() {
 }
 
 ensure_applet || true
+# Divert may be root-only; always reap Dock tray (never rely on gsettings —
+# StatusIcon is unloadable and applet hard-launches /usr/bin/blueman-tray).
+pkill -u "$uid" -x blueman-tray 2>/dev/null || true
 pkill -u "$uid" -f '/usr/bin/blueman-tray' 2>/dev/null || true
 pkill -u "$uid" -f 'blueman-tray' 2>/dev/null || true
 skip_applet_taskbar

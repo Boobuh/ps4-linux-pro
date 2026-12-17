@@ -8,7 +8,7 @@
 #
 # Exit 0 = reboot initiated (should not return). Exit 1 = still alive — continue.
 umask 000
-LOG=/ps4hdd/system/boot/ps4-boot-fail.log
+LOG=/ps4hdd/system/boot/ps4-boot.log
 [ -f /bin/ps4-boot-paths.sh ] && . /bin/ps4-boot-paths.sh
 if command -v ps4_ensure_boot_tree >/dev/null 2>&1; then
 	ps4_ensure_boot_tree
@@ -33,12 +33,14 @@ sysw() {
 }
 
 _log() {
-	if command -v ps4_append >/dev/null 2>&1; then
-		ps4_append "$LOG" "orbis-reboot: $*"
-		ps4_append /data/linux/boot/ps4-boot-fail.log "orbis-reboot: $*"
+	if command -v ps4_boot_log >/dev/null 2>&1; then
+		ps4_boot_log fail "orbis-reboot: $*"
+	elif command -v ps4_append >/dev/null 2>&1; then
+		ps4_append "$LOG" "[fail] orbis-reboot: $*"
+		ps4_append /data/linux/boot/ps4-boot.log "[fail] orbis-reboot: $*"
 	else
 		[ -e /ps4hdd/system/boot ] || mkdir -p /ps4hdd/system/boot >/dev/null 2>&1 || true
-		printf '%s\n' "orbis-reboot: $*" >>"$LOG" 2>/dev/null || true
+		printf '%s\n' "[fail] orbis-reboot: $*" >>"$LOG" 2>/dev/null || true
 	fi
 }
 

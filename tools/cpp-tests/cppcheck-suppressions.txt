@@ -1,0 +1,5 @@
+// Host unit-test / third_party noise
+*:*/tools/cpp-tests/third_party/*
+unusedFunction
+toomanyconfigs
+normalCheckLevelMaxBranches

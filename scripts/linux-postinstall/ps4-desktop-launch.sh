@@ -12,15 +12,18 @@
 [[ "$(id -u)" -eq 0 ]] || exec /usr/bin/sudo -n /bin/bash "$0" "$@"
 umask 000
 HDD=/ps4hdd/system/boot
-LOG=$HDD/ps4-desktop-start.log
+# Unified boot SoT (ps4-desktop-start.log → symlink)
+LOG=$HDD/ps4-boot.log
 U=psxita
 UID_U=$(id -u "$U" 2>/dev/null || echo 1000)
 UHOME=$(getent passwd "$U" | cut -d: -f6)
 [ -n "$UHOME" ] || UHOME=/home/psxita
 RT=/run/user/$UID_U
 [ -e "$HDD" ] || [ -d "$HDD" ] || mkdir -p "$HDD" >/dev/null 2>&1 || true
-: >"$LOG"
-step() { echo "desktop-launch: $*" >>"$LOG" 2>/dev/null || true; }
+: >>"$LOG" 2>/dev/null || true
+step() {
+  echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] desktop-launch: $*" >>"$LOG" 2>/dev/null || true
+}
 
 # Serialize prep / ensure / manual (avoid dual Xorg)
 [ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
@@ -333,6 +336,15 @@ step "Xorg up pid=$XPID"
 
 ensure_user_runtime
 ensure_wallpaper
+
+# Cover HDMI with boot anim ~2s while jwm/Start/pcmanfm map (X11 overlay; never fb0).
+if [ -x /usr/local/sbin/ps4-desktop-startup-splash.sh ]; then
+  run_as_user /usr/local/sbin/ps4-desktop-startup-splash.sh bg || true
+  step "desktop startup splash bg (~2s cover)"
+elif [ -x "$HDD/ps4-desktop-startup-splash.sh" ]; then
+  run_as_user bash "$HDD/ps4-desktop-startup-splash.sh" bg || true
+  step "desktop startup splash bg (HDD)"
+fi
 
 # WM as psxita with correct runtime (not root's /run/user/0)
 # NEVER-AGAIN 2026-12-16: auto-preferring mate-session when installed →

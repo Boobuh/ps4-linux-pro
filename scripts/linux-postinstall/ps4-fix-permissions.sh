@@ -13,8 +13,9 @@ GIDN=$(id -g "$U" 2>/dev/null || echo "$UIDN")
 HDD=/ps4hdd/system/boot
 
 log() {
-  echo "ps4-perms: $*" >>/tmp/ps4-desktop-start.log 2>/dev/null || true
-  echo "ps4-perms: $*" >>"$HDD/ps4-desktop-start.log" 2>/dev/null || true
+  _line="[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] ps4-perms: $*"
+  echo "$_line" >>"$HDD/ps4-boot.log" 2>/dev/null || true
+  chmod 0666 "$HDD/ps4-boot.log" 2>/dev/null || true
 }
 
 ensure_dir() {

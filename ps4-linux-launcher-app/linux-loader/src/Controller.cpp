@@ -74,8 +74,25 @@ static bool isTextEntryExclusiveUsage(uint16_t usage) {
   return usage == ORBIS_KEYBOARD_KEY_BACKSPACE || usage == ORBIS_KEYBOARD_KEY_DELETE;
 }
 
-static constexpr uint16_t kKeyRepeatDelayFrames = 22;  // ~first repeat
-static constexpr uint16_t kKeyRepeatPeriodFrames = 5;  // ~repeat rate
+// After the first click (rising edge), wait this long before auto-repeat.
+static constexpr uint16_t kKeyRepeatDelayFrames = 18;
+static constexpr uint16_t kKeyRepeatPeriodFrames = 4;
+
+/// WinePS4 / Kyty layout — OpenOrbis OrbisKeyboardData matches count@20 / keys@32;
+/// prefer this for `connected` and a 16-key cap.
+struct Ps4KeyboardState {
+  uint64_t timestamp;
+  uint8_t intercepted;
+  uint8_t reserved1[7];
+  uint8_t connected;
+  uint8_t reserved2[3];
+  int32_t count;
+  uint32_t lights;
+  uint32_t mods;
+  uint16_t keys[16];
+  uint8_t reserved3[32];
+};
+static_assert(sizeof(Ps4KeyboardState) == 96, "libSceKeyboard state size");
 
 #if PS4LINUX_TV_REMOTE_INPUT
 static constexpr unsigned int kTvRemoteOkMask = PS4LINUX_TV_REMOTE_OK_MASK;
@@ -158,22 +175,6 @@ unsigned int Controller::KeycodeToPadButton(uint16_t key) const {
   }
 }
 
-static int repeatSlotForPad(unsigned int pad) {
-  if (pad == ORBIS_PAD_BUTTON_UP) {
-    return 0;
-  }
-  if (pad == ORBIS_PAD_BUTTON_DOWN) {
-    return 1;
-  }
-  if (pad == ORBIS_PAD_BUTTON_LEFT) {
-    return 2;
-  }
-  if (pad == ORBIS_PAD_BUTTON_RIGHT) {
-    return 3;
-  }
-  return -1;
-}
-
 void Controller::SetTextEntryMode(bool enabled) {
   m_TextEntryMode = enabled;
   m_TextCharPressed = 0;
@@ -188,7 +189,7 @@ char Controller::TakeTextChar() {
 Controller::Controller()
     : m_UserId(-1), m_PadId(-1), m_SystemStdPadId(-1), m_TvRemotePadId(-1),
       m_TvRemotePadOwned(false),
-      m_KeyboardHandle(-1), m_TextEntryMode(false), m_TextCharPressed(0),
+      m_KeyboardHandle(-1), m_LastKeyboardPadButtons(0), m_TextEntryMode(false), m_TextCharPressed(0),
       m_LastStandardButtons(0), m_LastSystemStdButtons(0), m_LastTvRemoteButtons(0),
       m_ButtonsPressed(0), m_ButtonsReleased(0),
       m_CurrentButtons(0), m_ButtonsHold(0), m_EnterIsCross(true), m_MenuConfirmLatchFrames(0),
@@ -533,15 +534,25 @@ void Controller::ReadKeyboardIntoState() {
 
   (void)sceKeyboardSetProcessFocus();
 
-  OrbisKeyboardData kbd {};
-  if (sceKeyboardReadState(m_KeyboardHandle, &kbd) != 0) {
+  // WinePS4: only negative rc is failure (OpenOrbis stubs sometimes return >0).
+  Ps4KeyboardState kbd {};
+  int rc = sceKeyboardReadState(m_KeyboardHandle, reinterpret_cast<OrbisKeyboardData *>(&kbd));
+  if (rc < 0) {
+    rc = sceKeyboardReadState(m_KeyboardHandle, reinterpret_cast<OrbisKeyboardData *>(&kbd));
+  }
+  if (rc < 0) {
+    return;
+  }
+  if (kbd.connected == 0) {
+    m_LastKeyboardPadButtons = 0;
+    std::memset(m_KeyboardRepeatFrames, 0, sizeof(m_KeyboardRepeatFrames));
+    std::memset(m_KeyboardKeyDown, 0, sizeof(m_KeyboardKeyDown));
     return;
   }
 
-  // OpenOrbis layout: nkeys @20, keycodes @32. Idle often reports nkeys=1 with usage 0.
-  // WinePS4: only first 16 usages are live.
+  // Idle often reports count=1 with keys[0]=0. Cap to 16 (USB boot protocol).
   bool downNow[256] {};
-  int n = kbd.nkeys;
+  int n = kbd.count;
   if (n < 0) {
     n = 0;
   }
@@ -549,8 +560,9 @@ void Controller::ReadKeyboardIntoState() {
     n = 16;
   }
 
+  unsigned int kbHeld = 0;
   for (int i = 0; i < n; i++) {
-    const uint16_t usage = static_cast<uint16_t>(kbd.keycodes[i] & 0xFF);
+    const uint16_t usage = static_cast<uint16_t>(kbd.keys[i] & 0xFF);
     if (usage == 0) {
       continue;
     }
@@ -560,74 +572,68 @@ void Controller::ReadKeyboardIntoState() {
     }
     const unsigned int mapped = KeycodeToPadButton(usage);
     if (mapped != 0) {
+      kbHeld |= mapped;
       m_CurrentButtons |= mapped;
       m_ButtonsHold |= mapped;
     }
   }
 
-  static bool s_LoggedFirstKey = false;
+  // Text-entry digits: rising edge on HID usage (not pad mask).
   for (unsigned usage = 0; usage < 256; usage++) {
     const uint16_t u = static_cast<uint16_t>(usage);
-    if (m_TextEntryMode && isTextEntryExclusiveUsage(u)) {
-      if (downNow[usage] && !m_KeyboardKeyDown[usage]) {
-        const char digit = hidUsageToDigit(u);
-        if (digit != 0) {
-          m_TextCharPressed = digit;
-        } else if (u == ORBIS_KEYBOARD_KEY_BACKSPACE || u == ORBIS_KEYBOARD_KEY_DELETE) {
-          m_TextCharPressed = '\b';
-        }
-      }
-      continue;
-    }
-    const unsigned int mapped = KeycodeToPadButton(u);
-    if (mapped == 0) {
+    if (!(m_TextEntryMode && isTextEntryExclusiveUsage(u))) {
       continue;
     }
     if (downNow[usage] && !m_KeyboardKeyDown[usage]) {
-      m_ButtonsPressed |= mapped;
-      if (!s_LoggedFirstKey) {
-        APP_LOG_INFO("USB keyboard key usage=%u -> pad 0x%x", usage, mapped);
-        s_LoggedFirstKey = true;
+      const char digit = hidUsageToDigit(u);
+      if (digit != 0) {
+        m_TextCharPressed = digit;
+      } else if (u == ORBIS_KEYBOARD_KEY_BACKSPACE || u == ORBIS_KEYBOARD_KEY_DELETE) {
+        m_TextCharPressed = '\b';
       }
-      if (mapped == MenuConfirmButton()) {
-        PulseMenuConfirm();
-      }
-      const int slot = repeatSlotForPad(mapped);
-      if (slot >= 0) {
-        m_KeyboardRepeatFrames[slot] = 0;
-      }
-    }
-    if (!downNow[usage] && m_KeyboardKeyDown[usage]) {
-      m_ButtonsReleased |= mapped;
     }
   }
 
-  // Auto-repeat for held arrows / WASD (menu navigation).
+  // One click on rising edge of each pad bit — tap, not hold.
+  const unsigned int kbPressed = kbHeld & ~m_LastKeyboardPadButtons;
+  const unsigned int kbReleased = m_LastKeyboardPadButtons & ~kbHeld;
+  m_ButtonsPressed |= kbPressed;
+  m_ButtonsReleased |= kbReleased;
+
+  static bool s_LoggedFirstKey = false;
+  if (kbPressed != 0 && !s_LoggedFirstKey) {
+    APP_LOG_INFO("USB keyboard pad edge 0x%x (held 0x%x)", kbPressed, kbHeld);
+    s_LoggedFirstKey = true;
+  }
+  if ((kbPressed & MenuConfirmButton()) != 0) {
+    PulseMenuConfirm();
+  }
+
+  // Auto-repeat arrows/WASD only after the first click (hold to scroll).
   const unsigned int dirs[] = {ORBIS_PAD_BUTTON_UP, ORBIS_PAD_BUTTON_DOWN, ORBIS_PAD_BUTTON_LEFT,
                                ORBIS_PAD_BUTTON_RIGHT};
   for (int slot = 0; slot < 4; slot++) {
     const unsigned int pad = dirs[slot];
-    bool held = false;
-    for (unsigned usage = 0; usage < 256; usage++) {
-      if (downNow[usage] && KeycodeToPadButton(static_cast<uint16_t>(usage)) == pad) {
-        held = true;
-        break;
-      }
-    }
-    if (!held) {
+    if ((kbHeld & pad) == 0) {
       m_KeyboardRepeatFrames[slot] = 0;
+      continue;
+    }
+    if ((kbPressed & pad) != 0) {
+      // Rising edge already clicked this frame; start delay counter at 1.
+      m_KeyboardRepeatFrames[slot] = 1;
       continue;
     }
     if (m_KeyboardRepeatFrames[slot] < 60000) {
       m_KeyboardRepeatFrames[slot]++;
     }
     const uint16_t f = m_KeyboardRepeatFrames[slot];
-    if (f == kKeyRepeatDelayFrames ||
-        (f > kKeyRepeatDelayFrames && ((f - kKeyRepeatDelayFrames) % kKeyRepeatPeriodFrames) == 0)) {
+    if (f >= kKeyRepeatDelayFrames &&
+        ((f - kKeyRepeatDelayFrames) % kKeyRepeatPeriodFrames) == 0) {
       m_ButtonsPressed |= pad;
     }
   }
 
+  m_LastKeyboardPadButtons = kbHeld;
   std::memcpy(m_KeyboardKeyDown, downNow, sizeof(downNow));
 }
 

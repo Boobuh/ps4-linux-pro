@@ -38,12 +38,24 @@ if [[ -n "${_BOOT_OPT_SRC:-}" ]]; then
 fi
 unset _BOOT_OPT_SRC
 mount -o remount,rw,errors=continue / 2>/dev/null || true
-: >"$HDD/ps4-desktop-start.log" 2>/dev/null || true
+# Unified boot SoT — do not truncate; aliases join legacy filenames
+if [[ -x /bin/ps4-boot-paths.sh ]] || [[ -f /usr/local/lib/ps4-boot-paths.sh ]]; then
+  # shellcheck disable=SC1091
+  . /bin/ps4-boot-paths.sh 2>/dev/null || . /usr/local/lib/ps4-boot-paths.sh 2>/dev/null || true
+fi
+command -v ps4_boot_log_aliases >/dev/null 2>&1 && ps4_boot_log_aliases 2>/dev/null || true
+: >>"$HDD/ps4-boot.log" 2>/dev/null || true
 if [[ -n "${_BOOT_OPT:-}" ]]; then
   ps4_boot_timeline_start
   step() { ps4_boot_step "$*"; }
 else
-  step() { echo "desktop-pre: $*" >>"$HDD/ps4-desktop-start.log" 2>/dev/null || true; }
+  step() {
+    if command -v ps4_boot_log >/dev/null 2>&1; then
+      ps4_boot_log desktop "desktop-pre: $*"
+    else
+      echo "[desktop] desktop-pre: $*" >>"$HDD/ps4-boot.log" 2>/dev/null || true
+    fi
+  }
 fi
 step "begin $(date -Is 2>/dev/null || date)"
 sctl() {
@@ -191,13 +203,86 @@ elif [ ! -e /etc/resolv.conf ]; then
 fi
 unset _rt
 
+# NEVER-AGAIN: tray = TrayButtons only (+ language StatusIcon). Forbid blueman-tray,
+# nm-applet, pasystray, lan/wifi/lightshot Dock applets (see docs/PS4-TRAY.md).
+step "tray dock-forbid (shortcuts-only; no foreign StatusIcons)"
+if [ -x /usr/local/sbin/ps4-tray-dock-forbid.sh ]; then
+  /usr/local/sbin/ps4-tray-dock-forbid.sh >>"$HDD/ps4-boot.log" 2>&1 || true
+elif [ -x "$HDD/ps4-tray-dock-forbid.sh" ]; then
+  bash "$HDD/ps4-tray-dock-forbid.sh" >>"$HDD/ps4-boot.log" 2>&1 || true
+elif [ -x /usr/local/sbin/ps4-blueman-divert-tray.sh ]; then
+  /usr/local/sbin/ps4-blueman-divert-tray.sh >>"$HDD/ps4-boot.log" 2>&1 || true
+fi
+
 # Start-menu failsafe BEFORE tray patches (restore saved default if already broken)
 step "jwmrc start-menu failsafe (before helpers)"
 if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
-  /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-desktop-start.log" 2>&1 || true
+  /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-boot.log" 2>&1 || true
 elif [ -x "$HDD/ps4-jwmrc-failsafe.sh" ]; then
-  bash "$HDD/ps4-jwmrc-failsafe.sh" psxita >>"$HDD/ps4-desktop-start.log" 2>&1 || true
+  bash "$HDD/ps4-jwmrc-failsafe.sh" psxita >>"$HDD/ps4-boot.log" 2>&1 || true
 fi
+
+# Shutdown splash: Start Exit → anim ~2s then reboot/poweroff (install binary + wire jwmrc)
+step "shutdown splash Exit wiring"
+_sh_src=
+for _cand in \
+  "$HDD/ps4-shutdown-with-splash.sh" \
+  /usr/local/sbin/ps4-shutdown-with-splash.sh \
+  /home/psxita/dev/ps4-linux-pro/scripts/linux-postinstall/ps4-shutdown-with-splash.sh \
+  "$(dirname "$0")/ps4-shutdown-with-splash.sh"
+do
+  [ -f "$_cand" ] || continue
+  _sh_src=$_cand
+  break
+done
+if [ -n "${_sh_src:-}" ]; then
+  install -m 0755 "$_sh_src" /usr/local/sbin/ps4-shutdown-with-splash.sh 2>/dev/null \
+    || cp -f "$_sh_src" /usr/local/sbin/ps4-shutdown-with-splash.sh
+  chmod 755 /usr/local/sbin/ps4-shutdown-with-splash.sh 2>/dev/null || true
+  cp -f /usr/local/sbin/ps4-shutdown-with-splash.sh "$HDD/ps4-shutdown-with-splash.sh" 2>/dev/null || true
+  for _j in /home/psxita/.jwmrc /home/psxita/.jwmrc-en_US /home/psxita/.jwmrc-uk_UA; do
+    [ -f "$_j" ] || continue
+    grep -q 'sudo reboot\|sudo poweroff' "$_j" 2>/dev/null || continue
+    sed -i \
+      -e 's|sudo reboot|/usr/local/sbin/ps4-shutdown-with-splash.sh reboot|g' \
+      -e 's|sudo poweroff|/usr/local/sbin/ps4-shutdown-with-splash.sh poweroff|g' \
+      "$_j" 2>/dev/null || true
+  done
+  unset _j
+fi
+unset _cand _sh_src
+
+# Desktop startup splash: boot anim ~2s covering X while jwm/Start/pcmanfm render
+step "desktop startup splash install"
+_dss=
+for _cand in \
+  "$HDD/ps4-desktop-startup-splash.sh" \
+  /usr/local/sbin/ps4-desktop-startup-splash.sh \
+  /home/psxita/dev/ps4-linux-pro/scripts/linux-postinstall/ps4-desktop-startup-splash.sh \
+  "$(dirname "$0")/ps4-desktop-startup-splash.sh"
+do
+  [ -f "$_cand" ] || continue
+  _dss=$_cand
+  break
+done
+if [ -n "${_dss:-}" ]; then
+  install -m 0755 "$_dss" /usr/local/sbin/ps4-desktop-startup-splash.sh 2>/dev/null \
+    || cp -f "$_dss" /usr/local/sbin/ps4-desktop-startup-splash.sh
+  chmod 755 /usr/local/sbin/ps4-desktop-startup-splash.sh 2>/dev/null || true
+  cp -f /usr/local/sbin/ps4-desktop-startup-splash.sh "$HDD/ps4-desktop-startup-splash.sh" 2>/dev/null || true
+  # Prefer GIF next to PNG set (mpv cover)
+  for _gif in \
+    /home/psxita/dev/ps4-linux-pro/assets/boot-splash/ps4-arch-boot-splash-1080p.gif \
+    /home/psxita/dev/ps4-linux-pro/assets/boot-splash/ps4-arch-boot-splash.gif
+  do
+    [ -r "$_gif" ] || continue
+    install -d -m 0755 /usr/share/ps4-linux/boot-splash 2>/dev/null || true
+    cp -f "$_gif" /usr/share/ps4-linux/boot-splash/ 2>/dev/null || true
+    cp -f "$_gif" "$HDD/" 2>/dev/null || true
+  done
+  unset _gif
+fi
+unset _cand _dss
 
 # --- FAST PATH: xinitrc + launch X/jwm BEFORE polish enables ---
 step "xinitrc early (jwm)"
@@ -211,11 +296,11 @@ chown psxita:psxita /home/psxita/.xinitrc
 
 step "launch desktop EARLY (root X + jwm)"
 if [ -x /usr/local/sbin/ps4-desktop-launch.sh ]; then
-  /usr/local/sbin/ps4-desktop-launch.sh >>"$HDD/ps4-desktop-start.log" 2>&1 \
+  /usr/local/sbin/ps4-desktop-launch.sh >>"$HDD/ps4-boot.log" 2>&1 \
     && step "ready desktop launched early xbin=$XBIN" \
     || step "desktop-launch EARLY FAILED xbin=$XBIN"
 elif [ -x "$HDD/ps4-desktop-launch.sh" ]; then
-  bash "$HDD/ps4-desktop-launch.sh" >>"$HDD/ps4-desktop-start.log" 2>&1 \
+  bash "$HDD/ps4-desktop-launch.sh" >>"$HDD/ps4-boot.log" 2>&1 \
     && step "ready desktop launched early xbin=$XBIN" \
     || step "desktop-launch EARLY FAILED xbin=$XBIN"
 else
@@ -281,10 +366,10 @@ run_once ntp-tz enable-ntp-timezone-ps4.sh
 # Start-menu failsafe AFTER helpers — only if polish may have touched jwmrc
 step "jwmrc start-menu failsafe (after helpers)"
 if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
-  /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-desktop-start.log" 2>&1 || true
-  /usr/local/sbin/ps4-jwmrc-failsafe.sh status psxita >>"$HDD/ps4-desktop-start.log" 2>&1 || true
+  /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-boot.log" 2>&1 || true
+  /usr/local/sbin/ps4-jwmrc-failsafe.sh status psxita >>"$HDD/ps4-boot.log" 2>&1 || true
 elif [ -x "$HDD/ps4-jwmrc-failsafe.sh" ]; then
-  bash "$HDD/ps4-jwmrc-failsafe.sh" psxita >>"$HDD/ps4-desktop-start.log" 2>&1 || true
+  bash "$HDD/ps4-jwmrc-failsafe.sh" psxita >>"$HDD/ps4-boot.log" 2>&1 || true
 fi
 
 # Mid-tray clock: NEVER JWM <Clock> (any %S/%M redraws whole tray → TaskList blink).
@@ -354,42 +439,59 @@ for src in \
   fi
 done
 
-# One pasystray only — xdg autostart + bare JWM `pasystray &` stack N volume icons
-# on every jwm restart. Hide xdg; install single-instance wrapper; rewrite jwmrc.
-step "single-instance pasystray (tray volume icon)"
-for _d in /etc/xdg/autostart /home/psxita/.config/autostart /usr/local/bin; do
+# Sound / Wi‑Fi / LAN / Lightshot / BT Dock icons FORBIDDEN — TrayButtons only.
+# (Replaces old single-instance pasystray/nm-applet/lightshot that still started StatusIcons.)
+step "forbid Dock applets (pasystray nm-applet lightshot lan wifi blueman-tray)"
+for _d in /etc/xdg/autostart /home/psxita/.config/autostart /usr/local/bin /usr/local/share/ps4; do
   [ -e "$_d" ] || [ -d "$_d" ] || mkdir -p "$_d" >/dev/null 2>&1 || true
 done
-for src in "$HDD/ps4-pasystray.sh" /usr/local/share/ps4/ps4-pasystray.sh; do
+# Install repo noops if present, then force exit-0 wrappers
+for pair in   "ps4-pasystray.sh:/usr/local/bin/ps4-pasystray"   "ps4-nm-applet.sh:/usr/local/bin/ps4-nm-applet"
+do
+  src_name=${pair%%:*}
+  dest=${pair##*:}
+  for src in "$HDD/$src_name" /usr/local/share/ps4/$src_name "$(dirname "$0")/$src_name"; do
+    [ -f "$src" ] || continue
+    install -m755 "$src" "$dest"
+    cp -f "$src" "/usr/local/share/ps4/$src_name" 2>/dev/null || true
+    cp -f "$src" "$HDD/$src_name" 2>/dev/null || true
+    break
+  done
+done
+printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-pasystray
+printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-nm-applet
+printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-lightshot-tray
+printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-lan-tray
+printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-wifi-tray
+chmod 755 /usr/local/bin/ps4-pasystray /usr/local/bin/ps4-nm-applet   /usr/local/bin/ps4-lightshot-tray /usr/local/bin/ps4-lan-tray /usr/local/bin/ps4-wifi-tray
+# Still install .py sources (they self-exit under shortcuts-only flag) for reference
+for src in "$HDD/ps4-lightshot-tray-applet.py" "$(dirname "$0")/ps4-lightshot-tray-applet.py"; do
   [ -f "$src" ] || continue
-  install -m755 "$src" /usr/local/bin/ps4-pasystray
+  install -m755 "$src" /usr/local/bin/ps4-lightshot-tray-applet.py
   break
 done
-if [ ! -x /usr/local/bin/ps4-pasystray ]; then
-  cat >/usr/local/bin/ps4-pasystray <<'WRAP'
-#!/bin/bash
-set -euo pipefail
-uid="$(id -u)"
-[[ -x /usr/bin/pasystray ]] || exit 0
-pgrep -u "$uid" -x pasystray >/dev/null 2>&1 && exit 0
-lock="${XDG_RUNTIME_DIR:-/tmp}/ps4-pasystray.lock"
-exec 9>"$lock"
-flock -n 9 || exit 0
-pgrep -u "$uid" -x pasystray >/dev/null 2>&1 && exit 0
-exec /usr/bin/pasystray "$@"
-WRAP
-  chmod 755 /usr/local/bin/ps4-pasystray
-fi
-if [ -f /etc/xdg/autostart/pasystray.desktop ] \
-  && ! grep -q 'Hidden=true' /etc/xdg/autostart/pasystray.desktop 2>/dev/null; then
-  cp -a /etc/xdg/autostart/pasystray.desktop \
-    /etc/xdg/autostart/pasystray.desktop.bak-dual-tray 2>/dev/null || true
-fi
+for src in "$HDD/ps4-lan-tray-applet.py" "$(dirname "$0")/ps4-lan-tray-applet.py"; do
+  [ -f "$src" ] || continue
+  install -m755 "$src" /usr/local/bin/ps4-lan-tray-applet.py
+  break
+done
+for src in "$HDD/ps4-wifi-tray-applet.py" "$(dirname "$0")/ps4-wifi-tray-applet.py"; do
+  [ -f "$src" ] || continue
+  install -m755 "$src" /usr/local/bin/ps4-wifi-tray-applet.py
+  break
+done
 cat >/etc/xdg/autostart/pasystray.desktop <<'EOF'
 [Desktop Entry]
 Name=PulseAudio System Tray
-Comment=Disabled — one instance via /usr/local/bin/ps4-pasystray only
-Exec=/usr/local/bin/ps4-pasystray
+Comment=Disabled — PS4 tray uses TrayButton shortcuts only
+Hidden=true
+X-GNOME-Autostart-enabled=false
+Type=Application
+EOF
+cat >/etc/xdg/autostart/nm-applet.desktop <<'EOF'
+[Desktop Entry]
+Name=Network
+Comment=Disabled — PS4 tray uses TrayButton shortcuts only
 Hidden=true
 X-GNOME-Autostart-enabled=false
 Type=Application
@@ -401,70 +503,6 @@ Hidden=true
 X-GNOME-Autostart-enabled=false
 Type=Application
 EOF
-chown psxita:psxita /home/psxita/.config/autostart/pasystray.desktop 2>/dev/null || true
-# JWM StartupCommand: bare pasystray → wrapper (every .jwmrc* profile)
-for j in /home/psxita/.jwmrc /home/psxita/.jwmrc-*; do
-  [ -f "$j" ] || continue
-  # Avoid double-wrapping
-  if grep -qE '[[:space:]]pasystray( |&|<|$)' "$j" \
-    && ! grep -q '/usr/local/bin/ps4-pasystray' "$j"; then
-    sed -i -E 's#(^|[[:space:]])pasystray(&amp;|&)?#\1/usr/local/bin/ps4-pasystray\2#g' "$j"
-  fi
-  chown psxita:psxita "$j" 2>/dev/null || true
-done
-# Live prune: keep oldest pasystray, kill the rest
-if command -v pgrep >/dev/null 2>&1; then
-  _pids=$(pgrep -u psxita -x pasystray 2>/dev/null || true)
-  _keep=$(printf '%s\n' $_pids | awk 'NR==1{print; exit}')
-  for _p in $_pids; do
-    [ -n "$_keep" ] && [ "$_p" = "$_keep" ] && continue
-    kill -9 "$_p" 2>/dev/null || true
-  done
-  unset _pids _keep _p
-fi
-
-# One nm-applet only — same rule as pasystray (xdg + bare JWM stack N Wi‑Fi icons)
-step "single-instance nm-applet (tray Wi‑Fi icon)"
-for _d in /etc/xdg/autostart /home/psxita/.config/autostart /usr/local/bin /usr/local/share/ps4; do
-  [ -e "$_d" ] || [ -d "$_d" ] || mkdir -p "$_d" >/dev/null 2>&1 || true
-done
-for src in "$HDD/ps4-nm-applet.sh" /usr/local/share/ps4/ps4-nm-applet.sh \
-  "$(dirname "$0")/ps4-nm-applet.sh"; do
-  [ -f "$src" ] || continue
-  install -m755 "$src" /usr/local/bin/ps4-nm-applet
-  cp -f "$src" /usr/local/share/ps4/ps4-nm-applet.sh 2>/dev/null || true
-  cp -f "$src" "$HDD/ps4-nm-applet.sh" 2>/dev/null || true
-  break
-done
-if [ ! -x /usr/local/bin/ps4-nm-applet ]; then
-  cat >/usr/local/bin/ps4-nm-applet <<'WRAP'
-#!/bin/bash
-set -euo pipefail
-uid="$(id -u)"
-[[ -x /usr/bin/nm-applet ]] || exit 0
-pgrep -u "$uid" -x nm-applet >/dev/null 2>&1 && exit 0
-lock="${XDG_RUNTIME_DIR:-/tmp}/ps4-nm-applet.lock"
-exec 9>"$lock"
-flock -n 9 || exit 0
-pgrep -u "$uid" -x nm-applet >/dev/null 2>&1 && exit 0
-exec /usr/bin/nm-applet "$@"
-WRAP
-  chmod 755 /usr/local/bin/ps4-nm-applet
-fi
-if [ -f /etc/xdg/autostart/nm-applet.desktop ] \
-  && ! grep -q 'Hidden=true' /etc/xdg/autostart/nm-applet.desktop 2>/dev/null; then
-  cp -a /etc/xdg/autostart/nm-applet.desktop \
-    /etc/xdg/autostart/nm-applet.desktop.bak-dual-tray 2>/dev/null || true
-fi
-cat >/etc/xdg/autostart/nm-applet.desktop <<'EOF'
-[Desktop Entry]
-Name=Network
-Comment=Disabled — one instance via /usr/local/bin/ps4-nm-applet only
-Exec=/usr/local/bin/ps4-nm-applet
-Hidden=true
-X-GNOME-Autostart-enabled=false
-Type=Application
-EOF
 cat >/home/psxita/.config/autostart/nm-applet.desktop <<'EOF'
 [Desktop Entry]
 Name=Network
@@ -472,83 +510,18 @@ Hidden=true
 X-GNOME-Autostart-enabled=false
 Type=Application
 EOF
-chown psxita:psxita /home/psxita/.config/autostart/nm-applet.desktop 2>/dev/null || true
-# JWM StartupCommand: bare nm-applet → wrapper (every .jwmrc* profile)
-for j in /home/psxita/.jwmrc /home/psxita/.jwmrc-*; do
-  [ -f "$j" ] || continue
-  if grep -qE '[[:space:]]nm-applet( |&|<|$)' "$j" \
-    && ! grep -q '/usr/local/bin/ps4-nm-applet' "$j"; then
-    sed -i -E 's#(^|[[:space:]])nm-applet(&amp;|&)?#\1/usr/local/bin/ps4-nm-applet\2#g' "$j"
-  fi
-  chown psxita:psxita "$j" 2>/dev/null || true
-done
-# Live prune: keep oldest nm-applet, kill the rest (tray UI only — not NetworkManager)
-if command -v pgrep >/dev/null 2>&1; then
-  _pids=$(pgrep -u psxita -x nm-applet 2>/dev/null || true)
-  _keep=$(printf '%s\n' $_pids | awk 'NR==1{print; exit}')
-  for _p in $_pids; do
-    [ -n "$_keep" ] && [ "$_p" = "$_keep" ] && continue
-    kill -9 "$_p" 2>/dev/null || true
-  done
-  unset _pids _keep _p
-fi
-
-# One Lightshot tray only — same rule as pasystray (wrapper + prune)
-step "single-instance lightshot tray"
-[ -e /usr/local/bin ] || [ -d /usr/local/bin ] || mkdir -p /usr/local/bin >/dev/null 2>&1 || true
-for src in "$HDD/ps4-lightshot-tray.sh" "$(dirname "$0")/ps4-lightshot-tray.sh" \
-  /usr/local/share/ps4/ps4-lightshot-tray.sh; do
-  [ -f "$src" ] || continue
-  install -m755 "$src" /usr/local/bin/ps4-lightshot-tray
-  break
-done
-for src in "$HDD/ps4-lightshot-tray-applet.py" "$(dirname "$0")/ps4-lightshot-tray-applet.py"; do
-  [ -f "$src" ] || continue
-  install -m755 "$src" /usr/local/bin/ps4-lightshot-tray-applet.py
-  break
-done
-if [ ! -x /usr/local/bin/ps4-lightshot-tray ]; then
-  cat >/usr/local/bin/ps4-lightshot-tray <<'WRAP'
-#!/bin/bash
-set -euo pipefail
-uid="$(id -u)"
-[[ -x /usr/local/bin/ps4-lightshot-tray-applet.py ]] || exit 0
-pgrep -u "$uid" -f 'ps4-lightshot-tray-applet\.py' >/dev/null 2>&1 && exit 0
-lock="${XDG_RUNTIME_DIR:-/tmp}/ps4-lightshot-tray.lock"
-exec 9>"$lock"
-flock -n 9 || exit 0
-pgrep -u "$uid" -f 'ps4-lightshot-tray-applet\.py' >/dev/null 2>&1 && exit 0
-exec /usr/local/bin/ps4-lightshot-tray-applet.py "$@"
-WRAP
-  chmod 755 /usr/local/bin/ps4-lightshot-tray
-fi
-for j in /home/psxita/.jwmrc /home/psxita/.jwmrc-*; do
-  [ -f "$j" ] || continue
-  sed -i 's|/usr/local/bin/ps4-lightshot-tray-applet.py|/usr/local/bin/ps4-lightshot-tray|g' "$j" 2>/dev/null || true
-  # Drop JWM TrayButton for lightshot (applet owns the icon)
-  python3 - "$j" <<'PY' 2>/dev/null || true
-import re, sys
-from pathlib import Path
-p = Path(sys.argv[1])
-t = p.read_text(encoding="utf-8", errors="replace")
-t2 = re.sub(
-    r"<!-- PS4-LIGHTSHOT-BEGIN -->.*?<!-- PS4-LIGHTSHOT-END -->",
-    "<!-- PS4-LIGHTSHOT-BEGIN --><!-- tray via ps4-lightshot-tray (single instance) --><!-- PS4-LIGHTSHOT-END -->",
-    t, count=1, flags=re.S,
-)
-if t2 != t:
-    p.write_text(t2, encoding="utf-8")
-PY
-  chown psxita:psxita "$j" 2>/dev/null || true
-done
-if command -v pgrep >/dev/null 2>&1; then
-  _pids=$(pgrep -u psxita -f 'ps4-lightshot-tray-applet\.py' 2>/dev/null || true)
-  _keep=$(printf '%s\n' $_pids | awk 'NR==1{print; exit}')
-  for _p in $_pids; do
-    [ -n "$_keep" ] && [ "$_p" = "$_keep" ] && continue
-    kill -9 "$_p" 2>/dev/null || true
-  done
-  unset _pids _keep _p
+chown psxita:psxita /home/psxita/.config/autostart/pasystray.desktop   /home/psxita/.config/autostart/nm-applet.desktop 2>/dev/null || true
+# Kill ALL foreign Dock applets (never NetworkManager / pulse / blueman-applet / kb-tray)
+pkill -u psxita -x pasystray 2>/dev/null || true
+pkill -u psxita -x nm-applet 2>/dev/null || true
+pkill -u psxita -x blueman-tray 2>/dev/null || true
+pkill -u psxita -f 'ps4-lightshot-tray-applet\.py' 2>/dev/null || true
+pkill -u psxita -f 'ps4-lan-tray-applet\.py' 2>/dev/null || true
+pkill -u psxita -f 'ps4-wifi-tray-applet\.py' 2>/dev/null || true
+if [ -x /usr/local/sbin/ps4-tray-dock-forbid.sh ]; then
+  /usr/local/sbin/ps4-tray-dock-forbid.sh >>"$HDD/ps4-boot.log" 2>&1 || true
+elif [ -x "$HDD/ps4-tray-dock-forbid.sh" ]; then
+  bash "$HDD/ps4-tray-dock-forbid.sh" >>"$HDD/ps4-boot.log" 2>&1 || true
 fi
 
 # One language (EN/UA) tray only — same rule as pasystray
@@ -748,11 +721,11 @@ step "launch desktop (retry if needed)"
 if pgrep -x Xorg >/dev/null 2>&1 && pgrep -x jwm >/dev/null 2>&1; then
   step "skip relaunch — Xorg+jwm already up"
 elif [ -x /usr/local/sbin/ps4-desktop-launch.sh ]; then
-  /usr/local/sbin/ps4-desktop-launch.sh >>"$HDD/ps4-desktop-start.log" 2>&1 \
+  /usr/local/sbin/ps4-desktop-launch.sh >>"$HDD/ps4-boot.log" 2>&1 \
     && step "ready desktop launched xbin=$XBIN" \
     || step "desktop-launch FAILED xbin=$XBIN"
 elif [ -x "$HDD/ps4-desktop-launch.sh" ]; then
-  bash "$HDD/ps4-desktop-launch.sh" >>"$HDD/ps4-desktop-start.log" 2>&1 \
+  bash "$HDD/ps4-desktop-launch.sh" >>"$HDD/ps4-boot.log" 2>&1 \
     && step "ready desktop launched xbin=$XBIN" \
     || step "desktop-launch FAILED xbin=$XBIN"
 else
@@ -762,12 +735,12 @@ fi
 # Final start-menu check + status (what menu loaded)
 step "jwmrc start-menu failsafe (final)"
 if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
-  /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-desktop-start.log" 2>&1 || true
+  /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-boot.log" 2>&1 || true
 fi
 
 # Immediate ensure pass (covers launch failure in this same boot)
 if [ -x /usr/local/sbin/ps4-desktop-ensure.sh ]; then
-  /usr/local/sbin/ps4-desktop-ensure.sh >>"$HDD/ps4-desktop-start.log" 2>&1 || true
+  /usr/local/sbin/ps4-desktop-ensure.sh >>"$HDD/ps4-boot.log" 2>&1 || true
 fi
 
 step "done mono=$(ps4_boot_mono 2>/dev/null || echo '?')"

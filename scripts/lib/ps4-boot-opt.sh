@@ -5,8 +5,10 @@
 
 PS4_BOOT_OPT_SOURCED=1
 PS4_STAMP_DIR="${PS4_STAMP_DIR:-/ps4hdd/system/boot/ps4-enable-stamps}"
-PS4_TIMELINE_LOG="${PS4_TIMELINE_LOG:-/ps4hdd/system/boot/ps4-boot-timeline.log}"
-PS4_DESKTOP_START_LOG="${PS4_DESKTOP_START_LOG:-/ps4hdd/system/boot/ps4-desktop-start.log}"
+# Unified boot SoT (legacy timeline/desktop-start names → symlink via ps4_boot_log_aliases)
+PS4_BOOT_LOG="${PS4_BOOT_LOG:-/ps4hdd/system/boot/ps4-boot.log}"
+PS4_TIMELINE_LOG="${PS4_TIMELINE_LOG:-$PS4_BOOT_LOG}"
+PS4_DESKTOP_START_LOG="${PS4_DESKTOP_START_LOG:-$PS4_BOOT_LOG}"
 
 ps4_boot_mono() {
   # Monotonic seconds since boot (best-effort).
@@ -17,19 +19,27 @@ ps4_boot_mono() {
 }
 
 ps4_boot_timeline_start() {
-  mkdir -p "$(dirname "$PS4_TIMELINE_LOG")" "$PS4_STAMP_DIR" 2>/dev/null || true
-  {
-    echo "===== boot timeline $(date -Is 2>/dev/null || date) mono=$(ps4_boot_mono) ====="
-    echo "cmdline=$(tr '\0' ' ' </proc/cmdline 2>/dev/null)"
-  } >>"$PS4_TIMELINE_LOG" 2>/dev/null || true
+  mkdir -p "$(dirname "$PS4_BOOT_LOG")" "$PS4_STAMP_DIR" 2>/dev/null || true
+  if command -v ps4_boot_log >/dev/null 2>&1; then
+    ps4_boot_log timeline "===== boot timeline $(date -Is 2>/dev/null || date) mono=$(ps4_boot_mono) ====="
+    ps4_boot_log timeline "cmdline=$(tr '\0' ' ' </proc/cmdline 2>/dev/null)"
+  else
+    {
+      echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [timeline] ===== boot timeline mono=$(ps4_boot_mono) ====="
+      echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [timeline] cmdline=$(tr '\0' ' ' </proc/cmdline 2>/dev/null)"
+    } >>"$PS4_BOOT_LOG" 2>/dev/null || true
+  fi
 }
 
 ps4_boot_step() {
   local msg=$*
   local line
   line="[mono=$(ps4_boot_mono)] desktop-pre: $msg"
-  echo "$line" >>"$PS4_DESKTOP_START_LOG" 2>/dev/null || true
-  echo "$line" >>"$PS4_TIMELINE_LOG" 2>/dev/null || true
+  if command -v ps4_boot_log >/dev/null 2>&1; then
+    ps4_boot_log desktop "$line"
+  else
+    echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] $line" >>"$PS4_BOOT_LOG" 2>/dev/null || true
+  fi
 }
 
 # Stamp id from script path + sha256 of first 64k (cheap change detect).

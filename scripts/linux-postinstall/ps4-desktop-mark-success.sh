@@ -16,7 +16,7 @@ HDD=/ps4hdd/system/boot
       touch /run/ps4-boot-success
       printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
       printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
-      echo "mark-success: X+WM at ${i}s" >>"$HDD/ps4-desktop-start.log" 2>/dev/null || true
+      echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] mark-success: X+WM at ${i}s" >>"$HDD/ps4-boot.log" 2>/dev/null || true
       if [ -x /usr/local/sbin/ps4-boot-splash.sh ]; then
         /usr/local/sbin/ps4-boot-splash.sh stop-ok >/dev/null 2>&1 || true
       fi
@@ -27,6 +27,6 @@ HDD=/ps4hdd/system/boot
     fi
     sleep 1
   done
-  echo "mark-success: no X+WM after 90s" >>"$HDD/ps4-desktop-start.log" 2>/dev/null || true
+  echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] mark-success: no X+WM after 90s" >>"$HDD/ps4-boot.log" 2>/dev/null || true
 ) &
 exit 0

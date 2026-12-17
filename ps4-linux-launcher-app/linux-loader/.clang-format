@@ -90,10 +90,7 @@ PenaltyBreakString: 1000
 PenaltyExcessCharacter: 1000000
 PenaltyReturnTypeOnItsOwnLine: 60
 PointerAlignment: Right
-RawStringFormats:
-  - Delimiter:       pb
-    Language:        TextProto
-    BasedOnStyle:    google
+# RawStringFormats omitted — older pb Delimiter key breaks Apple clang-format 21+
 ReflowComments:  true
 SortIncludes:    true
 SortUsingDeclarations: true

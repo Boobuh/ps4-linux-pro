@@ -15,20 +15,23 @@ else
 	done
 fi
 
-LOG=/run/ps4-splash.log
-if command -v ps4_ensure_file >/dev/null 2>&1; then
-	ps4_ensure_file "$LOG"
-else
-	[ -e "$LOG" ] || { : >>"$LOG" 2>/dev/null || true; chmod a+rw "$LOG" 2>/dev/null || true; }
-fi
-
+# Boot log SoT only — /run used solely when UFS boot dirs are not mounted yet.
 slog() {
-	if command -v ps4_append >/dev/null 2>&1; then
-		ps4_append "$LOG" "$*"
-		ps4_append /ps4hdd/system/boot/ps4-splash.log "$*"
+	if command -v ps4_boot_log >/dev/null 2>&1; then
+		ps4_boot_log splash "$*"
+	elif [ -d /ps4hdd/system/boot ] || [ -d /data/linux/boot ]; then
+		_line="[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [splash] $*"
+		[ -d /ps4hdd/system/boot ] && {
+			printf '%s\n' "$_line" >>/ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
+			chmod 0666 /ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
+		}
+		[ -d /data/linux/boot ] && {
+			printf '%s\n' "$_line" >>/data/linux/boot/ps4-boot.log 2>/dev/null || true
+			chmod 0666 /data/linux/boot/ps4-boot.log 2>/dev/null || true
+		}
 	else
-		printf '%s\n' "$*" >>"$LOG" 2>/dev/null || true
-		[ -d /ps4hdd/system/boot ] && printf '%s\n' "$*" >>/ps4hdd/system/boot/ps4-splash.log 2>/dev/null || true
+		# Pre-UFS only (tmpfs) — flushed into SoT once paths exist
+		printf '%s\n' "[splash] $*" >>/run/ps4-splash.log 2>/dev/null || true
 	fi
 	# Only surface FAIL/warn on the status line — never paint/animate spam.
 	# MUST quote "$*" — unquoted case breaks on "paint ok: … (8294400)" → ash
@@ -308,8 +311,7 @@ print_error_banner() {
 	echo "  $*"
 	echo "  Boot will NOT continue."
 	echo "  Reboot to Orbis (Ctrl+Alt+Del / power) then fix."
-	echo "  log: /run/ps4-splash.log"
-	echo "       /ps4hdd/system/boot/ps4-splash.log"
+	echo "  log: /ps4hdd/system/boot/ps4-boot.log"
 	echo "**********************************************"
 	echo ""
 }

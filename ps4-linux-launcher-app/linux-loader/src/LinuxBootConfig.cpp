@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <string>
 
+#include "ArchGrowLogic.h"
 #include "BootDisplayMode.h"
 #include "Utility.h"
 #include "nlohmann_json.hpp"
@@ -39,15 +40,7 @@ static bool writeOrbisUtcStamp() {
   return ok;
 }
 
-int LinuxBootConfig::ClampArchGb(int gb) {
-  if (gb < kArchGbMin) {
-    return kArchGbMin;
-  }
-  if (gb > kArchGbMax) {
-    return kArchGbMax;
-  }
-  return gb;
-}
+int LinuxBootConfig::ClampArchGb(int gb) { return ArchGrow::ClampArchGb(gb); }
 
 const char *LinuxBootConfig::DistroId(DistroKind d) {
   return d == DistroKind::Ubuntu ? "ubuntu" : "psxitarch";
@@ -294,22 +287,37 @@ bool LinuxBootConfig::WriteBootFiles() const {
 }
 
 bool LinuxBootConfig::WriteGrowPartitionFlag(int currentGb, int targetGb) const {
-  static constexpr const char *kGrowFlagPath = "/user/system/boot/ps4-arch-grow-gb";
-  if (currentGb <= 0 || targetGb <= currentGb) {
-    (void)unlink(kGrowFlagPath);
+  // Size SoT (ps4-arch-size-gb) is the durable control — always written when target > 0.
+  // Legacy grow-gb is armed only when image still needs extend; cleared by e2fsck on success.
+  // NEVER-AGAIN: flag only on /data left grow invisible to UFS-first readers.
+  const ArchGrow::FlagDecision d = ArchGrow::GrowFlagAction(currentGb, targetGb);
+  const int sizeGb = (d.action == ArchGrow::FlagAction::Write) ? d.writeGb : ArchGrow::ClampArchGb(targetGb);
+  bool ok = false;
+  if (sizeGb > 0) {
+    const std::string sizeLine = std::to_string(sizeGb) + "\n";
+    for (int i = 0; i < ArchGrow::kOrbisSizeSoTPathCount; ++i) {
+      ok = Utility::WriteTextFile(ArchGrow::kOrbisSizeSoTPaths[i], sizeLine) || ok;
+    }
+    // Keep install-gb in lockstep (same desired GB).
+    (void)Utility::WriteTextFile("/user/system/boot/ps4-install-gb.txt", sizeLine);
+    (void)Utility::WriteTextFile("/data/linux/boot/ps4-install-gb.txt", sizeLine);
+  }
+  if (d.action == ArchGrow::FlagAction::Unlink) {
+    for (int i = 0; i < ArchGrow::kOrbisGrowFlagPathCount; ++i) {
+      (void)unlink(ArchGrow::kOrbisGrowFlagPaths[i]);
+    }
+    APP_LOG_INFO("WriteGrowPartitionFlag: size SoT=%d GB (no grow needed, cur=%d)", sizeGb, currentGb);
     return true;
   }
-  const int clamped = ClampArchGb(targetGb);
-  if (clamped <= currentGb) {
-    (void)unlink(kGrowFlagPath);
-    return true;
+  const std::string line = std::to_string(d.writeGb) + "\n";
+  for (int i = 0; i < ArchGrow::kOrbisGrowFlagPathCount; ++i) {
+    ok = Utility::WriteTextFile(ArchGrow::kOrbisGrowFlagPaths[i], line) || ok;
   }
-  const std::string line = std::to_string(clamped) + "\n";
-  if (!Utility::WriteTextFile(kGrowFlagPath, line)) {
-    APP_LOG_WARN("WriteGrowPartitionFlag: failed to write %s (%d -> %d GB)", kGrowFlagPath, currentGb, clamped);
+  if (!ok) {
+    APP_LOG_WARN("WriteGrowPartitionFlag: failed to write size/grow (%d -> %d GB)", currentGb, d.writeGb);
     return false;
   }
-  APP_LOG_INFO("WriteGrowPartitionFlag: armed %d GB -> %d GB (%s)", currentGb, clamped, kGrowFlagPath);
+  APP_LOG_INFO("WriteGrowPartitionFlag: size SoT + grow armed %d GB -> %d GB", currentGb, d.writeGb);
   return true;
 }
 

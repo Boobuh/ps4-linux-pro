@@ -1,0 +1,70 @@
+# SwiftLint — primary Swift static analysis for this repo.
+# Gate: errors fail; warnings are reported (use --strict only when cleaning debt).
+opt_in_rules:
+  - empty_count
+  - first_where
+  - last_where
+  - contains_over_filter_count
+  - contains_over_filter_is_empty
+  - redundant_nil_coalescing
+  - sorted_first_last
+  - toggle_bool
+  - unused_optional_binding
+  - yoda_condition
+
+disabled_rules:
+  - trailing_comma
+  - inclusive_language # PKG "master version" is Orbis API vocabulary
+  - todo
+
+identifier_name:
+  min_length:
+    warning: 2
+    error: 1
+  excluded:
+    - id
+    - gb
+    - mb
+    - ok
+    - to
+    - x
+    - y
+    - i
+    - j
+    - s
+    - n
+    - rc
+
+type_body_length:
+  warning: 400
+  error: 500
+
+file_length:
+  warning: 800
+  error: 1200
+
+line_length:
+  warning: 140
+  error: 200
+
+function_body_length:
+  warning: 80
+  error: 120
+
+cyclomatic_complexity:
+  warning: 15
+  error: 25
+
+excluded:
+  - tmp
+  - vendor
+  - downloads
+  - graphify-out
+  - tools/PS4LinuxTools/.build
+  - "**/.build"
+  - "**/.swiftpm"
+
+# Critical package first; top-level tools/*.swift included when path is passed.
+included:
+  - tools/PS4LinuxTools/Sources
+  - tools/PS4LinuxTools/Tests

@@ -65,3 +65,14 @@ graphify-out/.graphify_root
 # Host-local graphify wrappers (point at ~/.local/bin)
 tools/bin/graphify
 tools/bin/graphify-mcp
+# Nested graphify runs under package trees (keep repo-root graphify-out only)
+tools/PS4LinuxTools/graphify-out/
+
+# Swift / C/C++ linters (installed by scripts/macos-install-swift-cpp-linters.sh)
+tools/bin/swiftlint
+tools/bin/swift-format
+tools/bin/clang-tidy
+tools/bin/clang-format
+tools/bin/cppcheck
+tools/lint-venv/
+tools/share/cppcheck/

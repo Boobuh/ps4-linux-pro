@@ -86,9 +86,11 @@ private:
   int m_TvRemotePadId;
   bool m_TvRemotePadOwned;
   int m_KeyboardHandle;
-  /// USB HID usage 0..255 edge tracker.
+  /// USB HID usage 0..255 — text-entry digit edge tracker only.
   bool m_KeyboardKeyDown[256];
-  /// Frames held for arrow-key auto-repeat.
+  /// Pad bits currently held via USB keyboard (for rising-edge clicks).
+  unsigned int m_LastKeyboardPadButtons;
+  /// Frames held for arrow-key auto-repeat (after the first click).
   uint16_t m_KeyboardRepeatFrames[4]; // U D L R
   bool m_TextEntryMode;
   char m_TextCharPressed;

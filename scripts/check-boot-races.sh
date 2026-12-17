@@ -46,7 +46,7 @@ DP="$REPO/scripts/linux-postinstall/ps4-desktop-pre.sh"
 DL="$REPO/scripts/linux-postinstall/ps4-desktop-launch.sh"
 need "$DP" 'ps4-splash-stop|ps4-splash-closed' "desktop-pre must stop splash before X takes fb0"
 need "$DL" 'mate-session' "desktop-launch must support Mate when opted-in"
-need "$DL" 'ps4-desktop-start.log' "desktop must persist logs to diagnose BOOTING stuck"
+need "$DL" 'ps4-boot.log' "desktop must persist logs to unified SoT (diagnose BOOTING stuck)"
 need "$DL" 'jwm' "desktop-launch must start jwm (default WM)"
 need "$SNIP" 'ps4-desktop-pre.sh|ps4-desktop-launch.sh' "snippet must install desktop-pre/launch"
 # NEVER-AGAIN: xorg-log-prep body must not restart Arch splash after initramfs handoff

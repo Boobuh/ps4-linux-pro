@@ -499,6 +499,139 @@ ps4_watchdog_start_postufs() {
 	return 0
 }
 
+# =============================================================================
+# Unified boot log SoT — ONE durable file for all boot stages.
+# Canonical: /ps4hdd/system/boot/ps4-boot.log
+# Mirror:    /data/linux/boot/ps4-boot.log  (GoldHEN FTP / Orbis-visible)
+# Legacy names (console/e2fsck/splash/fail/…) are symlinks → same inode.
+# Format: [YYYY-MM-DD HH:MM:SS] [stage] message
+# Stages: orbis|init|splash|grow|watchdog|fail|desktop|timeline|console|boot|heal
+# Policy: boot writers MUST use ps4_boot_log / this SoT only — never side .log files.
+# Permissions: always 0666 (a+rw) on the file; boot dirs 0777.
+# =============================================================================
+PS4_BOOT_LOG_HDD="${PS4_BOOT_LOG_HDD:-/ps4hdd/system/boot/ps4-boot.log}"
+PS4_BOOT_LOG_DATA="${PS4_BOOT_LOG_DATA:-/data/linux/boot/ps4-boot.log}"
+
+ps4_boot_log_stamp() {
+	date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '????-??-?? ??:??:??'
+}
+
+# Create SoT + mirror with world r/w; safe to call every append.
+ps4_boot_log_ensure() {
+	umask 000
+	for _d in /ps4hdd/system/boot /data/linux/boot; do
+		[ -d "$_d" ] || mkdir -p "$_d" 2>/dev/null || true
+		[ -d "$_d" ] && chmod 0777 "$_d" 2>/dev/null || true
+	done
+	for _p in "$PS4_BOOT_LOG_HDD" "$PS4_BOOT_LOG_DATA"; do
+		[ -n "$_p" ] || continue
+		ps4_ensure_parent "$_p" 2>/dev/null || true
+		[ -e "$_p" ] || : >>"$_p" 2>/dev/null || true
+		# Resolve symlink target for chmod
+		_real=$_p
+		if [ -L "$_p" ]; then
+			_real=$(readlink -f "$_p" 2>/dev/null || readlink "$_p" 2>/dev/null || echo "$_p")
+		fi
+		chmod 0666 "$_real" 2>/dev/null || chmod a+rw "$_real" 2>/dev/null || true
+		chmod 0666 "$_p" 2>/dev/null || chmod a+rw "$_p" 2>/dev/null || true
+	done
+	return 0
+}
+
+# Usage: ps4_boot_log <stage> message…
+ps4_boot_log() {
+	_stage=${1:-boot}
+	shift
+	ps4_boot_log_ensure
+	_line="[$(ps4_boot_log_stamp)] [${_stage}] $*"
+	for _p in "$PS4_BOOT_LOG_HDD" "$PS4_BOOT_LOG_DATA"; do
+		ps4_append "$_p" "$_line" 2>/dev/null || true
+		chmod 0666 "$_p" 2>/dev/null || chmod a+rw "$_p" 2>/dev/null || true
+	done
+	return 0
+}
+
+# Point legacy log filenames at SoT (symlink). Migrates leftover separate files once.
+ps4_boot_log_alias_dir() {
+	_dir=$1
+	_sot=$2
+	[ -n "$_dir" ] && [ -n "$_sot" ] || return 0
+	[ -d "$_dir" ] || return 0
+	ps4_ensure_parent "$_sot"
+	[ -e "$_sot" ] || : >>"$_sot" 2>/dev/null || true
+	chmod 0666 "$_sot" 2>/dev/null || chmod a+rw "$_sot" 2>/dev/null || true
+	_base=$(basename "$_sot")
+	for _n in \
+		ps4-boot-console.log \
+		ps4-initramfs-console.log \
+		ps4-e2fsck.log \
+		ps4-splash.log \
+		ps4-boot-fail.log \
+		ps4-boot-watchdog.log \
+		ps4-boot-timeline.log \
+		ps4-desktop-start.log \
+		ps4-linux-app.log \
+		ps4-startx.log \
+		ps4-init-heal.log \
+		ps4-desktop-relaunch.log \
+		ps4-initramfs-ssh.log
+	do
+		_t="$_dir/$_n"
+		# Already linked to SoT
+		if [ -L "$_t" ]; then
+			_cur=$(readlink "$_t" 2>/dev/null || true)
+			[ "$_cur" = "$_base" ] || [ "$_cur" = "$_sot" ] && continue
+			rm -f "$_t" 2>/dev/null || true
+		elif [ -f "$_t" ]; then
+			# Same file already?
+			if [ "$_t" -ef "$_sot" ] 2>/dev/null; then
+				continue
+			fi
+			# Merge once into SoT then replace
+			cat "$_t" >>"$_sot" 2>/dev/null || true
+			rm -f "$_t" 2>/dev/null || true
+		elif [ -e "$_t" ]; then
+			continue
+		fi
+		ln -sfn "$_base" "$_t" 2>/dev/null || true
+	done
+	chmod 0666 "$_sot" 2>/dev/null || chmod a+rw "$_sot" 2>/dev/null || true
+	return 0
+}
+
+ps4_boot_log_aliases() {
+	ps4_boot_log_ensure
+	ps4_boot_log_alias_dir /ps4hdd/system/boot "$PS4_BOOT_LOG_HDD"
+	ps4_boot_log_alias_dir /data/linux/boot "$PS4_BOOT_LOG_DATA"
+	return 0
+}
+
+# After UFS: carry Orbis/data lines onto HDD SoT (and back-fill FTP mirror), then alias + banner.
+ps4_boot_log_begin_linux() {
+	umask 000
+	ps4_ensure_dir /ps4hdd/system/boot /data/linux/boot
+	chmod 0777 /ps4hdd/system/boot /data/linux/boot 2>/dev/null || true
+	ps4_boot_log_ensure
+	if [ -s "$PS4_BOOT_LOG_DATA" ] && [ ! -s "$PS4_BOOT_LOG_HDD" ]; then
+		cp -f "$PS4_BOOT_LOG_DATA" "$PS4_BOOT_LOG_HDD" 2>/dev/null || true
+	elif [ -s "$PS4_BOOT_LOG_HDD" ] && [ ! -s "$PS4_BOOT_LOG_DATA" ]; then
+		cp -f "$PS4_BOOT_LOG_HDD" "$PS4_BOOT_LOG_DATA" 2>/dev/null || true
+	fi
+	ps4_boot_log_aliases
+	# Drain pre-UFS tmpfs scraps into SoT (then drop them)
+	for _early in /run/ps4-splash.log /run/ps4-boot-watchdog-early.log; do
+		if [ -s "$_early" ]; then
+			ps4_append "$PS4_BOOT_LOG_HDD" "----- flush $(basename "$_early") -----"
+			cat "$_early" >>"$PS4_BOOT_LOG_HDD" 2>/dev/null || true
+			cat "$_early" >>"$PS4_BOOT_LOG_DATA" 2>/dev/null || true
+			rm -f "$_early" 2>/dev/null || true
+		fi
+	done
+	chmod 0666 "$PS4_BOOT_LOG_HDD" "$PS4_BOOT_LOG_DATA" 2>/dev/null || true
+	ps4_boot_log init "===== LINUX INIT display=${PS4_BOOT_DISPLAY:-?} ====="
+	return 0
+}
+
 # Lightweight tree for display-first (BEFORE UFS).
 ps4_ensure_display_tree() {
 	umask 000
@@ -525,6 +658,7 @@ ps4_ensure_boot_tree() {
 	if [ -d /data ] && { mountpoint -q /data 2>/dev/null || [ -d /data/linux ]; }; then
 		ps4_ensure_dir /data/linux /data/linux/boot /data/pkg
 	fi
+	ps4_boot_log_aliases 2>/dev/null || true
 	chmod a+rwx /bin/ps4-*.sh /bin/install-HDD.sh /bin/install-arch.sh 2>/dev/null || true
 	for _d in /ps4hdd/system/boot /data/linux/boot /bin /sbin /usr/local/sbin; do
 		[ -d "$_d" ] || continue

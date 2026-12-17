@@ -15,7 +15,11 @@ else
 	IMG=/ps4hdd/home/Arch.img
 fi
 
-LOG=/ps4hdd/system/boot/ps4-e2fsck.log
+# Unified boot SoT (legacy ps4-e2fsck.log → symlink via ps4_boot_log_aliases)
+LOG=/ps4hdd/system/boot/ps4-boot.log
+LOG_DATA=/data/linux/boot/ps4-boot.log
+[ -f /bin/ps4-boot-paths.sh ] && . /bin/ps4-boot-paths.sh 2>/dev/null || true
+command -v ps4_boot_log_aliases >/dev/null 2>&1 && ps4_boot_log_aliases 2>/dev/null || true
 FORCE=/ps4hdd/system/boot/ps4-arch-e2fsck-force
 DONE=/ps4hdd/system/boot/ps4-arch-e2fsck-done
 SKIP=/ps4hdd/system/boot/ps4-arch-e2fsck-skip
@@ -43,8 +47,14 @@ grow_stamp() {
 	date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '????-??-?? ??:??:??'
 }
 grow_log() {
-	echo "[$(grow_stamp)] $*" >>"$LOG" 2>/dev/null || true
+	if command -v ps4_boot_log >/dev/null 2>&1; then
+		ps4_boot_log grow "$*"
+	else
+		echo "[$(grow_stamp)] [grow] $*" >>"$LOG" 2>/dev/null || true
+		echo "[$(grow_stamp)] [grow] $*" >>"$LOG_DATA" 2>/dev/null || true
+	fi
 	ps4_e2_logs_mode || return 0
+	PS4_BLOG_STAGE=grow
 	if [ -x /bin/ps4-boot-log.sh ]; then
 		/bin/ps4-boot-log.sh info "$*" 2>/dev/null || true
 	else
@@ -52,18 +62,15 @@ grow_log() {
 			|| printf '[%s] >>> %s\n' "$(grow_stamp)" "$*" >&2
 	fi
 }
-grow_ok() {
-	echo "[$(grow_stamp)] $*" >>"$LOG" 2>/dev/null || true
-	ps4_e2_logs_mode || return 0
-	if [ -x /bin/ps4-boot-log.sh ]; then
-		/bin/ps4-boot-log.sh ok "$*" 2>/dev/null || true
-	else
-		printf '[%s] \033[1;30m>\033[0;36m>\033[1;36m> \033[0m%s\n' "$(grow_stamp)" "$*" >"$_e2_out" 2>/dev/null || true
-	fi
-}
+grow_ok() { grow_log "$*"; }
 grow_warn() {
-	echo "[$(grow_stamp)] $*" >>"$LOG" 2>/dev/null || true
+	if command -v ps4_boot_log >/dev/null 2>&1; then
+		ps4_boot_log grow "WARN $*"
+	else
+		echo "[$(grow_stamp)] [grow] WARN $*" >>"$LOG" 2>/dev/null || true
+	fi
 	ps4_e2_logs_mode || return 0
+	PS4_BLOG_STAGE=grow
 	if [ -x /bin/ps4-boot-log.sh ]; then
 		/bin/ps4-boot-log.sh warn "$*" 2>/dev/null || true
 	else
@@ -71,8 +78,13 @@ grow_warn() {
 	fi
 }
 grow_err() {
-	echo "[$(grow_stamp)] $*" >>"$LOG" 2>/dev/null || true
+	if command -v ps4_boot_log >/dev/null 2>&1; then
+		ps4_boot_log grow "ERR $*"
+	else
+		echo "[$(grow_stamp)] [grow] ERR $*" >>"$LOG" 2>/dev/null || true
+	fi
 	ps4_e2_logs_mode || return 0
+	PS4_BLOG_STAGE=grow
 	if [ -x /bin/ps4-boot-log.sh ]; then
 		/bin/ps4-boot-log.sh err "$*" 2>/dev/null || true
 	else
@@ -155,21 +167,71 @@ grow_stream_cmd() {
 	return 0
 }
 
-# One-shot offline image grow before mount (e.g. echo 150 > /ps4hdd/system/boot/ps4-arch-grow-gb).
-# EXPLICIT HDMI progress — never silent (user must see 100→150G steps, not a "freeze").
-GROW_FLAG=/ps4hdd/system/boot/ps4-arch-grow-gb
+# =============================================================================
+# Arch.img size SoT (ONE place to control target size)
+# Canonical file:  ps4-arch-size-gb   (plain integer GB, e.g. 150)
+# Mirrors:         /ps4hdd/system/boot/ + /data/linux/boot/
+# Also accepted:   ps4-install-gb.txt (Orbis WriteBootFiles) and legacy ps4-arch-grow-gb
+# Policy: size SoT is NEVER deleted on success — grow retries every boot until
+#         verified file size >= target. Only legacy grow-gb is cleared.
+# NEVER-AGAIN: packed init must call HDD e2fsck first; /bin stub (sparse-extend)
+#              is a UFS no-op and leaves Arch.img at 100G forever.
+# =============================================================================
 RESIZE2FS=/sbin/resize2fs
-if [ -f "$GROW_FLAG" ]; then
+SIZE_SOT=
+SIZE_SOT_SRC=
+for _sf in \
+	/ps4hdd/system/boot/ps4-arch-size-gb \
+	/data/linux/boot/ps4-arch-size-gb \
+	/ps4hdd/system/boot/ps4-install-gb.txt \
+	/data/linux/boot/ps4-install-gb.txt \
+	/ps4hdd/system/boot/ps4-arch-grow-gb \
+	/data/linux/boot/ps4-arch-grow-gb
+do
+	[ -f "$_sf" ] || continue
+	_cand=$(tr -cd '0-9' <"$_sf" 2>/dev/null)
+	[ -n "$_cand" ] && [ "$_cand" -gt 0 ] 2>/dev/null || continue
+	SIZE_SOT=$_cand
+	SIZE_SOT_SRC=$_sf
+	break
+done
 
+# Mirror resolved target onto both size SoT paths (single durable control).
+grow_size_sot_write() {
+	_gb=$1
+	[ -n "$_gb" ] || return 0
+	for _d in /ps4hdd/system/boot /data/linux/boot; do
+		[ -d "$_d" ] || mkdir -p "$_d" 2>/dev/null || true
+		[ -d "$_d" ] || continue
+		printf '%s\n' "$_gb" >"$_d/ps4-arch-size-gb" 2>/dev/null || true
+		chmod 0666 "$_d/ps4-arch-size-gb" 2>/dev/null || true
+		# Compat: install-gb + grow-gb point at same value (grow-gb = pending alias)
+		printf '%s\n' "$_gb" >"$_d/ps4-install-gb.txt" 2>/dev/null || true
+		printf '%s\n' "$_gb" >"$_d/ps4-arch-grow-gb" 2>/dev/null || true
+		chmod 0666 "$_d/ps4-install-gb.txt" "$_d/ps4-arch-grow-gb" 2>/dev/null || true
+	done
+}
+
+# Clear only legacy one-shot grow flag after SUCCESS (keep size SoT).
+grow_flag_clear() {
+	rm -f /ps4hdd/system/boot/ps4-arch-grow-gb /data/linux/boot/ps4-arch-grow-gb 2>/dev/null || true
+}
+
+if [ -n "$SIZE_SOT" ]; then
+	grow_size_sot_write "$SIZE_SOT"
 	grow_banner "ARCH IMAGE GROW — explicit progress (do NOT power off)"
 	grow_log "=== ps4-arch-grow $(date 2>/dev/null || echo now) ==="
+	grow_log "size SoT: ${SIZE_SOT}G (from $SIZE_SOT_SRC)"
+	# Grow can exceed default 300s watchdog (e2fsck 300 + extend + resize2fs 300).
+	# Pause WD for this boot; desktop SUCCESS still marks health later.
+	touch /run/ps4-boot-watchdog-cancel /ps4hdd/system/boot/ps4-boot-watchdog-cancel 2>/dev/null || true
+	printf '900\n' >/ps4hdd/system/boot/ps4-boot-watchdog-sec.txt 2>/dev/null || true
 	umount /newroot 2>/dev/null || true
-	target_gb=$(tr -cd '0-9' <"$GROW_FLAG" 2>/dev/null)
+	target_gb=$SIZE_SOT
 	grow_log "image: $IMG"
-	grow_log "requested target: ${target_gb}G (from $GROW_FLAG)"
+	grow_log "requested target: ${target_gb}G (size SoT)"
 	if [ -z "$target_gb" ] || [ "$target_gb" -le 0 ] 2>/dev/null; then
-		grow_warn "SKIP grow: invalid target_gb in $GROW_FLAG"
-		rm -f "$GROW_FLAG" 2>/dev/null || true
+		grow_warn "SKIP grow: invalid target_gb in size SoT"
 	elif [ ! -x "$RESIZE2FS" ] || [ ! -x "$E2FSCK" ]; then
 		grow_err "SKIP grow: resize2fs or e2fsck missing in initramfs"
 		grow_log "  e2fsck=$E2FSCK present=$([ -x "$E2FSCK" ] && echo yes || echo NO)"
@@ -184,18 +246,18 @@ if [ -f "$GROW_FLAG" ]; then
 		add_mb=$((target_mb - cur_mb))
 		grow_log "current size: ${cur_gb}G (${cur_mb}M, ${cur_bytes} bytes)"
 		grow_log "target size:  ${target_gb}G (${target_mb}M)"
-		grow_log "will add:     ${add_mb}M sparse"
+		grow_log "will add:     ${add_mb}M (UFS-safe extend — NEVER sparse-extend/count=0)"
 		if [ "$add_mb" -le 0 ]; then
 			grow_ok "SKIP grow: image already >= ${target_gb}G — nothing to do"
-			rm -f "$GROW_FLAG" 2>/dev/null || true
+			grow_flag_clear
 		else
 			avail_kb=$(df -k /ps4hdd 2>/dev/null | awk 'NR==2{print $4}')
 			avail_mb=$(( ${avail_kb:-0} / 1024 ))
 			need_mb=$((add_mb + 10240))
 			grow_log "/ps4hdd free: ${avail_mb}M (need ~${need_mb}M including 10G headroom)"
 			if [ "$avail_mb" -lt "$need_mb" ]; then
-				grow_err "ABORT grow: not enough free space on /ps4hdd"
-				rm -f "$GROW_FLAG" 2>/dev/null || true
+				grow_err "ABORT grow: not enough free space on /ps4hdd (stamp KEPT — free space + Boot)"
+				# Keep size SoT + grow-gb so next Boot retries
 			else
 				grow_banner "STEP 1/3 — e2fsck -fyv -C0 (verbose + % progress)  ${cur_gb}G→${target_gb}G"
 				grow_log "Pass detail + completion % on HDMI; durable copy in $LOG"
@@ -271,7 +333,7 @@ if [ -f "$GROW_FLAG" ]; then
 							sync 2>/dev/null || true
 							grow_ok "STEP 3/3 done — resize2fs OK (blocks=${_blk:-ok})"
 							grow_banner "GROW COMPLETE — Arch.img is now ${final_gb}G (was ${cur_gb}G)"
-							rm -f "$GROW_FLAG" 2>/dev/null || true
+							grow_flag_clear
 							grow_ok "grow stamp removed — safe to continue boot"
 						else
 							grow_err "GROW FAILED — resize2fs_rc=$rrc file=${final_gb}G blocks=${_blk:-?} — stamp KEPT for retry"

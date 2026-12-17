@@ -7,12 +7,14 @@ public enum TitleConstants {
     /// Previous pre-release ID; remove from Library if still present.
     public static let legacyTitleIDs = ["CSTP00002", "CSTP00001"]
 
-    /// Primary boot log (title install dir on GoldHEN FTP).
+    /// Unified boot SoT first; legacy app.log names are aliases/symlinks.
     public static let bootLogPaths: [String] = [
+        "/data/linux/boot/ps4-boot.log",
+        "/user/system/boot/ps4-boot.log",
+        "/data/linux/boot/ps4-linux-app.log",
         "/user/app/CSTP00003/ps4-linux-app.log",
         "/user/.ps4-linux-app.log",
         "/user/data/ps4-linux-app.log",
         "/data/pkg/ps4-linux-app.log",
-        "/data/linux/boot/ps4-linux-app.log",
     ]
 }

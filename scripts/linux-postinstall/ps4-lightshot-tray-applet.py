@@ -1,9 +1,18 @@
 #!/usr/bin/env python3
-"""Dock Lightshot icon — click runs ps4-tray-lightshot.sh (no JWM TrayButton)."""
-import fcntl
+"""LEGACY Dock Lightshot StatusIcon — DISABLED.
+
+Tray Lightshot is a JWM TrayButton (ps4-tray.conf). Set PS4_ALLOW_DOCK_APPLET=1 to run.
+"""
 import os
-import subprocess
 import sys
+
+if os.environ.get("PS4_ALLOW_DOCK_APPLET") != "1" or os.path.isfile(
+    "/usr/local/share/ps4/PS4-TRAY-SHORTCUTS-ONLY"
+):
+    sys.exit(0)  # PS4-NO-DOCK-TRAY
+
+import fcntl
+import subprocess
 
 import gi
 

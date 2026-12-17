@@ -77,7 +77,7 @@ sanitize_jwmrc() {
     <Program label="Terminal">lxterminal</Program>
     <Program label="File Manager">pcmanfm</Program>
     <Exit label="Logout" confirm="true"/>
-    <Program label="Return to ORBIS">sudo reboot</Program>
+    <Program label="Return to ORBIS">/usr/local/sbin/ps4-shutdown-with-splash.sh reboot</Program>
   </RootMenu>
   <Tray x="0" y="0" autohide="off">
     <TrayButton label="J">root:1</TrayButton>

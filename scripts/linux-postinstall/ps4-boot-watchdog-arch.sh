@@ -19,14 +19,24 @@ fi
 (( SEC > 900 )) && SEC=900
 # Mirror health to FTP-visible path
 mkdir -p /data/linux/boot /ps4hdd/system/boot 2>/dev/null || true
+# shellcheck disable=SC1091
+[[ -f /usr/local/lib/ps4-boot-paths.sh ]] && . /usr/local/lib/ps4-boot-paths.sh 2>/dev/null || true
+[[ -f /bin/ps4-boot-paths.sh ]] && . /bin/ps4-boot-paths.sh 2>/dev/null || true
+command -v ps4_boot_log_aliases >/dev/null 2>&1 && ps4_boot_log_aliases 2>/dev/null || true
 
-LOG=/tmp/ps4-boot-watchdog.log
+LOG=/ps4hdd/system/boot/ps4-boot.log
 HDD=/ps4hdd/system/boot
-exec >>"$LOG" 2>&1
-echo "arch watchdog start sec=$SEC $(date -Is 2>/dev/null || date)"
+wlog() {
+  if command -v ps4_boot_log >/dev/null 2>&1; then
+    ps4_boot_log watchdog "$*"
+  else
+    echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [watchdog] $*" >>"$LOG" 2>/dev/null || true
+  fi
+}
+wlog "arch watchdog start sec=$SEC $(date -Is 2>/dev/null || date)"
 
 hard_reboot_orbis() {
-  echo "TIMEOUT ${SEC}s — marking FAILED + rebooting to Orbis"
+  wlog "TIMEOUT ${SEC}s — marking FAILED + rebooting to Orbis"
   mkdir -p "$HDD" /var/lib/ps4-linux-boot /run/ps4-linux-boot 2>/dev/null || true
   printf 'FAILED\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
   printf 'FAILED\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
@@ -54,12 +64,12 @@ hard_reboot_orbis() {
 
 for ((t=0; t<SEC; t++)); do
   if [[ -f /run/ps4-ssh-hold ]]; then
-    echo "ssh-hold at t=$t — not rebooting"
+    wlog "ssh-hold at t=$t — not rebooting"
     sleep 1
     continue
   fi
   if [[ -f /run/ps4-boot-success ]]; then
-    echo "success marker at t=$t"
+    wlog "success marker at t=$t"
     exit 0
   fi
   # Real success = graphics/desktop (not mere sshd)
@@ -67,7 +77,7 @@ for ((t=0; t<SEC; t++)); do
     touch /run/ps4-boot-success
     [[ -x /usr/local/sbin/ps4-boot-failsafe.sh ]] && \
       /usr/bin/sudo -n /usr/local/sbin/ps4-boot-failsafe.sh success >/dev/null 2>&1 &
-    echo "Xorg up at t=$t"
+    wlog "Xorg up at t=$t"
     exit 0
   fi
   if pgrep -x jwm >/dev/null 2>&1 || pgrep -x mate-session >/dev/null 2>&1 || \
@@ -75,7 +85,7 @@ for ((t=0; t<SEC; t++)); do
     touch /run/ps4-boot-success
     [[ -x /usr/local/sbin/ps4-boot-failsafe.sh ]] && \
       /usr/bin/sudo -n /usr/local/sbin/ps4-boot-failsafe.sh success >/dev/null 2>&1 &
-    echo "desktop up at t=$t"
+    wlog "desktop up at t=$t"
     exit 0
   fi
   sleep 1

@@ -120,14 +120,60 @@ static void drawMenuRow(Graphics *g, Resource *res, int x, int y, int w, const s
   const Color bg = selected ? PS4LINUX_MENU_ROW_HI : PS4LINUX_MENU_ROW_LO;
   g->DrawRectangle(x, y, w, PS4LINUX_MENU_ROW_H, bg);
   if (selected) {
-    // Mockup focus: inset left accent bar.
-    const Color accent = {0x44, 0xFF, 0xAA, 0xFF};
-    g->DrawRectangle(x, y, 4, PS4LINUX_MENU_ROW_H, accent);
+    g->DrawRectangle(x, y, 4, PS4LINUX_MENU_ROW_H, PS4LINUX_FOCUS);
   }
   const Color fg = selected ? fgHi : fgDim;
   g->SetFontSize(res->m_Typefaces, DEFAULT_FONT_SIZE);
   const int ty = textBaselineYInBox(y, PS4LINUX_MENU_ROW_H, DEFAULT_FONT_SIZE);
-  g->DrawText(label, res->m_Typefaces, x + PS4LINUX_MENU_PAD_X, ty, bg, fg);
+  g->DrawText(label, res->m_Typefaces, x + PS4LINUX_MENU_PAD_X + (selected ? 4 : 0), ty, bg, fg);
+}
+
+/// Mockup label|value row (left label, right muted value).
+static void drawMenuRowLabeled(Graphics *g, Resource *res, int x, int y, int w, const std::string &label,
+                               const std::string &value, bool selected, Color fgHi, Color fgDim, Color fgSub) {
+  const Color bg = selected ? PS4LINUX_MENU_ROW_HI : PS4LINUX_MENU_ROW_LO;
+  g->DrawRectangle(x, y, w, PS4LINUX_MENU_ROW_H, bg);
+  if (selected) {
+    g->DrawRectangle(x, y, 4, PS4LINUX_MENU_ROW_H, PS4LINUX_FOCUS);
+  }
+  const Color fg = selected ? fgHi : fgDim;
+  const Color vf = selected ? fgHi : fgSub;
+  g->SetFontSize(res->m_Typefaces, DEFAULT_FONT_SIZE);
+  const int ty = textBaselineYInBox(y, PS4LINUX_MENU_ROW_H, DEFAULT_FONT_SIZE);
+  const int textX = x + PS4LINUX_MENU_PAD_X + (selected ? 4 : 0);
+  g->DrawText(label, res->m_Typefaces, textX, ty, bg, fg);
+  if (!value.empty()) {
+    FontSize ts {};
+    g->GetTextSize(value, res->m_Typefaces, &ts);
+    g->DrawText(value, res->m_Typefaces, x + w - PS4LINUX_MENU_PAD_X - ts.width, ty, bg, vf);
+  }
+}
+
+static int chipWidth(Graphics *g, Resource *res, const std::string &text) {
+  g->SetFontSize(res->m_Typefaces, DEFAULT_FONT_SIZE - 4);
+  FontSize ts {};
+  g->GetTextSize(text, res->m_Typefaces, &ts);
+  return ts.width + PS4LINUX_CHIP_PAD_X * 2;
+}
+
+static void drawChip(Graphics *g, Resource *res, int x, int y, const std::string &text, Color fg, bool ok) {
+  const int chipW = chipWidth(g, res, text);
+  const Color border = ok ? PS4LINUX_CHIP_OK_BORDER : PS4LINUX_CHIP_BORDER;
+  g->DrawRectangle(x, y, chipW, PS4LINUX_CHIP_H, border);
+  g->DrawRectangle(x + 1, y + 1, chipW - 2, PS4LINUX_CHIP_H - 2, PS4LINUX_CHIP_BG);
+  g->SetFontSize(res->m_Typefaces, DEFAULT_FONT_SIZE - 4);
+  const int ty = textBaselineYInBox(y, PS4LINUX_CHIP_H, DEFAULT_FONT_SIZE - 4);
+  g->DrawText(text, res->m_Typefaces, x + PS4LINUX_CHIP_PAD_X, ty, PS4LINUX_CHIP_BG, fg);
+}
+
+static void drawSectionLabel(Graphics *g, Resource *res, int x, int y, int w, const char *title) {
+  g->SetFontSize(res->m_Typefaces, DEFAULT_FONT_SIZE - 5);
+  FontSize ts {};
+  const std::string text(title);
+  g->GetTextSize(text, res->m_Typefaces, &ts);
+  const int ty = y + (PS4LINUX_SECTION_H + (DEFAULT_FONT_SIZE - 5)) / 2 - 4;
+  g->DrawText(text, res->m_Typefaces, x + 4, ty, PS4LINUX_UI_BG, PS4LINUX_DIM);
+  (void)w;
 }
 
 void LinuxLoaderView::ResetSelectionHighlight() { m_SelectionHighlightY = -1.f; }
@@ -516,79 +562,107 @@ void LinuxLoaderView::ApplyAdvancedAction(MainMenuAction action) {
   }
 }
 
-void LinuxLoaderView::BuildMenuLine(int index, bool selected, std::string &outLine) const {
+const char *LinuxLoaderView::SectionAboveMenuIndex(int index) const {
+  const MainMenuAction a = ActionForMenuIndex(index);
+  if (index == 0)
+    return "PRIMARY";
+  if (a == MainMenuAction::Distro)
+    return "DISTRO & STORAGE";
+  if (a == MainMenuAction::Advanced)
+    return "MORE";
+  return nullptr;
+}
+
+void LinuxLoaderView::BuildMenuParts(int index, std::string &outLabel, std::string &outValue) const {
+  outValue.clear();
   char detail[64];
-  const char *title = "Menu";
   const char *imgName = (m_Config.distro == DistroKind::Ubuntu) ? "Ubuntu.img" : "Arch.img";
   switch (ActionForMenuIndex(index)) {
   case MainMenuAction::PrimaryLaunch:
     if (m_Install.IsReady()) {
       char runTitle[96];
       std::snprintf(runTitle, sizeof(runTitle), "Boot Linux — %s", m_Config.DistroLabel().c_str());
-      outLine = runTitle;
+      outLabel = runTitle;
       return;
     } else if (m_Install.IsPartial()) {
-      title = "Setup new install (fix partial)";
+      outLabel = "Setup new install (fix partial)";
     } else {
-      title = "Install Linux on HDD";
+      outLabel = "Install Linux on HDD";
     }
-    break;
+    return;
   case MainMenuAction::NewInstallWipe:
-    outLine = "Install or replace…";
+    outLabel = "Install or replace…";
+    outValue = "Arch.img · Ubuntu.img";
     return;
   case MainMenuAction::Distro: {
-    // Prefer "Arch (psxitarch)" wording from redesign mockup.
     const char *name =
         (m_Config.distro == DistroKind::Ubuntu) ? "Ubuntu 24.04 XFCE" : "Arch (psxitarch)";
-    outLine = std::string("Distro — ") + name;
+    outLabel = "Distro";
+    outValue = name;
     return;
   }
   case MainMenuAction::InstallMode:
-    outLine = std::string("Install mode — ") + m_Config.InstallModeLabel();
+    outLabel = "Install mode";
+    outValue = m_Config.InstallModeLabel();
     return;
   case MainMenuAction::BootSlot: {
     const char *slot = m_Install.activeSlot.empty() ? "psxitarch" : m_Install.activeSlot.c_str();
-    char line[96];
-    std::snprintf(line, sizeof(line), "Boot slot — %s", slot);
-    outLine = line;
+    outLabel = "Boot slot";
+    outValue = slot;
     return;
   }
   case MainMenuAction::InstallGb: {
     const int curGb = ActiveSlotCurrentGb();
-    if (m_Install.IsReady() && curGb > 0 && m_Config.archGb > curGb) {
-      std::snprintf(detail, sizeof(detail), "Grow %s — %d → %d GB", imgName, curGb, m_Config.archGb);
-      outLine = detail;
-    } else if (m_Install.IsReady() && curGb > 0) {
-      std::snprintf(detail, sizeof(detail), "Grow %s — %d GB", imgName, curGb);
-      outLine = detail;
+    if (m_Install.IsReady() && curGb > 0) {
+      outLabel = std::string("Grow ") + imgName;
+      if (m_Config.archGb > curGb) {
+        std::snprintf(detail, sizeof(detail), "%d → %d GB", curGb, m_Config.archGb);
+      } else {
+        std::snprintf(detail, sizeof(detail), "%d GB", curGb);
+      }
+      outValue = detail;
     } else {
-      std::snprintf(detail, sizeof(detail), "Install size — %d GB", m_Config.archGb);
-      outLine = detail;
+      outLabel = "Install size";
+      std::snprintf(detail, sizeof(detail), "%d GB", m_Config.archGb);
+      outValue = detail;
     }
     return;
   }
   case MainMenuAction::Vram:
-    std::snprintf(detail, sizeof(detail), "Linux RAM — %d MB", m_Config.vramMb);
-    outLine = detail;
+    outLabel = "Linux RAM";
+    std::snprintf(detail, sizeof(detail), "%d MB", m_Config.vramMb);
+    outValue = detail;
     return;
   case MainMenuAction::Advanced:
-    outLine = "Advanced…";
+    outLabel = "Advanced…";
+    outValue = "Logs · Kernel · Refresh";
     return;
   case MainMenuAction::Refresh:
-    title = "Refresh disk & status";
-    break;
+    outLabel = "Refresh disk & status";
+    return;
   case MainMenuAction::BootDisplay:
-    outLine = BootDisplay::MenuLabel(BootDisplay::FromVerboseBootFlag(m_Config.verboseBoot));
+    outLabel = BootDisplay::MenuLabel(BootDisplay::FromVerboseBootFlag(m_Config.verboseBoot));
     return;
   case MainMenuAction::Kernel:
-    outLine = "Kernel (bzImage)";
+    outLabel = "Kernel (bzImage)";
     return;
   case MainMenuAction::Initramfs:
-    outLine = "Initramfs";
+    outLabel = "Initramfs";
     return;
   }
+  outLabel = "Menu";
+}
+
+void LinuxLoaderView::BuildMenuLine(int index, bool selected, std::string &outLine) const {
   (void)selected;
-  outLine = title;
+  std::string label;
+  std::string value;
+  BuildMenuParts(index, label, value);
+  if (value.empty()) {
+    outLine = label;
+  } else {
+    outLine = label + " — " + value;
+  }
 }
 
 void LinuxLoaderView::OpenKernelPicker() {
@@ -1594,111 +1668,129 @@ int LinuxLoaderView::Render() {
   }
 
   const int h = m_App->Graph->GetScreenHeight();
+  const int w = m_App->Graph->GetScreenWidth();
 
   Color bg = PS4LINUX_UI_BG;
   Color titleC = {0xFF, 0xFF, 0xFF, 0xFF};
-#if defined(PS4LINUX_PROSPERO_EDEN_UI) && PS4LINUX_PROSPERO_EDEN_UI
-  Color sub = {0xB0, 0xB0, 0xBC, 0xFF};
-#else
-  Color sub = {0xAA, 0xCC, 0xFF, 0xFF};
-#endif
+  Color sub = PS4LINUX_SUB;
   Color warn = {0xFF, 0xAA, 0x44, 0xFF};
+  Color hi = PS4LINUX_FOCUS;
+  Color dim = PS4LINUX_DIM;
 
   m_App->Graph->FrameBufferFill(bg);
 
-  // Static full-screen menu (no ProsperoEden rail / slide-in).
-  const int w = m_App->Graph->GetScreenWidth();
-  const int menuX = PS4LINUX_SAFE_X;
-  const int menuW = (w - menuX * 2 > PS4LINUX_CONTENT_MAX_W) ? PS4LINUX_CONTENT_MAX_W : (w - menuX * 2);
+  // Brand spans full safe width; chips + menu are mockup-narrow (~720) and centered.
+  const int brandX = PS4LINUX_SAFE_X;
+  const int brandW = (w - brandX * 2 > PS4LINUX_CONTENT_MAX_W) ? PS4LINUX_CONTENT_MAX_W : (w - brandX * 2);
+  const int menuW = (brandW > PS4LINUX_HOME_MENU_MAX_W) ? PS4LINUX_HOME_MENU_MAX_W : brandW;
+  const int menuX = brandX + (brandW - menuW) / 2;
 
-  drawTextCenteredInWidth(m_App->Graph, m_App->Res, menuX, menuW, 72, HEADER_FONT_SIZE, "PS4 Linux", titleC);
+  drawTextCenteredInWidth(m_App->Graph, m_App->Res, brandX, brandW, 56, HEADER_FONT_SIZE, "PS4 Linux", titleC);
   {
     char subBrand[128];
     std::snprintf(subBrand, sizeof(subBrand),
                   "Linux on PS4 Pro (%s) · internal HDD · no USB during boot",
                   m_Platform.southbridgeName.empty() ? "Baikal" : m_Platform.southbridgeName.c_str());
-    drawTextCenteredInWidth(m_App->Graph, m_App->Res, menuX, menuW, 108, DEFAULT_FONT_SIZE - 2, subBrand, sub);
+    drawTextCenteredInWidth(m_App->Graph, m_App->Res, brandX, brandW, 92, DEFAULT_FONT_SIZE - 2, subBrand, sub);
   }
 
   const bool stackOk = InspectBootStack().ReadyForLaunch();
-  Color ready = {0x66, 0xFF, 0xAA, 0xFF};
-  Color chipFg = sub;
-  // Compact status chips (one or two lines) — replace the old 4–5 status rows.
+  // Real pill chips (mockup), not plain status text.
   {
-    char chip1[192];
-    char chip2[160];
-    chip2[0] = '\0';
+    std::vector<std::string> chips;
+    std::vector<bool> chipOk;
+    chips.reserve(4);
+    chipOk.reserve(4);
     const int curGb = ActiveSlotCurrentGb();
     const int freeGb = m_Install.disk.FreeGbFloor();
     const char *imgName = (m_Config.distro == DistroKind::Ubuntu) ? "Ubuntu.img" : "Arch.img";
+    char buf[96];
     if (m_Install.IsReady()) {
-      std::snprintf(chip1, sizeof(chip1), "Ready · %s", m_Config.DistroLabel().c_str());
-      if (curGb > 0 && freeGb >= 0) {
-        std::snprintf(chip2, sizeof(chip2), "%s %d GB · HDD free %d GB · %s", imgName, curGb, freeGb,
-                      stackOk ? "Boot stack OK" : "Boot stack check");
-      } else if (curGb > 0) {
-        std::snprintf(chip2, sizeof(chip2), "%s %d GB · %s", imgName, curGb,
-                      stackOk ? "Boot stack OK" : "Boot stack check");
-      } else {
-        std::snprintf(chip2, sizeof(chip2), "%s · %s",
-                      stackOk ? "Boot stack OK" : "Boot stack check",
-                      BootDisplay::StatusChip(BootDisplay::FromVerboseBootFlag(m_Config.verboseBoot)));
+      std::snprintf(buf, sizeof(buf), "Ready · %s", m_Config.DistroLabel().c_str());
+      chips.emplace_back(buf);
+      chipOk.push_back(true);
+      if (curGb > 0) {
+        std::snprintf(buf, sizeof(buf), "%s %d GB", imgName, curGb);
+        chips.emplace_back(buf);
+        chipOk.push_back(false);
       }
-      chipFg = ready;
+      if (freeGb >= 0) {
+        std::snprintf(buf, sizeof(buf), "HDD free %d GB", freeGb);
+        chips.emplace_back(buf);
+        chipOk.push_back(false);
+      }
+      chips.emplace_back(stackOk ? "Boot stack OK" : "Boot stack check");
+      chipOk.push_back(stackOk);
     } else if (m_Install.IsPartial()) {
-      std::snprintf(chip1, sizeof(chip1), "Partial install — fix required");
+      chips.emplace_back("Partial install — fix required");
+      chipOk.push_back(false);
       if (freeGb >= 0) {
-        std::snprintf(chip2, sizeof(chip2), "HDD free %d GB · size %d GB · RAM %d MB", freeGb, m_Config.archGb,
-                      m_Config.vramMb);
-      } else {
-        std::snprintf(chip2, sizeof(chip2), "Size %d GB · RAM %d MB", m_Config.archGb, m_Config.vramMb);
+        std::snprintf(buf, sizeof(buf), "HDD free %d GB", freeGb);
+        chips.emplace_back(buf);
+        chipOk.push_back(false);
       }
-      chipFg = warn;
+      std::snprintf(buf, sizeof(buf), "Size %d GB", m_Config.archGb);
+      chips.emplace_back(buf);
+      chipOk.push_back(false);
     } else {
-      std::snprintf(chip1, sizeof(chip1), "Not installed");
+      chips.emplace_back("Not installed");
+      chipOk.push_back(false);
       if (freeGb >= 0) {
-        std::snprintf(chip2, sizeof(chip2), "HDD free %d GB · size %d GB · RAM %d MB", freeGb, m_Config.archGb,
-                      m_Config.vramMb);
-      } else {
-        std::snprintf(chip2, sizeof(chip2), "Size %d GB · RAM %d MB", m_Config.archGb, m_Config.vramMb);
+        std::snprintf(buf, sizeof(buf), "HDD free %d GB", freeGb);
+        chips.emplace_back(buf);
+        chipOk.push_back(false);
       }
-      chipFg = warn;
+      std::snprintf(buf, sizeof(buf), "Size %d GB · RAM %d MB", m_Config.archGb, m_Config.vramMb);
+      chips.emplace_back(buf);
+      chipOk.push_back(false);
     }
-    drawTextCenteredInWidth(m_App->Graph, m_App->Res, menuX, menuW, 148, DEFAULT_FONT_SIZE - 2, chip1, chipFg);
-    if (chip2[0] != '\0') {
-      drawTextCenteredInWidth(m_App->Graph, m_App->Res, menuX, menuW, 176, DEFAULT_FONT_SIZE - 3, chip2,
-                              stackOk || !m_Install.IsReady() ? sub : warn);
+
+    const int chipGap = 8;
+    const int chipY = 122;
+    int totalW = 0;
+    for (size_t i = 0; i < chips.size(); i++) {
+      if (i)
+        totalW += chipGap;
+      totalW += chipWidth(m_App->Graph, m_App->Res, chips[i]);
+    }
+    int cx = menuX + (menuW - totalW) / 2;
+    if (cx < menuX)
+      cx = menuX;
+    for (size_t i = 0; i < chips.size(); i++) {
+      const Color fg = chipOk[i] ? hi : (m_Install.IsReady() ? sub : warn);
+      drawChip(m_App->Graph, m_App->Res, cx, chipY, chips[i], fg, chipOk[i]);
+      cx += chipWidth(m_App->Graph, m_App->Res, chips[i]) + chipGap;
     }
   }
 
-  Color hi = {0x44, 0xFF, 0xAA, 0xFF};
-  Color dim = {0x66, 0x88, 0xAA, 0xFF};
-  const int rowY0 = 210;
   const int rowStep = PS4LINUX_MENU_ROW_H + PS4LINUX_MENU_ROW_GAP;
-  std::vector<std::string> menuLines;
-  menuLines.reserve(static_cast<size_t>(MainMenuCount()));
-  for (int i = 0; i < MainMenuCount(); i++) {
-    std::string line;
-    BuildMenuLine(i, i == m_MenuIndex, line);
-    menuLines.push_back(std::move(line));
+  int y = 168;
+  const int menuCount = MainMenuCount();
+  for (int i = 0; i < menuCount; i++) {
+    if (const char *sec = SectionAboveMenuIndex(i)) {
+      if (i > 0)
+        y += 4;
+      drawSectionLabel(m_App->Graph, m_App->Res, menuX, y, menuW, sec);
+      y += PS4LINUX_SECTION_H;
+    }
+    std::string label;
+    std::string value;
+    BuildMenuParts(i, label, value);
+    drawMenuRowLabeled(m_App->Graph, m_App->Res, menuX, y, menuW, label, value, i == m_MenuIndex, hi, dim, sub);
+    y += rowStep;
   }
-  DrawMenuRowsWithSlidingSelect(menuX, menuW, rowY0, rowStep, menuLines, m_MenuIndex, hi, dim);
 
-  const int hintStep = PS4LINUX_HINT_ROW_H + PS4LINUX_MENU_ROW_GAP;
-  const int bottomPad = 36;
-  int hintY = h - bottomPad - hintStep;
-  std::string verLine = std::string("v") + PS4_LINUX_PKG_VERSION + "  APP " + PS4_LINUX_PKG_APP_VER;
-  drawHintRow(m_App->Graph, m_App->Res, menuX, hintY, menuW, verLine, dim);
-  hintY -= hintStep;
-  if (m_App->Ctrl->HasUsbKeyboard()) {
-    drawHintRow(m_App->Graph, m_App->Res, menuX, hintY, menuW,
-                "USB KB: Arrows/WASD · Enter OK · Esc/Backspace Back · R/F5 refresh", sub);
-  } else if (m_App->Ctrl->HasTvRemotePad()) {
-    drawHintRow(m_App->Graph, m_App->Res, menuX, hintY, menuW,
-                "Up/Down · Right OK · Left Back · Square refresh", sub);
-  } else {
-    drawHintRow(m_App->Graph, m_App->Res, menuX, hintY, menuW,
-                "Up/Down · Cross OK · Circle Back · Square refresh", sub);
+  // Single compact footer line (mockup) — no stacked hint bars.
+  {
+    const char *nav = "Up/Down · Cross OK · Circle Back · Square refresh";
+    if (m_App->Ctrl->HasUsbKeyboard()) {
+      nav = "Arrows/WASD · Enter OK · Esc Back · R/F5 refresh";
+    } else if (m_App->Ctrl->HasTvRemotePad()) {
+      nav = "Up/Down · Right OK · Left Back · Square refresh";
+    }
+    char footer[192];
+    std::snprintf(footer, sizeof(footer), "%s  ·  v%s APP %s", nav, PS4_LINUX_PKG_VERSION, PS4_LINUX_PKG_APP_VER);
+    drawTextCenteredInWidth(m_App->Graph, m_App->Res, brandX, brandW, h - 40, DEFAULT_FONT_SIZE - 4, footer, dim);
   }
   return 0;
 }

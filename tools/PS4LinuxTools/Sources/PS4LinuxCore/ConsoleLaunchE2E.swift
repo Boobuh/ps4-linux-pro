@@ -3,9 +3,10 @@ import Foundation
 /// FTP launch validation — empty logs after latest PKG install = CE-30008-1 / CE-41839-5 on hardware.
 public enum ConsoleLaunchE2E {
     public static let defaultLogPaths = [
-        "/data/pkg/ps4-linux-app.log",
+        "/data/linux/boot/ps4-boot.log",
         "/data/linux/boot/ps4-linux-last-run.txt",
         "/data/linux/boot/ps4-linux-app.log",
+        "/data/pkg/ps4-linux-app.log",
         "/user/app/CSTP00003/ps4-linux-app.log",
         "/user/data/ps4-linux-app.log",
     ]

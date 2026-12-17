@@ -87,13 +87,41 @@ Mute-during-wait was tried and **rejected**: it fought Nazky’s “keep console
 
 ---
 
+## Unified durable boot log (one SoT)
+
+**Canonical file:** `/ps4hdd/system/boot/ps4-boot.log`  
+**FTP / Orbis mirror:** `/data/linux/boot/ps4-boot.log`
+
+All boot stages append to that one file (line format `[YYYY-MM-DD HH:MM:SS] [stage] message`):
+
+| Stage | Writers |
+|-------|---------|
+| `orbis` | `BootTrace.c` (truncate on RUN START, then append until kexec) |
+| `init` / `console` | init snippet, `ps4-boot-log.sh` HDMI/Nazky lines |
+| `splash` | `ps4-init-splash.sh` |
+| `grow` | `ps4-e2fsck-arch.sh` |
+| `watchdog` | `ps4-boot-watchdog.sh`, `ps4-boot-watchdog-arch.sh` |
+| `fail` | failsafe, orbis-reboot, WD timeout |
+| `desktop` / `timeline` | `ps4-boot-opt.sh`, desktop-pre/launch/ensure |
+
+Helper API: `ps4_boot_log` / `ps4_boot_log_aliases` / `ps4_boot_log_begin_linux` in `ps4-boot-paths.sh`.  
+Legacy filenames (`ps4-boot-console.log`, `ps4-e2fsck.log`, `ps4-splash.log`, `ps4-desktop-start.log`, `ps4-boot-fail.log`, `ps4-boot-watchdog.log`, `ps4-boot-timeline.log`, `ps4-linux-app.log`, …) are **symlinks** to the SoT (merged once if a leftover separate file exists).
+
+Contract: `bash scripts/check-boot-log-sot.sh`. Never truncate the SoT mid-boot except Orbis `RUN START`.
+
+**Permissions:** every `ps4_boot_log` / `ps4_boot_log_ensure` forces the file to **0666** (`a+rw`) and boot dirs to **0777**. Boot writers must not create side logs under `/tmp` or separate names under `/ps4hdd/system/boot/` — legacy names are symlinks only. Pre-UFS may use `/run/*.log` only until mounts exist; `ps4_boot_log_begin_linux` flushes those into the SoT.
+
+---
+
 ## Files
 
 | Path | Role |
 |------|------|
 | `ps4-linux-launcher-app/.../BootDisplayMode.cpp` | Logs vs anim bootargs |
+| `ps4-linux-launcher-app/.../BootTrace.c` | Orbis bootTrace → SoT |
+| `scripts/linux-postinstall/ps4-boot-paths.sh` | SoT paths + `ps4_boot_log*` |
 | `scripts/linux-postinstall/ps4-hush-console.sh` | Mode-aware console (logs → printk 8) |
-| `scripts/linux-postinstall/ps4-boot-log.sh` | Geom, colors, await, dmesg replay |
+| `scripts/linux-postinstall/ps4-boot-log.sh` | Geom, colors, await, dmesg replay → SoT |
 | `scripts/linux-postinstall/ps4-boot-display.sh` | resolve / apply / handoff |
 | `tools/ps4-linux-sync.swift` | Packs overlays; mode-aware Nazky printk line; einfo inject |
 | `downloads/ps4-linux-baikal/overlays/bin/` | Initramfs copies of the above |
@@ -101,17 +129,26 @@ Mute-during-wait was tried and **rejected**: it fought Nazky’s “keep console
 
 ---
 
-## Arch.img grow (100 → 150G) on UFS
+## Arch.img size SoT (100 → 150G) on UFS
 
-Stamp: `/ps4hdd/system/boot/ps4-arch-grow-gb` (e.g. `150`). Handled by `ps4-e2fsck-arch.sh` **before** mounting the image.
+**One control file:** `ps4-arch-size-gb` (plain GB integer, e.g. `150`)
+
+| Path | Role |
+|------|------|
+| `/ps4hdd/system/boot/ps4-arch-size-gb` | Canonical (initramfs + Arch) |
+| `/data/linux/boot/ps4-arch-size-gb` | GoldHEN / Orbis mirror |
+| `ps4-install-gb.txt` | Same value (Orbis WriteBootFiles) — accepted as fallback |
+| `ps4-arch-grow-gb` | Legacy pending flag — cleared only after **verified** grow |
+
+Handled by `ps4-e2fsck-arch.sh` **before** mounting the image. Size SoT is **never** deleted on success — grow re-checks every Boot until `stat(Arch.img) >= target`.
 
 | Method | On PS4 UFS |
 |--------|------------|
-| `dd count=0 seek=` | **NO-OP** — file stays 100G; `resize2fs` says “already 26214400 blocks” |
-| `truncate -s Ng` | Works (when binary present) |
+| `dd count=0 seek=` / `sparse-extend` | **NO-OP** — file stays 100G; `resize2fs` says “already 26214400 blocks” |
+| `truncate -s Ng` | Works (when binary present; often **missing** in initramfs) |
 | `dd bs=1 count=1 seek=$((bytes-1))` | Works — forces EOF |
 
-Grow only clears the stamp after **verified** file size ≥ target and resize2fs actually grew the FS. Otherwise stamp is **kept** for the next Boot.
+**NEVER-AGAIN (2026-12-18):** live initramfs `/init` called only `/bin/ps4-e2fsck-arch.sh` (3330-byte `sparse-extend` stub) and ignored the good HDD script → five Boots, still 100G. Pack must prefer `/ps4hdd/system/boot/ps4-e2fsck-arch.sh` and ship UFS-safe grow + musl `resize2fs`.
 
 ---
 

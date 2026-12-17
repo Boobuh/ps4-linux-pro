@@ -17,7 +17,7 @@
 | **`blueman-manager` alone** | Exits immediately with *“Blueman applet needs to be running”* if applet DBus is down |
 | **Extra `TrayButton` next to the Start (mushroom) icon** | Duplicate UX — never put BT next to Start |
 
-`StatusIcon` has `__unloadable__ = False` in Blueman 2.2, so gsettings cannot hide the Dock icon — we reap `blueman-tray` instead.
+`StatusIcon` has `__unloadable__ = False` in Blueman 2.2, so gsettings cannot hide the Dock icon. **Durable fix:** divert `/usr/bin/blueman-tray` → `ps4-blueman-tray-noop.sh` (`ps4-blueman-divert-tray.sh`) so `launch('/usr/bin/blueman-tray')` from the applet is a no-op. Order-lock / backend still `pkill` stray tray procs after pacman restores the binary.
 
 ## Apply / repair
 

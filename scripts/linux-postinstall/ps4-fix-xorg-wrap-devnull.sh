@@ -48,5 +48,5 @@ XRC
 chmod 755 /home/"$U"/.xserverrc
 chown 1000:1000 /home/"$U"/.xserverrc 2>/dev/null || true
 cp -f /home/"$U"/.xserverrc /etc/X11/xinit/xserverrc 2>/dev/null || true
-echo "ps4-priv: fallback-ok $(date -Is 2>/dev/null || date)" >>/ps4hdd/system/boot/ps4-desktop-start.log 2>/dev/null || true
+echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] ps4-priv: fallback-ok" >>/ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
 exit 0

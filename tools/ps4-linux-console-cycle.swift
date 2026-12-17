@@ -153,6 +153,7 @@ func uploadPkg(host: String, port: Int, pkg: URL) throws {
 
 func resetBootLogsForFreshRun(host: String, port: Int, pkgFileName: String) {
     let logs = [
+        "/data/linux/boot/ps4-boot.log",
         "/data/linux/boot/ps4-linux-app.log",
         "/data/linux/boot/ps4-linux-last-run.txt",
         "/data/pkg/ps4-linux-app.log",
@@ -307,6 +308,7 @@ func printStatus(host: String, port: Int, repoRoot: URL) {
 
 func printLogs(host: String, port: Int) {
     let paths = [
+        "/data/linux/boot/ps4-boot.log",
         "/data/linux/boot/ps4-linux-last-run.txt",
         "/data/linux/boot/ps4-linux-app.log",
         "/data/pkg/ps4-linux-app.log",
@@ -348,12 +350,17 @@ func cycle(cfg: Config) throws {
     try uploadPkg(host: host, port: cfg.port, pkg: pkg)
 
     print("\nWaiting up to \(cfg.waitSeconds)s for new log lines (launch PS4 Linux on the console if it does not auto-open)…")
-    let baseline = pullLog(host: host, port: cfg.port, path: "/data/linux/boot/ps4-linux-app.log") ?? ""
+    let sotPath = "/data/linux/boot/ps4-boot.log"
+    let baseline = pullLog(host: host, port: cfg.port, path: sotPath)
+        ?? pullLog(host: host, port: cfg.port, path: "/data/linux/boot/ps4-linux-app.log")
+        ?? ""
     let deadline = Date().addingTimeInterval(TimeInterval(cfg.waitSeconds))
     var last = baseline
     while Date() < deadline {
         Thread.sleep(forTimeInterval: 8)
-        let now = pullLog(host: host, port: cfg.port, path: "/data/linux/boot/ps4-linux-app.log") ?? ""
+        let now = pullLog(host: host, port: cfg.port, path: sotPath)
+            ?? pullLog(host: host, port: cfg.port, path: "/data/linux/boot/ps4-linux-app.log")
+            ?? ""
         if now != last {
             last = now
             if now.contains("app: guest main entered") || now.contains("step: 10") {

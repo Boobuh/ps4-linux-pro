@@ -68,13 +68,22 @@ loop_set() {
 	ps4_write "$LOOP_COUNT_DATA" "$1"
 }
 ps4_fail_log() {
-	ps4_append /ps4hdd/system/boot/ps4-boot-fail.log "$*"
-	ps4_append /data/linux/boot/ps4-boot-fail.log "$*"
+	if command -v ps4_boot_log >/dev/null 2>&1; then
+		ps4_boot_log fail "$*"
+	else
+		ps4_append /ps4hdd/system/boot/ps4-boot.log "[fail] $*"
+		ps4_append /data/linux/boot/ps4-boot.log "[fail] $*"
+	fi
 }
 ps4_blog() {
-	_blog=${INIT_LOG:-/ps4hdd/system/boot/ps4-initramfs-console.log}
-	ps4_ensure_parent "$_blog"
-	printf '%s\n' "$*" >>"$_blog" 2>/dev/null || true
+	# Unified SoT — never a separate initramfs-console.log content tree
+	if command -v ps4_boot_log >/dev/null 2>&1; then
+		ps4_boot_log init "$*"
+	else
+		_blog=${INIT_LOG:-/ps4hdd/system/boot/ps4-boot.log}
+		ps4_ensure_parent "$_blog"
+		printf '%s\n' "$*" >>"$_blog" 2>/dev/null || true
+	fi
 	# Splash-first: HDMI console only after /run/ps4-console-live (P5 logs handoff).
 	if [ -f /run/ps4-console-live ]; then
 		printf '%s\n' "$*" >/dev/console 2>/dev/null || printf '%s\n' "$*" || true
@@ -120,12 +129,16 @@ else
 fi
 
 ps4_ensure_dir /ps4hdd/system/boot /data/linux/boot /run /tmp
-INIT_LOG=/ps4hdd/system/boot/ps4-initramfs-console.log
-ps4_ensure_parent "$INIT_LOG"
-: >>"$INIT_LOG" 2>/dev/null || INIT_LOG=/tmp/ps4-initramfs-console.log
-ps4_ensure_parent "$INIT_LOG"
-: >>"$INIT_LOG" 2>/dev/null || true
-: >"$INIT_LOG" 2>/dev/null || true
+# ONE boot log SoT (aliases legacy filenames). Do not truncate — keep Orbis lines.
+INIT_LOG=/ps4hdd/system/boot/ps4-boot.log
+if command -v ps4_boot_log_begin_linux >/dev/null 2>&1; then
+	ps4_boot_log_begin_linux
+else
+	ps4_ensure_parent "$INIT_LOG"
+	: >>"$INIT_LOG" 2>/dev/null || INIT_LOG=/data/linux/boot/ps4-boot.log
+	ps4_ensure_parent "$INIT_LOG"
+	chmod 0666 "$INIT_LOG" 2>/dev/null || true
+fi
 
 ps4_blog "starting boot (display=${PS4_BOOT_DISPLAY})..."
 if command -v ps4_watchdog_start_postufs >/dev/null 2>&1; then
@@ -189,12 +202,21 @@ if [ ! -f "$PS4_ROOT_IMG" ]; then
 	exec sh /bin/install-HDD.sh
 fi
 
-# Timed e2fsck only (never -f on 100GB in init — that hung splash forever).
+# Timed e2fsck / optional Arch.img grow (never -f on 100GB in init — hung splash forever).
+# Prefer HDD script (UFS-safe grow + resize2fs) — baked /bin copy can lag behind.
 ps4_status "e2fsck ${PS4_ROOT_IMG##*/}..."
 ps4_blog "e2fsck ${PS4_ROOT_IMG}..."
-if [ -x /bin/ps4-e2fsck-arch.sh ]; then
-	/bin/ps4-e2fsck-arch.sh >>"$INIT_LOG" 2>&1 && ps4_blog "e2fsck done" || ps4_blog "e2fsck finished (non-fatal)"
+_e2=
+if [ -x /ps4hdd/system/boot/ps4-e2fsck-arch.sh ]; then
+	_e2=/ps4hdd/system/boot/ps4-e2fsck-arch.sh
+elif [ -x /bin/ps4-e2fsck-arch.sh ]; then
+	_e2=/bin/ps4-e2fsck-arch.sh
 fi
+if [ -n "$_e2" ]; then
+	ps4_blog "e2fsck via $_e2"
+	"$_e2" >>"$INIT_LOG" 2>&1 && ps4_blog "e2fsck done" || ps4_blog "e2fsck finished (non-fatal)"
+fi
+unset _e2
 # Splash-first: keep hush through e2fsck/mount; P5 raises console for logs mode.
 # NEVER pass `printk` to hush — that used to force MODE=logs (vtcon rebind mid-anim).
 if [ "${PS4_BOOT_DISPLAY:-animation}" = "logs" ]; then
@@ -238,13 +260,15 @@ chmod 1777 /newroot/tmp 2>/dev/null || true
 if [ -d /newroot/home/psxita ] || { [ -d /newroot/etc ] && [ ! -f /newroot/etc/os-release ]; }; then
 	ps4_blog "heal (minimal)..."
 	ps4_ensure_dir /ps4hdd/system/boot /newroot/tmp
-	HEAL_LOG=/ps4hdd/system/boot/ps4-init-heal.log
+	# Unified SoT only — never truncate (legacy heal.log is a symlink)
+	HEAL_LOG=/ps4hdd/system/boot/ps4-boot.log
 	ps4_ensure_parent "$HEAL_LOG"
-	: >"$HEAL_LOG" 2>/dev/null || HEAL_LOG=/newroot/tmp/ps4-init-heal.log
+	: >>"$HEAL_LOG" 2>/dev/null || HEAL_LOG=/data/linux/boot/ps4-boot.log
 	ps4_ensure_parent "$HEAL_LOG"
-	: >"$HEAL_LOG" 2>/dev/null || true
+	: >>"$HEAL_LOG" 2>/dev/null || true
+	chmod 0666 "$HEAL_LOG" 2>/dev/null || true
 	{
-	echo "=== ps4-linux: minimal heal (no failsafe/splash/jwm) ==="
+	echo "[heal] === ps4-linux: minimal heal (no failsafe/splash/jwm) ==="
 	# 1) Dirty root must not remount-ro
 	if [ -f /newroot/etc/fstab ]; then
 		sed -i 's/errors=remount-ro/errors=continue/g' /newroot/etc/fstab 2>/dev/null || true
@@ -295,7 +319,7 @@ XRC
 		cp -f /bin/ps4-startx-once.sh /newroot/home/psxita/.ps4-startx-once
 	else
 		printf '%s\n' '#!/bin/bash' \
-			'echo "startx-once: enter" >>/ps4hdd/system/boot/ps4-startx.log' \
+			'echo "[desktop] startx-once: enter" >>/ps4hdd/system/boot/ps4-boot.log' \
 			'exec startx -- /usr/lib/Xorg -nolisten tcp' \
 			>/newroot/home/psxita/.ps4-startx-once
 	fi

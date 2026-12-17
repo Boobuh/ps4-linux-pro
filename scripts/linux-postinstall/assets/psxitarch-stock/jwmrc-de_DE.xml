@@ -39,8 +39,8 @@
         <Separator/>
 
         <Exit label="Ausloggen" confirm="true" icon="system-log-out.svg"/>
-        <Program icon="system-reboot.svg" label="Zurück zu ORBIS OS">sudo reboot</Program>
-        <Program icon="system-shut-down.svg" label="Ausschalten PS4">sudo poweroff</Program>
+        <Program icon="system-reboot.svg" label="Zurück zu ORBIS OS">/usr/local/sbin/ps4-shutdown-with-splash.sh reboot</Program>
+        <Program icon="system-shut-down.svg" label="Ausschalten PS4">/usr/local/sbin/ps4-shutdown-with-splash.sh poweroff</Program>
     </RootMenu>
 
      <!-- Tray at the bottom. -->

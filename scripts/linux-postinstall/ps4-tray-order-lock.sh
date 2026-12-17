@@ -25,19 +25,20 @@ WATCH_LOCK=/run/user/$uid/ps4-tray-order-watch.lock
 mkdir -p "/run/user/$uid"
 log() { echo "tray: $*" >&2; }
 
-# Kill Dock StatusIcon processes — EXCEPT language (ps4-kb-tray)
+# Kill Dock StatusIcon processes — EXCEPT language (ps4-kb-tray).
+# NEVER kill blueman-applet — needed for org.blueman.Applet DBus (manager).
+# blueman-tray is diverted to noop; still pkill strays if pacman restored it.
 kill_legacy_applets() {
   local match
-  for match in pasystray nm-applet blueman-tray blueman-applet blueman-manager; do
+  for match in pasystray nm-applet blueman-tray; do
     pkill -u "$uid" -x "$match" 2>/dev/null || true
   done
   pkill -u "$uid" -f 'ps4-lan-tray-applet.py' 2>/dev/null || true
   pkill -u "$uid" -f 'ps4-wifi-tray-applet.py' 2>/dev/null || true
   pkill -u "$uid" -f 'ps4-lightshot-tray-applet.py' 2>/dev/null || true
   pkill -u "$uid" -f '/usr/bin/blueman-tray' 2>/dev/null || true
-  pkill -u "$uid" -f '/usr/bin/blueman-applet' 2>/dev/null || true
-  pkill -u "$uid" -f 'blueman-applet' 2>/dev/null || true
-  # Do NOT kill ps4-kb-tray-applet.py — that is the live language glyph
+  pkill -u "$uid" -f '/usr/local/bin/blueman-tray' 2>/dev/null || true
+  # Do NOT kill blueman-applet / ps4-kb-tray-applet.py
   rm -f /run/user/"$uid"/ps4-lan-tray*.lock \
         /run/user/"$uid"/ps4-wifi-tray*.lock \
         /run/user/"$uid"/ps4-lightshot-tray*.lock 2>/dev/null || true
@@ -209,6 +210,11 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   pgrep -u "$uid" -x jwm >/dev/null 2>&1 && break
   sleep 0.3
 done
+
+# Root-only durable divert/noop (safe no-op if not root)
+if [[ "$(id -u)" -eq 0 ]] && [[ -x /usr/local/sbin/ps4-tray-dock-forbid.sh ]]; then
+  /usr/local/sbin/ps4-tray-dock-forbid.sh >/dev/null 2>&1 || true
+fi
 
 _before=$(jwmrc_hash)
 ensure_shortcuts_jwmrc

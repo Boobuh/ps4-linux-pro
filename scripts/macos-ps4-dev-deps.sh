@@ -51,5 +51,15 @@ else
   echo "shfmt: missing — run: bash scripts/macos-install-shell-linters.sh" >&2
 fi
 
+echo "Installing SwiftLint + clang-tidy + cppcheck + clang-format…"
+bash "$ROOT/scripts/macos-install-swift-cpp-linters.sh" || true
+for c in swiftlint clang-tidy clang-format cppcheck; do
+  if [[ -x "$ROOT/tools/bin/$c" ]]; then
+    echo "OK: $c"
+  else
+    echo "$c: missing — run: bash scripts/macos-install-swift-cpp-linters.sh" >&2
+  fi
+done
+
 echo "OK: ssh, scp, curl, expect, python3 (+ Pillow if needed). Homebrew is optional."
 echo "Lint gate: bash scripts/lint-all.sh   (or --quick)"

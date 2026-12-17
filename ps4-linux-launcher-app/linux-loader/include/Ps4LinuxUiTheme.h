@@ -25,24 +25,37 @@ inline constexpr Color PS4LINUX_UI_BG_PANEL = PS4LINUX_PE_BG_PANEL;
 inline constexpr Color PS4LINUX_MENU_ROW_HI = {0x3A, 0x3A, 0x44, 0xFF};
 inline constexpr Color PS4LINUX_MENU_ROW_LO = {0x28, 0x28, 0x30, 0xFF};
 inline constexpr Color PS4LINUX_HINT_ROW_BG = {0x22, 0x22, 0x28, 0xFF};
+inline constexpr Color PS4LINUX_CHIP_BG = {0x2A, 0x2A, 0x32, 0xFF};
+inline constexpr Color PS4LINUX_CHIP_BORDER = {0x4A, 0x4A, 0x55, 0xFF};
 #else
 inline constexpr Color PS4LINUX_UI_BG = PS4LINUX_UI_BG_LEGACY;
 inline constexpr Color PS4LINUX_UI_BG_PANEL = PS4LINUX_UI_BG_PANEL_LEGACY;
-inline constexpr Color PS4LINUX_MENU_ROW_HI = {0x28, 0x58, 0x88, 0xFF};
-inline constexpr Color PS4LINUX_MENU_ROW_LO = {0x10, 0x32, 0x72, 0xFF};
+// Mockup: row = rgba(255,255,255,0.04); focus = rgba(68,255,170,0.14) on #0a3d8c
+inline constexpr Color PS4LINUX_MENU_ROW_HI = {0x1C, 0x5A, 0x78, 0xFF};
+inline constexpr Color PS4LINUX_MENU_ROW_LO = {0x12, 0x42, 0x8E, 0xFF};
 inline constexpr Color PS4LINUX_HINT_ROW_BG = {0x0C, 0x28, 0x5C, 0xFF};
+inline constexpr Color PS4LINUX_CHIP_BG = {0x0E, 0x4D, 0xA8, 0xFF};
+inline constexpr Color PS4LINUX_CHIP_BORDER = {0x3A, 0x6A, 0xB0, 0xFF};
 #endif
+inline constexpr Color PS4LINUX_FOCUS = {0x44, 0xFF, 0xAA, 0xFF};
+inline constexpr Color PS4LINUX_SUB = {0xAA, 0xCC, 0xFF, 0xFF};
+inline constexpr Color PS4LINUX_DIM = {0x66, 0x88, 0xAA, 0xFF};
+inline constexpr Color PS4LINUX_CHIP_OK_BORDER = {0x44, 0xFF, 0xAA, 0x59};
 
-// TV overscan safe margin (~5% of 1920) — menu uses this instead of raw BORDER_X where noted.
+// TV overscan safe margin (~5% of 1920). Home menu is mockup-narrow (~720).
 inline constexpr int PS4LINUX_SAFE_X = 128;
 inline constexpr int PS4LINUX_CONTENT_MAX_W = 1664;
+inline constexpr int PS4LINUX_HOME_MENU_MAX_W = 720;
 
 // Menu rows / hint chips (TV-safe touch targets).
-inline constexpr int PS4LINUX_MENU_PAD_X = 28;
+inline constexpr int PS4LINUX_MENU_PAD_X = 16;
 inline constexpr int PS4LINUX_MENU_PAD_Y = 14;
-inline constexpr int PS4LINUX_MENU_ROW_H = 52;
-inline constexpr int PS4LINUX_MENU_ROW_GAP = 10;
-inline constexpr int PS4LINUX_HINT_ROW_H = 40;
+inline constexpr int PS4LINUX_MENU_ROW_H = 48;
+inline constexpr int PS4LINUX_MENU_ROW_GAP = 6;
+inline constexpr int PS4LINUX_HINT_ROW_H = 36;
 inline constexpr int PS4LINUX_HINT_PAD_Y = 11;
+inline constexpr int PS4LINUX_CHIP_H = 28;
+inline constexpr int PS4LINUX_CHIP_PAD_X = 12;
+inline constexpr int PS4LINUX_SECTION_H = 22;
 
 #endif

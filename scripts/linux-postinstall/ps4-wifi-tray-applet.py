@@ -1,8 +1,17 @@
 #!/usr/bin/env python3
-"""Dock Wi-Fi tray icon — white signal art with strength levels (dot / +1 / +2 / +3 arcs)."""
+"""LEGACY Dock Wi-Fi StatusIcon — DISABLED.
+
+Tray Wi-Fi is a JWM TrayButton (ps4-tray.conf). Set PS4_ALLOW_DOCK_APPLET=1 to run.
+"""
 import os
-import subprocess
 import sys
+
+if os.environ.get("PS4_ALLOW_DOCK_APPLET") != "1" or os.path.isfile(
+    "/usr/local/share/ps4/PS4-TRAY-SHORTCUTS-ONLY"
+):
+    sys.exit(0)  # PS4-NO-DOCK-TRAY
+
+import subprocess
 import threading
 
 import gi

@@ -22,6 +22,137 @@ final class LinuxBootStackLogicTests: XCTestCase {
     }
 }
 
+final class ArchGrowLogicTests: XCTestCase {
+    private let oneHundredGiB: Int64 = 100 * 1024 * 1024 * 1024
+
+    func testGrowFlagArm100To150() {
+        XCTAssertEqual(ArchGrowLogic.growFlagAction(currentGb: 100, targetGb: 150), .write(gb: 150))
+        XCTAssertTrue(ArchGrowLogic.shouldArmGrow(currentGb: 100, targetGb: 150))
+    }
+
+    func testGrowFlagUnlinkWhenNotIncreasing() {
+        XCTAssertEqual(ArchGrowLogic.growFlagAction(currentGb: 150, targetGb: 150), .unlink)
+        XCTAssertEqual(ArchGrowLogic.growFlagAction(currentGb: 150, targetGb: 100), .unlink)
+        XCTAssertEqual(ArchGrowLogic.growFlagAction(currentGb: 0, targetGb: 150), .unlink)
+        XCTAssertFalse(ArchGrowLogic.shouldArmGrow(currentGb: 100, targetGb: 100))
+    }
+
+    func testGrowFlagClampsTargetBeforeCompare() {
+        // 999 clamps to 512; still > 100 → write 512
+        XCTAssertEqual(ArchGrowLogic.growFlagAction(currentGb: 100, targetGb: 999), .write(gb: 512))
+        // target clamps to 50 which is not > current 100 → unlink
+        XCTAssertEqual(ArchGrowLogic.growFlagAction(currentGb: 100, targetGb: 10), .unlink)
+    }
+
+    func testDualOrbisAndInitramfsFlagPaths() {
+        XCTAssertEqual(ArchGrowLogic.orbisGrowFlagPaths.count, 2)
+        XCTAssertTrue(ArchGrowLogic.orbisGrowFlagPaths.contains("/user/system/boot/ps4-arch-grow-gb"))
+        XCTAssertTrue(ArchGrowLogic.orbisGrowFlagPaths.contains("/data/linux/boot/ps4-arch-grow-gb"))
+        XCTAssertEqual(ArchGrowLogic.initramfsGrowFlagPaths.first, "/ps4hdd/system/boot/ps4-arch-grow-gb")
+        XCTAssertTrue(ArchGrowLogic.initramfsGrowFlagPaths.contains("/data/linux/boot/ps4-arch-grow-gb"))
+    }
+
+    func testAddMbAndSpaceCheck100To150() {
+        let add = ArchGrowLogic.addMb(currentBytes: oneHundredGiB, targetGb: 150)
+        XCTAssertEqual(add, 51200) // 50 GiB in MiB
+        XCTAssertTrue(ArchGrowLogic.needsExtend(currentBytes: oneHundredGiB, targetGb: 150))
+        XCTAssertFalse(ArchGrowLogic.needsExtend(currentBytes: oneHundredGiB, targetGb: 100))
+        // need add+10G headroom = 61440 MiB
+        XCTAssertTrue(ArchGrowLogic.hasEnoughFreeSpace(availMb: 127_499, addMb: add))
+        XCTAssertFalse(ArchGrowLogic.hasEnoughFreeSpace(availMb: 50_000, addMb: add))
+        XCTAssertEqual(ArchGrowLogic.freeSpaceHeadroomMb, 10 * 1024)
+    }
+
+    func testUfsExtendSeekIsLastByteNotCountZero() {
+        let seek = ArchGrowLogic.ufsExtendSeekOffset(targetGb: 150)
+        XCTAssertEqual(seek, ArchGrowLogic.bytesForGb(150) - 1)
+        XCTAssertGreaterThan(seek, 0)
+    }
+
+    func testImageSizeGbAndWatchdog() {
+        XCTAssertEqual(ArchGrowLogic.imageSizeGb(bytes: oneHundredGiB), 100)
+        XCTAssertEqual(ArchGrowLogic.recommendedWatchdogSec(growArmed: false), 300)
+        XCTAssertEqual(ArchGrowLogic.recommendedWatchdogSec(growArmed: true), 900)
+    }
+
+    func testExtendLogNoOpDetection() {
+        XCTAssertTrue(ArchGrowLogic.extendLogIndicatesNoOp("0+0 records in\n0 bytes (0B) copied"))
+        XCTAssertTrue(ArchGrowLogic.extendLogIndicatesNoOp("step2: sparse-extend\n0 bytes copied"))
+        XCTAssertFalse(ArchGrowLogic.extendLogIndicatesNoOp("after extend: 161061273600 bytes"))
+    }
+
+    func testResizeStuckAtOldBlocks() {
+        let old = ArchGrowLogic.oldBlocks(forCurrentBytes: oneHundredGiB)
+        XCTAssertEqual(old, 26_214_400)
+        XCTAssertTrue(
+            ArchGrowLogic.resizeLogIndicatesStuckAtOldSize(
+                "The filesystem is already 26214400 (4k) blocks long.  Nothing to do!",
+                oldBlocks: old
+            )
+        )
+        XCTAssertFalse(
+            ArchGrowLogic.resizeLogIndicatesStuckAtOldSize("resize2fs OK blocks=39321600", oldBlocks: old)
+        )
+    }
+
+    func testCppWriteGrowPartitionFlagDualPaths() throws {
+        let repo = RepoPaths.repoRoot(fromFile: #filePath)
+        let header = try String(
+            contentsOf: repo.appendingPathComponent(
+                "ps4-linux-launcher-app/linux-loader/include/ArchGrowLogic.h"
+            ),
+            encoding: .utf8
+        )
+        XCTAssertTrue(header.contains("/user/system/boot/ps4-arch-grow-gb"))
+        XCTAssertTrue(header.contains("/data/linux/boot/ps4-arch-grow-gb"))
+        XCTAssertTrue(header.contains("/ps4hdd/system/boot/ps4-arch-grow-gb"))
+        XCTAssertTrue(header.contains("GrowFlagAction"))
+        for rel in [
+            "ps4-linux-launcher-app/linux-loader/src/LinuxBootConfig.cpp",
+            "ps4-linux-launcher-app/linux-loader/src/LinuxBootConfigLite.cpp",
+        ] {
+            let text = try String(contentsOf: repo.appendingPathComponent(rel), encoding: .utf8)
+            XCTAssertTrue(text.contains("ArchGrowLogic.h"), rel)
+            XCTAssertTrue(text.contains("ArchGrow::GrowFlagAction"), rel)
+            XCTAssertTrue(text.contains("WriteGrowPartitionFlag"), rel)
+        }
+    }
+
+    func testE2fsckArchScriptContractsOnDisk() throws {
+        let repo = RepoPaths.repoRoot(fromFile: #filePath)
+        let script = repo.appendingPathComponent("scripts/linux-postinstall/ps4-e2fsck-arch.sh")
+        let text = try String(contentsOf: script, encoding: .utf8)
+        XCTAssertTrue(text.contains("UFS-safe"))
+        XCTAssertTrue(text.contains("truncate -s"))
+        XCTAssertTrue(text.contains("count=1 seek="))
+        XCTAssertTrue(text.contains("grow_flag_clear"))
+        XCTAssertTrue(text.contains("/ps4hdd/system/boot/ps4-arch-grow-gb"))
+        XCTAssertTrue(text.contains("/data/linux/boot/ps4-arch-grow-gb"))
+        XCTAssertTrue(text.contains("ps4-boot-watchdog-cancel"))
+        XCTAssertTrue(text.contains("900"))
+        XCTAssertFalse(text.contains("sparse-extend"))
+        // Forbidden: real `dd … count=0` command (log strings may mention "NOT count=0")
+        let badDd = text.split(separator: "\n").contains { line in
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("#") { return false }
+            return t.range(of: #"^\s*(if\s+)?dd\s+.*count=0"#, options: .regularExpression) != nil
+        }
+        XCTAssertFalse(badDd, "active dd count=0 command must not remain")
+    }
+
+    func testInitSnippetPrefersHddE2fsck() throws {
+        let repo = RepoPaths.repoRoot(fromFile: #filePath)
+        let snip = repo.appendingPathComponent("downloads/ps4-linux-baikal/overlays/init-auto-install.snippet")
+        let text = try String(contentsOf: snip, encoding: .utf8)
+        XCTAssertTrue(text.contains("/ps4hdd/system/boot/ps4-e2fsck-arch.sh"))
+        XCTAssertTrue(text.contains("_e2="))
+        // HDD path must be tried before baked /bin
+        let hdd = text.range(of: "/ps4hdd/system/boot/ps4-e2fsck-arch.sh")!
+        let baked = text.range(of: "/bin/ps4-e2fsck-arch.sh")!
+        XCTAssertLessThan(hdd.lowerBound, baked.lowerBound)
+    }
+}
+
 final class LinuxBootConfigLogicTests: XCTestCase {
     func testArchGbClampMinMaxDefault() {
         XCTAssertEqual(LinuxBootConfigLogic.clampArchGb(10), 50)

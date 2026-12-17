@@ -34,7 +34,20 @@ Language is last because JWM `<Dock/>` packs StatusIcons at the tray end — tha
 
 Do **not** start `pasystray` / `nm-applet` / `blueman-tray` / lightshot/lan/wifi `*-tray-applet.py` for the panel.  
 Do start **`ps4-kb-tray`** for the language glyph.  
+Do start **`blueman-applet`** (via `ps4-blueman-backend.sh`) for DBus only — **`/usr/bin/blueman-tray` must be the noop divert** (`ps4-blueman-divert-tray.sh`) so a second Dock Bluetooth icon cannot appear.  
 Shortcut buttons — **never** `label=` (no LS/WF/LAN/BT/VOL text).
+
+### NEVER-AGAIN: foreign Dock icons
+
+Boot must call **`ps4-tray-dock-forbid.sh`** (from `ps4-desktop-pre.sh`):
+
+- Flag: `/usr/local/share/ps4/PS4-TRAY-SHORTCUTS-ONLY`
+- Noop wrappers: `ps4-nm-applet`, `ps4-pasystray`, `ps4-lan-tray`, `ps4-wifi-tray`, `ps4-lightshot-tray`
+- Divert: `/usr/bin/blueman-tray` → noop (StatusIcon is unloadable)
+- Hide xdg autostart for nm/pasystray/blueman
+- `order-lock` still `pkill`s stray Dock procs + `clear_dock_plugs` (keeps language only)
+
+Lint gate: `scripts/check-tray-dock-forbid.sh`.
 
 ## Uniform icon scale
 

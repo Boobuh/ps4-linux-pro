@@ -7,8 +7,11 @@
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 OVL="$REPO/downloads/ps4-linux-baikal/overlays"
-WD="$OVL/bin/ps4-boot-watchdog.sh"
-BP="$OVL/bin/ps4-boot-paths.sh"
+# Prefer scripts/linux-postinstall (SoT); overlay is pack fallback
+WD="$REPO/scripts/linux-postinstall/ps4-boot-watchdog.sh"
+[[ -f "$WD" ]] || WD="$OVL/bin/ps4-boot-watchdog.sh"
+BP="$REPO/scripts/linux-postinstall/ps4-boot-paths.sh"
+[[ -f "$BP" ]] || BP="$OVL/bin/ps4-boot-paths.sh"
 SNIP="$OVL/init-auto-install.snippet"
 fail=0
 

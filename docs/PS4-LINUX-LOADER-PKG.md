@@ -78,7 +78,7 @@ Library tile uses **`sce_sys/icon0.png`** (512×512). Source: [Wikimedia — Tux
 
 ## Debug log (FTP)
 
-The app appends errors and key events to **`/user/app/CSTP00003/ps4-linux-app.log`** first, then **`/data/linux/boot/ps4-linux-app.log`**, **`/user/data/ps4-linux-app.log`**. Look for **`app: guest main entered`**. **`eboot:`** lines only → **`LoadExec`** did not hand off.
+Unified boot SoT: **`/data/linux/boot/ps4-boot.log`** (Linux continues the same file under `/ps4hdd/system/boot/ps4-boot.log`). Legacy `ps4-linux-app.log` names are aliases. Look for **`app: guest main entered`**. **`eboot:`** lines only → **`LoadExec`** did not hand off. See **`docs/PS4-BOOT-LOGS.md`**.
 
 ## Source
 

@@ -1,0 +1,14 @@
+# clang-tidy — host-safe / pure logic TUs (see scripts/lint-swift-cpp.sh).
+Checks: >
+  clang-analyzer-*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  performance-*,
+  readability-misleading-indentation,
+  -clang-diagnostic-unused-command-line-argument
+WarningsAsErrors: ''
+HeaderFilterRegex: 'ArchGrowLogic\.h$'
+FormatStyle: file
+CheckOptions:
+  - key: bugprone-assert-side-effect.AssertMacros
+    value: 'assert,ASSERT,CHECK'

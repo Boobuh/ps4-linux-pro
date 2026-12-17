@@ -1,0 +1,23 @@
+---
+description: Tray icons are TrayButtons only — never foreign Dock StatusIcons
+alwaysApply: true
+---
+
+# PS4 tray — shortcuts only (NEVER-AGAIN)
+
+Locked tray icons are **JWM `<TrayButton>`** from `ps4-tray.conf`, except **language** (`ps4-kb-tray` StatusIcon in `<Dock/>`).
+
+## Forbidden
+
+- Starting `nm-applet`, `pasystray`, `blueman-tray`, or `ps4-{lan,wifi,lightshot}-tray-applet.py` for the panel
+- “Single-instance wrapper” that still `exec`s those binaries (causes boot flash / dual icons)
+- Killing `blueman-applet` (needed for DBus / blueman-manager) — only divert/kill **`blueman-tray`**
+- Touching NetworkManager / wpa / dhcpcd to “fix tray” (`ps4-net-failsafe.mdc`)
+
+## Required
+
+- `ps4-tray-dock-forbid.sh` on boot (`desktop-pre`) + blueman divert
+- Flag `/usr/local/share/ps4/PS4-TRAY-SHORTCUTS-ONLY`
+- After tray changes: Lightshot before/after (`ps4-lightshot-before-after.mdc`)
+
+Docs: `docs/PS4-TRAY.md`, `docs/PS4-BLUETOOTH-TRAY.md`.

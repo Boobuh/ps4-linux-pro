@@ -104,6 +104,10 @@ private:
   int MainMenuCount() const;
   MainMenuAction ActionForMenuIndex(int index) const;
   void BuildMenuLine(int index, bool selected, std::string &outLine) const;
+  /// Mockup: left label + right value (value may be empty).
+  void BuildMenuParts(int index, std::string &outLabel, std::string &outValue) const;
+  /// Section title drawn above this menu index, or nullptr.
+  const char *SectionAboveMenuIndex(int index) const;
   int AdvancedMenuCount() const;
   MainMenuAction ActionForAdvancedIndex(int index) const;
   void BuildAdvancedLine(int index, std::string &outLine) const;

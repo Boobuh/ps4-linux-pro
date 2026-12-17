@@ -15,6 +15,12 @@ if ! command -v shellcheck >/dev/null 2>&1 || ! command -v shfmt >/dev/null 2>&1
   echo "Installing shellcheck + shfmt into tools/bin…"
   bash "$REPO/scripts/macos-install-shell-linters.sh" || fail=1
 fi
+# Swift / C / C++: SwiftLint, swift-format, clang-tidy, clang-format, cppcheck
+if ! command -v swiftlint >/dev/null 2>&1 || ! command -v cppcheck >/dev/null 2>&1 || \
+   ! command -v clang-tidy >/dev/null 2>&1; then
+  echo "Installing Swift + C/C++ linters into tools/…"
+  bash "$REPO/scripts/macos-install-swift-cpp-linters.sh" || fail=1
+fi
 export PATH="$REPO/tools/bin:$PATH"
 
 # 1) Ash syntax / missing-fi (the 2026-12-15 panic class)
@@ -29,8 +35,12 @@ for c in \
   check-init-no-orphan-splash.sh \
   check-boot-races.sh \
   check-boot-watchdog-handoff.sh \
+  check-boot-log-sot.sh \
   check-failsafe-warn-never-fail-banner.sh \
   check-initramfs-no-sys-spam.sh \
+  check-arch-grow-contract.sh \
+  check-tray-dock-forbid.sh \
+  run-cpp-unit-tests.sh \
   check-no-blind-mkdir.sh \
   check-no-bare-sysrq.sh \
   check-baikal-acpi-off.sh \
@@ -43,6 +53,13 @@ do
     fail=1
   fi
 done
+
+# 2b) Swift + C/C++ linters (SwiftLint / clang-tidy / cppcheck / clang-format)
+if ((QUICK)); then
+  bash "$REPO/scripts/lint-swift-cpp.sh" --quick || fail=1
+else
+  bash "$REPO/scripts/lint-swift-cpp.sh" || fail=1
+fi
 
 # 3) shellcheck — errors only on critical paths (warnings don't block)
 SC_TARGETS=()

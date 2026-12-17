@@ -156,9 +156,10 @@ struct PS4LinuxTestRunner {
         }
 
         let logPaths = [
-            "/data/pkg/ps4-linux-app.log",
+            "/data/linux/boot/ps4-boot.log",
             "/data/linux/boot/ps4-linux-last-run.txt",
             "/data/linux/boot/ps4-linux-app.log",
+            "/data/pkg/ps4-linux-app.log",
         ]
         var logBody = ""
         for logPath in logPaths {

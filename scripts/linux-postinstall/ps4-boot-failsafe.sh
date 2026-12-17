@@ -27,6 +27,7 @@ U=psxita
 
 umask 000
 [[ -f /bin/ps4-boot-paths.sh ]] && . /bin/ps4-boot-paths.sh
+[[ -f /usr/local/lib/ps4-boot-paths.sh ]] && . /usr/local/lib/ps4-boot-paths.sh
 [[ -f /usr/local/sbin/ps4-boot-paths.sh ]] && . /usr/local/sbin/ps4-boot-paths.sh
 if declare -F ps4_ensure_boot_tree >/dev/null 2>&1; then
   ps4_ensure_boot_tree
@@ -232,7 +233,11 @@ cmd_mark_failed() {
   ps4_ensure_dir /var/lib/ps4-linux-boot
   echo "${1:-boot failed}" >"$NEED_REPAIR_DISK"
   # Persist reason
-  echo "$(date -Is 2>/dev/null || date) $*" >>"$HDD_BOOT/ps4-boot-fail.log" 2>/dev/null || true
+  if command -v ps4_boot_log >/dev/null 2>&1; then
+    ps4_boot_log fail "$*"
+  else
+    echo "[$(date -Is 2>/dev/null || date)] [fail] $*" >>"$HDD_BOOT/ps4-boot.log" 2>/dev/null || true
+  fi
   [[ -x /usr/local/sbin/ps4-boot-splash.sh ]] && run_sh /usr/local/sbin/ps4-boot-splash.sh fail "$*" || true
 }
 

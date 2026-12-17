@@ -1,8 +1,19 @@
 #!/usr/bin/env python3
-"""Dock LAN (wired Ethernet) icon — white style, click opens context menu."""
+"""LEGACY Dock LAN StatusIcon — DISABLED.
+
+Tray LAN is a JWM TrayButton (ps4-tray.conf). Kept for reference / emergency only.
+Set PS4_ALLOW_DOCK_APPLET=1 to run (not supported on the shortcuts-only tray).
+"""
 import os
-import subprocess
 import sys
+
+# Default off. Even PS4_ALLOW_DOCK_APPLET=1 is refused while shortcuts-only flag exists.
+if os.environ.get("PS4_ALLOW_DOCK_APPLET") != "1" or os.path.isfile(
+    "/usr/local/share/ps4/PS4-TRAY-SHORTCUTS-ONLY"
+):
+    sys.exit(0)  # PS4-NO-DOCK-TRAY
+
+import subprocess
 import threading
 
 import gi

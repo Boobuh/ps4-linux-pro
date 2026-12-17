@@ -62,14 +62,66 @@ ps4_blog_geom() {
 	return 0
 }
 
+# Apply Orbis wall clock written by the launcher before kexec (unix epoch seconds).
+# Without this, initramfs/date stays 1970 and stamps look like a boot timer.
+# Idempotent: only sets clock when year looks unset (<2020).
+ps4_blog_apply_orbis_clock() {
+	[ -f /run/ps4-orbis-clock-applied ] && return 0
+	_epoch=
+	for _f in \
+		/user/system/boot/ps4-linux-orbis-utc.txt \
+		/data/linux/boot/ps4-linux-orbis-utc.txt \
+		/ps4hdd/system/boot/ps4-linux-orbis-utc.txt
+	do
+		[ -r "$_f" ] || continue
+		_epoch=$(tr -cd '0-9' <"$_f" 2>/dev/null | head -c 12)
+		[ -n "$_epoch" ] && [ "$_epoch" -gt 1700000000 ] 2>/dev/null && break
+		_epoch=
+	done
+	[ -n "$_epoch" ] || return 1
+	_y=
+	if command -v date >/dev/null 2>&1; then
+		_y=$(date '+%Y' 2>/dev/null) || _y=
+	fi
+	# Already have a real clock — keep it
+	if [ -n "$_y" ] && [ "$_y" -ge 2020 ] 2>/dev/null; then
+		touch /run/ps4-orbis-clock-applied 2>/dev/null || true
+		return 0
+	fi
+	# GNU / busybox: date -s @epoch
+	if date -s "@${_epoch}" >/dev/null 2>&1; then
+		:
+	elif command -v busybox >/dev/null 2>&1 && busybox date -s "@${_epoch}" >/dev/null 2>&1; then
+		:
+	else
+		# Fallback: formatted UTC string (busybox without @)
+		_fmt=
+		if command -v busybox >/dev/null 2>&1; then
+			_fmt=$(busybox date -u -d "@${_epoch}" '+%Y-%m-%d %H:%M:%S' 2>/dev/null) || _fmt=
+		fi
+		[ -n "$_fmt" ] || return 1
+		date -u -s "$_fmt" >/dev/null 2>&1 || busybox date -u -s "$_fmt" >/dev/null 2>&1 || return 1
+	fi
+	touch /run/ps4-orbis-clock-applied 2>/dev/null || true
+	printf 'ps4-linux: wall clock from Orbis utc epoch=%s\n' "$_epoch" >/dev/kmsg 2>/dev/null || true
+	return 0
+}
+
 # Wall clock for every line — no heartbeat timers; duration = stamp delta.
-# Format: [YYYY-MM-DD HH:MM:SS]  (RTC may be 1970 in initramfs; deltas still work)
+# Format: [YYYY-MM-DD HH:MM:SS]
 ps4_blog_stamp() {
+	ps4_blog_apply_orbis_clock >/dev/null 2>&1 || true
 	_s=
 	if command -v date >/dev/null 2>&1; then
 		_s=$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null) || _s=
 	fi
-	[ -n "$_s" ] || _s="????-??-?? ??:??:??"
+	# If still 1970, prefer uptime-relative T+ only as last resort (docs fallback)
+	_y=$(date '+%Y' 2>/dev/null) || _y=
+	if [ -z "$_s" ] || { [ -n "$_y" ] && [ "$_y" -lt 2020 ] 2>/dev/null; }; then
+		_up=$(cut -d. -f1 /proc/uptime 2>/dev/null) || _up=0
+		printf '[T+%ss]' "${_up:-0}"
+		return 0
+	fi
 	printf '[%s]' "$_s"
 }
 
@@ -137,9 +189,16 @@ ps4_blog_emit() {
 			printf '%s     %s\n' "$_ts" "$_ln" >"$_out" 2>/dev/null || printf '%s     %s\n' "$_ts" "$_ln"
 		fi
 	done
-	# Durable mirror (plain text, stamped, no ANSI)
-	printf '%s %s\n' "$_ts" "$_msg" >>/ps4hdd/system/boot/ps4-boot-console.log 2>/dev/null || true
-	printf '%s %s\n' "$_ts" "$_msg" >>/data/linux/boot/ps4-boot-console.log 2>/dev/null || true
+	# Durable SoT (plain text, stamped, no ANSI) — ONE boot file + FTP mirror.
+	# Legacy ps4-boot-console.log is a symlink to ps4-boot.log (ps4_boot_log_aliases).
+	_stage=${PS4_BLOG_STAGE:-console}
+	_plain="${_ts} [${_stage}] ${_msg}"
+	if command -v ps4_boot_log >/dev/null 2>&1; then
+		ps4_boot_log "$_stage" "$_msg"
+	else
+		printf '%s\n' "$_plain" >>/ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
+		printf '%s\n' "$_plain" >>/data/linux/boot/ps4-boot.log 2>/dev/null || true
+	fi
 }
 
 ps4_blog_ok() { ps4_blog_is_logs || return 0; ps4_blog_geom; ps4_blog_emit info "$@"; }
@@ -263,6 +322,8 @@ ps4_blog_start_logs() {
 	if [ -f /run/ps4-logs-started ] && [ -f /run/ps4-dmesg-replayed ] && ps4_blog_video_ready; then
 		return 0
 	fi
+	# Set wall clock ASAP so every stamp is real datetime (not 1970 / T+)
+	ps4_blog_apply_orbis_clock >/dev/null 2>&1 || true
 	ps4_blog_await_video
 	# Force visible replay after real paint path
 	rm -f /run/ps4-dmesg-replayed /run/ps4-logs-started 2>/dev/null || true
@@ -278,7 +339,8 @@ ps4_blog_replay_dmesg() {
 	[ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
 	# Clear first so TOP of HDMI is early kernel time (~0–1s), not blank + [11.x]
 	ps4_blog_clear_screen
-	ps4_blog_info "kernel log from t=0 (HDMI paint ~10-12s wall; timestamps are real boot time)"
+	ps4_blog_apply_orbis_clock >/dev/null 2>&1 || true
+	ps4_blog_info "kernel log from t=0 (HDMI paint ~10-12s wall; stamps are Orbis wall clock)"
 	# Cap so we do not flood forever; head of buffer = earliest (cutoff fix)
 	if ! command -v dmesg >/dev/null 2>/dev/null; then
 		ps4_blog_warn "dmesg missing — cannot replay early log"
@@ -292,6 +354,8 @@ ps4_blog_replay_dmesg() {
 	dmesg 2>/dev/null | while IFS= read -r _line || [ -n "$_line" ]; do
 		_n=$(expr "$_n" + 1 2>/dev/null || echo "$_n")
 		[ "$_n" -gt "$_max" ] 2>/dev/null && break
+		# Drop kernel [uptime] prefix — our stamp is wall clock (Orbis UTC)
+		_line=$(printf '%s' "$_line" | sed 's/^\[[[:space:]]*[0-9.]*\][[:space:]]*//')
 		_cls=$(ps4_blog_classify "$_line")
 		case "$_cls" in
 		ok) ps4_blog_emit info "$_line" ;;

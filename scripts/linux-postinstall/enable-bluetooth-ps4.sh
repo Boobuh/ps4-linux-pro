@@ -38,9 +38,20 @@ fi
 if [[ -f "$SCRIPT_DIR/ps4-blueman-backend.sh" ]]; then
   install -m755 "$SCRIPT_DIR/ps4-blueman-backend.sh" /usr/local/sbin/ps4-blueman-backend.sh
 fi
+if [[ -f "$SCRIPT_DIR/ps4-blueman-tray-noop.sh" ]]; then
+  install -m755 "$SCRIPT_DIR/ps4-blueman-tray-noop.sh" /usr/local/share/ps4/ps4-blueman-tray-noop.sh
+fi
+if [[ -f "$SCRIPT_DIR/ps4-blueman-divert-tray.sh" ]]; then
+  install -m755 "$SCRIPT_DIR/ps4-blueman-divert-tray.sh" /usr/local/sbin/ps4-blueman-divert-tray.sh
+  /usr/local/sbin/ps4-blueman-divert-tray.sh "$SCRIPT_DIR/ps4-blueman-tray-noop.sh"
+fi
 # Ensure wrappers exist even if siblings missing (already deployed on console)
 [[ -x /usr/local/bin/ps4-bluetooth-gui ]] || { echo "missing ps4-bluetooth-gui" >&2; exit 1; }
 [[ -x /usr/local/sbin/ps4-blueman-backend.sh ]] || install -m755 "$SCRIPT_DIR/ps4-blueman-backend.sh" /usr/local/sbin/ps4-blueman-backend.sh
+# Hard rule: /usr/bin/blueman-tray must be noop (applet launch() uses BIN_DIR)
+if [[ -x /usr/local/sbin/ps4-blueman-divert-tray.sh ]]; then
+  /usr/local/sbin/ps4-blueman-divert-tray.sh
+fi
 
 # Desktop entry used by xdgmenumaker / JWM Applications menu
 install -d -m 755 -o "$U" -g "$U" "$HOME_DIR/.local/share/applications"

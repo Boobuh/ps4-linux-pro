@@ -860,9 +860,13 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
         throw SyncError.message("packed initramfs missing bin/ps4-e2fsck-arch.sh")
     }
     let e2fsckBody = try String(contentsOf: e2fsckArchDest, encoding: .utf8)
-    if !e2fsckBody.contains("UFS-safe") || e2fsckBody.contains("sparse-extend") {
+    // Ban the historical stub command (`step2: sparse-extend` / shell invoking it).
+    // Comments that say NEVER sparse-extend are required documentation — allow those.
+    let hasSparseCmd = e2fsckBody.contains("step2: sparse-extend")
+        || e2fsckBody.range(of: #"^\s*(echo|dd).*sparse-extend"#, options: .regularExpression) != nil
+    if !e2fsckBody.contains("UFS-safe") || !e2fsckBody.contains("ps4-arch-size-gb") || hasSparseCmd {
         throw SyncError.message(
-            "bin/ps4-e2fsck-arch.sh must be UFS-safe grow (truncate/one-byte dd), not sparse-extend stub"
+            "bin/ps4-e2fsck-arch.sh must be UFS-safe size-SoT grow (truncate/one-byte dd), not sparse-extend stub"
         )
     }
     if e2fsckBody.contains("printf '0' >/proc/sys/kernel/printk")

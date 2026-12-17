@@ -10,10 +10,10 @@
 set +e
 umask 022
 HDD=/ps4hdd/system/boot
-LOG=$HDD/ps4-desktop-start.log
+LOG=$HDD/ps4-boot.log
 LOCK=/run/ps4-desktop-ensure.lock
 OK_STAMP=/run/ps4-desktop-ensure-ok
-step() { echo "desktop-ensure: $*" >>"$LOG" 2>/dev/null || true; }
+step() { echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] desktop-ensure: $*" >>"$LOG" 2>/dev/null || true; }
 
 # Serialize against prep/timer/manual races
 mkdir -p /run 2>/dev/null || true
