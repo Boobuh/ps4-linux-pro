@@ -17,6 +17,17 @@
 | `pci=biosirq` | Useless; not the fix |
 | `drm.edid_firmware=…` on cmdline | Forced EDID blanked HDMI (picture worked when load failed) |
 | Early HDMI console / `loglevel=6` during **animation** mode | Steals HDMI from boot video; anim stays quiet+defer. **logs** mode intentionally shows console from t=0 |
+| FTP dual-slot stomping logs bootargs with `quiet`/`fbcon=defer` | Cuts off early HDMI log; sync `canonicalLogs` must match `BootDisplayMode.cpp` (2026-12-17) |
+| Leaving logs console at stty 80×25 | Mid-word wrap mix + early lines scroll away; use `ps4-boot-log.sh geom` + dmesg replay |
+| Forcing `printk 0` after enabling logs (Nazky used `printk 8`) | HDMI text only after ~11s amdgpu bind; stock Nazky kept console loud from start (2026-12-17) |
+| Sync rewriting Nazky `echo 8 > printk` → always `printf 0` | First visible line = late probe (`snd_hda_intel` can't find irq) |
+| Splash paint / hush in **logs** before P5 (`ps4_splash_logs_forbid` missing cmdline) | Re-mutes after loud enable; same ~11s cutoff |
+| `boot-display` resolve with **anim last** over logs | Logs cmdline → apply-anim → splash hush |
+| Demoting logs to `printk 6` / `dmesg -n 6` in xorg-log-prep / desktop-pre | Looks quiet/frozen vs Nazky 8 |
+| Packing `overlays/bin` while SoT lives in `scripts/linux-postinstall` | Stale stub e2fsck / hush in initramfs; sync must prefer scripts |
+| Init-snippet HUSH heredoc (`printk→logs`) | Reintroduced mid-anim vtcon rebind + printk 6 after heal |
+
+**Boot logs how-to (Nazky vs ours):** [`docs/PS4-BOOT-LOGS.md`](PS4-BOOT-LOGS.md)
 | Revealing logs **without** reclaiming vtcon after splash | Black console after deferred fbcon |
 | `systemd.unified_cgroup_hierarchy=0` / legacy cgroup cmdline | 2026-12-16 no-signal + hard freeze after switch_root |
 | Enabling `ps4-startx.service` (`Conflicts=getty@tty1`) from heal/desktop-pre | HDMI blank + hard freeze |
@@ -57,6 +68,8 @@
 | Stop recovery getty@tty2/tty3 before X; reclaim seat0 | KB/mouse reach libinput (2026-12-16) |
 | Only **stop** gettys while X runs — never **mask** them | Mask + failed launch = tty1 log console forever |
 | `ps4-desktop-ensure.service` + timer after prep | Relaunch desktop if prep/I/O missed X+jwm |
+| Ensure timer: `OnUnitInactiveSec=45s` forever (not OnBootSec-only) | Mid-session X death must self-heal (2026-12-17) |
+| Soft-hold getty@tty1/2/3 while desktop up; getty `Restart=no` + `TTYVTDisallocate=no` | Never mask; stop VT thrash that killed X |
 | Always enable `ps4-desktop-prep` + ensure timer; default WM = **jwm** | Boot must reach desktop without manual SSH |
 | Launch jwm/helpers with user runtime + `pcmanfm --desktop` + `ps4-blueman-backend.sh` | Wallpaper, Desktop icons, BT tray (2026-12-16) |
 | Bind only `frame buffer device` vtcon; never dummy | Keeps HDMI text until X takes over |

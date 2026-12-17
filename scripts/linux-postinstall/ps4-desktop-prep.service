@@ -9,7 +9,8 @@ Before=ps4-boot-watchdog.service getty@tty1.service
 Type=oneshot
 ExecStart=/usr/bin/sudo -n /usr/local/sbin/ps4-desktop-pre.sh
 RemainAfterExit=yes
-TimeoutStartSec=300
+KillMode=process
+TimeoutStartSec=600
 
 [Install]
 WantedBy=multi-user.target

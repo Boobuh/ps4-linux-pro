@@ -56,8 +56,13 @@ need "$BP" 'ps4hdd/system/boot/ps4-boot-watchdog-cancel' "cancel must be mirrore
 
 # --- Snippet: hard handoff before switch_root ---
 need "$SNIP" 'ps4_watchdog_handoff_kill' "snippet must hard-kill WD before switch_root"
-need "$SNIP" 'starting Arch desktop' "snippet must paint handoff status before splash stop"
-need "$SNIP" 'initramfs watchdog killed' "snippet must log proven handoff for GoldHEN"
+# Anim status line is in boot-display handoff-anim (product split); snippet logs WD kill.
+BD="$OVL/bin/ps4-boot-display.sh"
+if ! grep -q 'starting Arch desktop' "$BD" 2>/dev/null && ! grep -q 'starting Arch desktop' "$SNIP"; then
+  echo "FAIL: boot-display or snippet must paint handoff status before splash stop"
+  fail=1
+fi
+need "$SNIP" 'initramfs WD handoff' "snippet must log proven WD handoff for GoldHEN"
 
 # At least one handoff_kill must run AFTER the switch_root blog (pre-exec kill)
 switch_line=$(grep -n 'ps4_blog "switch_root to Arch' "$SNIP" | head -1 | cut -d: -f1 || true)

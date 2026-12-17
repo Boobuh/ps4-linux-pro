@@ -91,7 +91,7 @@ ps4_blog() {
 # made Boot worse than stock — freeze/flash/XMB. Working builds skipped this UX.
 # Health file only; Arch-side heal/failsafe can still repair configs later.
 # Splash-first: never dump status to HDMI console here (file/kmsg only).
-printf 'ps4-linux: health=%s — e2fsck/Arch next (no LKG step)\n' "${PREV_HEALTH:-empty}" >/dev/kmsg 2>/dev/null || true
+printf 'ps4-linux: health=%s - e2fsck/Arch next (no LKG step)\n' "${PREV_HEALTH:-empty}" >/dev/kmsg 2>/dev/null || true
 if [ "$PREV_HEALTH" = "SUCCESS" ]; then
 	rm -f /ps4hdd/system/boot/ps4-NEED_REPAIR /data/linux/boot/ps4-NEED_REPAIR 2>/dev/null || true
 fi
@@ -105,6 +105,9 @@ printf 'ps4-linux: cmdline=%s\n' "$(cat /proc/cmdline 2>/dev/null)" >/dev/kmsg 2
 # PS4_BOOT_ORDER:P4 — display products are SEPARATE (ps4-boot-display.sh).
 #   logs  → apply-logs (console from t=0; never touches splash tuning)
 #   anim  → apply-anim (splash only; tune frames/fps in ps4-init-splash.sh)
+# PS4_BOOT_ORDER:P5 — heal + handoff + switch_root (below)
+# PS4_BOOT_ORDER:P6 — Arch early (ensure-ttys → hush → prep; units written in heal)
+# PS4_BOOT_ORDER:P7 — desktop (getty/launch owns X+WM; never SUCCESS without WM)
 if [ -x /bin/ps4-boot-display.sh ]; then
 	PS4_BOOT_DISPLAY=$(/bin/ps4-boot-display.sh resolve)
 	export PS4_BOOT_DISPLAY
@@ -195,7 +198,8 @@ fi
 # Splash-first: keep hush through e2fsck/mount; P5 raises console for logs mode.
 # NEVER pass `printk` to hush — that used to force MODE=logs (vtcon rebind mid-anim).
 if [ "${PS4_BOOT_DISPLAY:-animation}" = "logs" ]; then
-	[ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk || true
+	# Nazky: printk 8 (never 6 — quieter looks like ~11s mute)
+	[ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk || true
 	[ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh logs || true
 else
 	[ -e /proc/sys/kernel/printk ] && printf '0 0 0 0' >/proc/sys/kernel/printk || true
@@ -350,47 +354,38 @@ GETTY
 	rm -f /newroot/etc/systemd/system/sysinit.target.wants/ps4-early-ssh.service 2>/dev/null || true
 	ln -sf /dev/null /newroot/etc/systemd/system/ps4-early-ssh.service 2>/dev/null || true
 	echo "heal: masked ps4-early-ssh.service (no SSH during boot)"
-	# NEVER-AGAIN: old Arch hush UNCONDITIONALLY unbound vtcon → dummy console
-	# right after switch_root (looked like "watchdog killed" freeze). Always install
-	# mode-aware hush; in logs mode force rebind + never unbind.
-	if [ ! -f /newroot/usr/local/sbin/ps4-hush-console.sh ] || [ "$PS4_BOOT_DISPLAY" = "logs" ]; then
-		cat >/newroot/usr/local/sbin/ps4-hush-console.sh <<'HUSH'
-#!/bin/sh
-MODE=anim
-grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && MODE=logs
-[ -f /ps4hdd/system/boot/ps4-no-boot-anim ] || [ -f /data/linux/boot/ps4-no-boot-anim ] && MODE=logs
-grep -qiE '^(logs|log)$' /ps4hdd/system/boot/ps4-boot-display.txt 2>/dev/null && MODE=logs
-case "${1:-}" in logs|printk|quiet) MODE=logs ;; esac
-sysw() { [ -e "$1" ] || return 0; printf '%s' "$2" >"$1" || true; }
-sysw /sys/class/graphics/fb0/blank 0
-if [ "$MODE" = "logs" ]; then
-	sysw /proc/sys/kernel/printk "6 4 1 7"
-	dmesg -n 6 2>/dev/null || true
-	# NEVER bind dummy vtcon (black HDMI 2026-12-16) — only frame buffer device
-	for v in /sys/class/vtconsole/vtcon[0-9] /sys/class/vtconsole/vtcon[0-9][0-9]; do
-		[ -e "$v/name" ] || continue
-		case "$(cat "$v/name" 2>/dev/null)" in
-			*dummy*) sysw "$v/bind" 0 ;;
-			*'frame buffer'*) sysw "$v/bind" 1 ;;
-		esac
-	done
-	exit 0
-fi
-sysw /proc/sys/kernel/printk "0 4 1 7"
-for v in /sys/class/vtconsole/vtcon[0-9] /sys/class/vtconsole/vtcon[0-9][0-9]; do
-	[ -e "$v/bind" ] && sysw "$v/bind" 0
-done
-exit 0
-HUSH
+	# NEVER-AGAIN: old Arch hush UNCONDITIONALLY unbound vtcon → dummy console.
+	# NEVER-AGAIN: embedding a stale HUSH heredoc (printk→logs, printk 6) fought SoT.
+	# Always install the initramfs SoT copy (scripts → bin/ps4-hush-console.sh).
+	if [ -x /bin/ps4-hush-console.sh ]; then
+		[ -e /newroot/usr/local/sbin ] || [ -d /newroot/usr/local/sbin ] || mkdir -p /newroot/usr/local/sbin >/dev/null 2>&1 || true
+		cp -f /bin/ps4-hush-console.sh /newroot/usr/local/sbin/ps4-hush-console.sh
 		chmod 755 /newroot/usr/local/sbin/ps4-hush-console.sh
+		echo "heal: installed SoT ps4-hush-console.sh (Nazky printk 8 / no printk→logs)"
 	fi
 	if [ "$PS4_BOOT_DISPLAY" = "logs" ]; then
 		# Force hush unit to logs mode (keep console); never leave old unbind script
+		# PS4_BOOT_ORDER:P6 — hush after ensure-ttys
+		cat >/newroot/etc/systemd/system/ps4-ensure-ttys.service <<'TTY'
+[Unit]
+Description=PS4 ensure tty device nodes
+DefaultDependencies=no
+After=local-fs.target
+Before=ps4-hush-console.service getty@tty1.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'for n in 0 1 2 3 4 5 6 7; do [ -e /dev/tty$n ] || mknod -m 620 /dev/tty$n c 4 $n; done; true'
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+TTY
+		ln -sf ../ps4-ensure-ttys.service \
+			/newroot/etc/systemd/system/multi-user.target.wants/ps4-ensure-ttys.service 2>/dev/null || true
 		cat >/newroot/etc/systemd/system/ps4-hush-console.service <<'HU'
 [Unit]
 Description=PS4 console mode (logs=keep fbcon; anim=unbind)
 DefaultDependencies=no
-After=local-fs.target
+After=local-fs.target ps4-ensure-ttys.service
 Before=getty@tty1.service
 [Service]
 Type=oneshot
@@ -415,11 +410,12 @@ case "$(tty 2>/dev/null)" in /dev/tty1) ;; *) return 0 2>/dev/null || exit 0 ;; 
 P
 	chmod 644 /newroot/etc/profile.d/ps4-startx.sh
 	if [ -x /newroot/usr/local/sbin/ps4-desktop-pre.sh ]; then
+		# PS4_BOOT_ORDER:P7 — prep before getty; launch owns X+WM (ps4-desktop.service masked)
 		cat >/newroot/etc/systemd/system/ps4-desktop-prep.service <<'DESK'
 [Unit]
 Description=PS4 desktop prep; getty owns startx
 DefaultDependencies=no
-After=local-fs.target ps4-hush-console.service
+After=local-fs.target ps4-ensure-ttys.service ps4-hush-console.service
 Before=getty@tty1.service
 [Service]
 Type=oneshot
@@ -430,6 +426,37 @@ WantedBy=multi-user.target
 DESK
 		ln -sf ../ps4-desktop-prep.service \
 			/newroot/etc/systemd/system/multi-user.target.wants/ps4-desktop-prep.service 2>/dev/null || true
+	fi
+	# Install desktop helpers from packed initramfs / LIVE / HDD (no parallel DESK heredoc SoT)
+	_ds_src=
+	for _cand in /bin/ps4-desktop-launch.sh /bin/ps4-desktop-start.sh \
+		/data/linux/boot/ps4-desktop-launch.sh /ps4hdd/system/boot/ps4-desktop-launch.sh \
+		/data/linux/boot/ps4-desktop-start.sh /ps4hdd/system/boot/ps4-desktop-start.sh; do
+		[ -x "$_cand" ] || [ -f "$_cand" ] || continue
+		_ds_src=$_cand
+		break
+	done
+	if [ -n "$_ds_src" ]; then
+		ps4_ensure_dir /newroot/usr/local/sbin
+		cp -f "$_ds_src" /newroot/usr/local/sbin/"${_ds_src##*/}"
+		chmod 755 /newroot/usr/local/sbin/"${_ds_src##*/}"
+		echo "heal: desktop-start from ${_ds_src}"
+	fi
+	# Anim-only splash unit (logs mode already masked above). After=hush so P6 order holds.
+	if [ "$PS4_BOOT_DISPLAY" != "logs" ] && [ -x /bin/ps4-init-splash.sh ]; then
+		cat >/newroot/etc/systemd/system/ps4-boot-splash.service <<'SPL'
+[Unit]
+Description=PS4 boot splash (anim mode only)
+DefaultDependencies=no
+After=local-fs.target ps4-hush-console.service
+Before=getty@tty1.service
+[Service]
+Type=oneshot
+ExecStart=/bin/true
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+SPL
 	fi
 	# Health marker only — NEVER chroot failsafe repair here
 	printf 'BOOTING\n' >/ps4hdd/system/boot/ps4-boot-health 2>/dev/null || true
@@ -460,7 +487,7 @@ if [ -x /bin/ps4-boot-display.sh ]; then
 	ps4_blog "display=${PS4_BOOT_DISPLAY} — handoff done; Arch desktop next"
 elif [ "$PS4_BOOT_DISPLAY" = "logs" ]; then
 	touch /run/ps4-console-live 2>/dev/null || true
-	[ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk || true
+	[ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk || true
 else
 	touch /run/ps4-splash-stop 2>/dev/null || true
 	[ -f /run/ps4-splash.pid ] && kill -9 "$(cat /run/ps4-splash.pid)" 2>/dev/null || true
@@ -479,7 +506,7 @@ fi
 command -v ps4_locks_reset >/dev/null 2>&1 && ps4_locks_reset
 # Keep console readable in logs mode through switch_root; hush only for animation
 if [ "$PS4_BOOT_DISPLAY" = "logs" ]; then
-	[ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk || true
+	[ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk || true
 	touch /run/ps4-console-live 2>/dev/null || true
 else
 	[ -e /proc/sys/kernel/printk ] && printf '%s' '0' >/proc/sys/kernel/printk || true

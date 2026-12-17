@@ -1,0 +1,37 @@
+# Keep the graph focused on SoT scripts/tools/docs — not chat dumps or bulky trees.
+tmp/
+downloads/
+graphify-out/cache/
+docs/cursor-chats/
+**/.build/
+**/.swiftpm/
+**/node_modules/
+vendor/*
+!vendor/ps4-mts-linux-driver/
+!vendor/ps4-mts-linux-driver/**
+*.pkg
+*.cpio
+*.cpio.gz
+*.img
+*.iso
+*.xz
+*.zst
+*.dmg
+*.bin
+*.oelf
+*.elf
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.mp4
+*.mov
+*.wav
+*.log
+*.jsonl
+
+# Third-party / generated noise (skews god-nodes away from boot SoT)
+ps4-linux-launcher-app/linux-loader/external/
+**/nlohmann_json.hpp
+tools/PS4LinuxTools/Tests/

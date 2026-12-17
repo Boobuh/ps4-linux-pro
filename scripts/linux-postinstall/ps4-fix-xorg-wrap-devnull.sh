@@ -24,7 +24,9 @@ done
 umask 000
 mount -o remount,rw,errors=continue / 2>/dev/null || true
 [ -e /dev/null ] && chmod 666 /dev/null 2>/dev/null || mknod -m 666 /dev/null c 1 3 2>/dev/null || true
-mkdir -p /etc/X11 /tmp /tmp/psxita-xdg/share/xorg /home/"$U"/.local/share/xorg /run/user/1000
+for _d in /etc/X11 /tmp /tmp/psxita-xdg/share/xorg /home/"$U"/.local/share/xorg /run/user/1000; do
+  [ -e "$_d" ] || [ -d "$_d" ] || mkdir -p "$_d" >/dev/null 2>&1 || true
+done
 printf '%s\n' 'allowed_users=anybody' 'needs_root_rights=yes' >/etc/X11/Xwrapper.config
 chmod 1777 /tmp
 chown 1000:1000 /home/"$U" /tmp/psxita-xdg /home/"$U"/.local /home/"$U"/.local/share \

@@ -1,4 +1,5 @@
 // Slim LinuxBootConfig for ship eboot (no nlohmann — keeps CSTP00003 under OneFamily FSELF ceiling).
+// P0 SoT: overlays/PS4-BOOT-ORDER — bootargs via BootDisplayMode (acpi=noirq MUST).
 #include "LinuxBootConfig.h"
 
 #include <unistd.h>

@@ -161,8 +161,9 @@ unbind_vtcon() {
 }
 
 hush() {
+	# Explicit anim — bare argv used to force anim then race cmdline; keep splash≠logs.
 	if [ -x /bin/ps4-hush-console.sh ]; then
-		/bin/ps4-hush-console.sh || true
+		/bin/ps4-hush-console.sh anim || true
 		return 0
 	fi
 	unbind_vtcon
@@ -553,12 +554,18 @@ usleep_us() {
 ensure_fs
 MODE=${1:-once}
 
-# Splash-first: logs mode still paints until P5 sets ps4-no-boot-anim / console-live.
-# Only refuse paint after handoff markers (Arch must not restart splash over console).
+# NEVER paint/hush in Boot logs — splash unbind+printk0 fights Nazky loud console (~11s mute).
+# Cmdline logs forbids immediately (do NOT wait for P5 console-live / no-boot-anim).
 ps4_splash_logs_forbid() {
+	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && return 0
 	[ -f /run/ps4-console-live ] && return 0
 	[ -f /ps4hdd/system/boot/ps4-no-boot-anim ] && return 0
 	[ -f /data/linux/boot/ps4-no-boot-anim ] && return 0
+	for _bd in /ps4hdd/system/boot/ps4-boot-display.txt /data/linux/boot/ps4-boot-display.txt; do
+		[ -f "$_bd" ] || continue
+		_bv=$(tr -d ' \n\r\t' <"$_bd" 2>/dev/null | tr 'A-Z' 'a-z')
+		case "$_bv" in logs|log|verbose|console|text) return 0 ;; esac
+	done
 	[ -f /ps4hdd/system/boot/ps4-splash-handoff.txt ] || [ -f /data/linux/boot/ps4-splash-handoff.txt ] || return 1
 	_ho=
 	[ -f /ps4hdd/system/boot/ps4-splash-handoff.txt ] && \

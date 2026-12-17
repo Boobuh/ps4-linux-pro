@@ -44,14 +44,29 @@ from pathlib import Path
 import re
 p = Path("$H/.jwmrc")
 t = p.read_text(encoding="utf-8", errors="replace")
-# tidy Clock whitespace
-t = re.sub(
-    r"[ \t]*<Clock\b[^>]*>.*?</Clock>",
-    '<Clock format="%A  %d %B %Y   %H:%M:%S"><Button mask="123">exec:xclock</Button></Clock>',
-    t,
-    count=1,
-    flags=re.S,
-)
+# Strip JWM Clock — overlay ps4-tray-clock owns mid-tray time (no full-tray redraw)
+t = re.sub(r"[ \t]*<Clock\b[^>]*>.*?</Clock>\s*", "", t, flags=re.S)
+if "PS4-TRAY-CLOCK-BEGIN" not in t:
+    slot = (
+        "        <!-- PS4-TRAY-CLOCK-BEGIN -->\n"
+        "        <Spacer width=\"420\"/>\n"
+        "        <!-- PS4-TRAY-CLOCK-END -->\n"
+    )
+    t2, n = __import__("re").subn(
+        r"(<TaskList[^/]*/>\s*<Spacer\s*/>\s*)",
+        r"\1" + slot,
+        t,
+        count=1,
+        flags=__import__("re").S,
+    )
+    if n:
+        t = t2
+if "ps4-tray-clock" not in t:
+    t = t.replace(
+        "/usr/local/bin/ps4-kb-tray &amp;",
+        "/usr/local/bin/ps4-kb-tray &amp;\n       /usr/local/bin/ps4-tray-clock &amp;",
+        1,
+    )
 spec = "Yeseva One-21"
 def traystyle(m):
     block = m.group(0)

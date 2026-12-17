@@ -29,7 +29,9 @@ done
 unset _p
 # Persist helper next to desktop-pre (heal/PKG uploads)
 if [[ -n "${_BOOT_OPT_SRC:-}" ]]; then
-  mkdir -p /usr/local/lib "$HDD" 2>/dev/null || true
+  for _d in /usr/local/lib "$HDD"; do
+    [ -e "$_d" ] || [ -d "$_d" ] || mkdir -p "$_d" >/dev/null 2>&1 || true
+  done
   install -m 0644 "$_BOOT_OPT_SRC" /usr/local/lib/ps4-boot-opt.sh 2>/dev/null \
     || cp -f "$_BOOT_OPT_SRC" /usr/local/lib/ps4-boot-opt.sh 2>/dev/null || true
   cp -f "$_BOOT_OPT_SRC" "$HDD/ps4-boot-opt.sh" 2>/dev/null || true
@@ -66,8 +68,9 @@ step "unmasked getty@tty1/2/3 (never leave masked)"
 
 reclaim_fbcon() {
   # Bind real amdgpu fbcon only — never dummy (dummy-bound = black HDMI)
-  printf '6 4 1 7' >/proc/sys/kernel/printk 2>/dev/null || true
-  dmesg -n 6 2>/dev/null || true
+  # Nazky logs = printk 8 (not 6)
+  printf '8' >/proc/sys/kernel/printk 2>/dev/null || true
+  dmesg -n 8 2>/dev/null || true
   for v in /sys/class/vtconsole/vtcon*; do
     [ -e "$v/name" ] || continue
     case "$(cat "$v/name" 2>/dev/null)" in
@@ -281,40 +284,79 @@ elif [ -x "$HDD/ps4-jwmrc-failsafe.sh" ]; then
   bash "$HDD/ps4-jwmrc-failsafe.sh" psxita >>"$HDD/ps4-desktop-start.log" 2>&1 || true
 fi
 
-# Center date+time+seconds on JWM tray; drop trailing time-only clock if present
-step "jwm tray center date+time+seconds"
+# Mid-tray clock: NEVER JWM <Clock> (any %S/%M redraws whole tray → TaskList blink).
+# Spacer placeholder + /usr/local/bin/ps4-tray-clock overlay paints only its text.
+step "jwm tray isolated overlay clock (no JWM Clock)"
 JWMRC=/home/psxita/.jwmrc
 if [ -f "$JWMRC" ]; then
-  if ! grep -q '%A  %d %B %Y   %H:%M:%S' "$JWMRC" 2>/dev/null; then
-    if grep -q '<TaskList' "$JWMRC" && grep -q '<Dock/>' "$JWMRC"; then
-      cp -a "$JWMRC" "$JWMRC.bak-date-tray" 2>/dev/null || true
-      sed -i 's|format="%A  %d %B %Y   %H:%M"|format="%A  %d %B %Y   %H:%M:%S"|g' "$JWMRC" 2>/dev/null || true
-      if ! grep -q '%H:%M:%S' "$JWMRC" 2>/dev/null; then
-        if grep -q '%A  %d %B %Y' "$JWMRC" 2>/dev/null; then
-          sed -i 's|<Clock format="%A  %d %B %Y"/>|<Clock format="%A  %d %B %Y   %H:%M:%S"><Button mask="123">exec:xclock</Button></Clock>|' "$JWMRC" 2>/dev/null || true
-        else
-          sed -i '/<TaskList/{
-            n
-            a\
-\
-        <Spacer/>\
-        <Clock format="%A  %d %B %Y   %H:%M:%S"><Button mask="123">exec:xclock</Button></Clock>\
-        <Spacer/>
-          }' "$JWMRC" 2>/dev/null || true
-        fi
-      fi
-    fi
+  if grep -q '<TaskList' "$JWMRC" && grep -q '<Dock/>' "$JWMRC"; then
+    cp -a "$JWMRC" "$JWMRC.bak-date-tray" 2>/dev/null || true
+    python3 - <<'PY' || true
+from pathlib import Path
+import re
+p = Path("/home/psxita/.jwmrc")
+t = p.read_text(encoding="utf-8", errors="replace")
+# Drop every JWM Clock
+t2 = re.sub(r"[ \t]*<Clock\b[^>]*>.*?</Clock>\s*", "", t, flags=re.S)
+slot = (
+    "        <!-- PS4-TRAY-CLOCK-BEGIN -->\n"
+    "        <Spacer width=\"420\"/>\n"
+    "        <!-- PS4-TRAY-CLOCK-END -->\n"
+)
+if "PS4-TRAY-CLOCK-BEGIN" not in t2:
+    # Insert after first mid-tray Spacer following TaskList
+    t2, n = re.subn(
+        r"(<TaskList[^/]*/>\s*<Spacer\s*/>\s*)",
+        r"\1" + slot,
+        t2,
+        count=1,
+        flags=re.S,
+    )
+    if n == 0:
+        t2, n = re.subn(
+            r"(<!-- PS4-TRAY-SHORTCUTS-BEGIN -->)",
+            slot + r"        <Spacer/>\n\1",
+            t2,
+            count=1,
+        )
+if "ps4-tray-clock" not in t2:
+    t2 = t2.replace(
+        "/usr/local/bin/ps4-kb-tray &amp;",
+        "/usr/local/bin/ps4-kb-tray &amp;\n       /usr/local/bin/ps4-tray-clock &amp;",
+        1,
+    )
+t2 = re.sub(
+    r'<TrayStyle group="true" list="all">',
+    '<TrayStyle group="false" list="desktop">',
+    t2,
+)
+if t2 != t:
+    p.write_text(t2, encoding="utf-8")
+    print("jwmrc: overlay clock slot OK")
+PY
   fi
-  # Remove right-side time-only clock (now in center)
-  sed -i '/<Clock format="%H:%M"><Button mask="123">exec:xclock<\/Button><\/Clock>/d' "$JWMRC" 2>/dev/null || true
-  sed -i '/<Clock format="%H:%M:%S"><Button mask="123">exec:xclock<\/Button><\/Clock>/d' "$JWMRC" 2>/dev/null || true
   chown psxita:psxita "$JWMRC" 2>/dev/null || true
 fi
+# Install overlay clock binary if present next to this script / already on HDD
+for src in \
+  /usr/local/bin/ps4-tray-clock.py \
+  /ps4hdd/system/boot/ps4-tray-clock.py \
+  /home/psxita/dev/ps4-linux-pro/scripts/linux-postinstall/ps4-tray-clock.py; do
+  if [ -f "$src" ]; then
+    install -m 755 "$src" /usr/local/bin/ps4-tray-clock.py 2>/dev/null || true
+    printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 /usr/local/bin/ps4-tray-clock.py "$@"' \
+      >/usr/local/bin/ps4-tray-clock 2>/dev/null || true
+    chmod 755 /usr/local/bin/ps4-tray-clock 2>/dev/null || true
+    break
+  fi
+done
 
 # One pasystray only — xdg autostart + bare JWM `pasystray &` stack N volume icons
 # on every jwm restart. Hide xdg; install single-instance wrapper; rewrite jwmrc.
 step "single-instance pasystray (tray volume icon)"
-mkdir -p /etc/xdg/autostart /home/psxita/.config/autostart /usr/local/bin
+for _d in /etc/xdg/autostart /home/psxita/.config/autostart /usr/local/bin; do
+  [ -e "$_d" ] || [ -d "$_d" ] || mkdir -p "$_d" >/dev/null 2>&1 || true
+done
 for src in "$HDD/ps4-pasystray.sh" /usr/local/share/ps4/ps4-pasystray.sh; do
   [ -f "$src" ] || continue
   install -m755 "$src" /usr/local/bin/ps4-pasystray
@@ -380,7 +422,9 @@ fi
 
 # One nm-applet only — same rule as pasystray (xdg + bare JWM stack N Wi‑Fi icons)
 step "single-instance nm-applet (tray Wi‑Fi icon)"
-mkdir -p /etc/xdg/autostart /home/psxita/.config/autostart /usr/local/bin /usr/local/share/ps4
+for _d in /etc/xdg/autostart /home/psxita/.config/autostart /usr/local/bin /usr/local/share/ps4; do
+  [ -e "$_d" ] || [ -d "$_d" ] || mkdir -p "$_d" >/dev/null 2>&1 || true
+done
 for src in "$HDD/ps4-nm-applet.sh" /usr/local/share/ps4/ps4-nm-applet.sh \
   "$(dirname "$0")/ps4-nm-applet.sh"; do
   [ -f "$src" ] || continue
@@ -448,7 +492,7 @@ fi
 
 # One Lightshot tray only — same rule as pasystray (wrapper + prune)
 step "single-instance lightshot tray"
-mkdir -p /usr/local/bin
+[ -e /usr/local/bin ] || [ -d /usr/local/bin ] || mkdir -p /usr/local/bin >/dev/null 2>&1 || true
 for src in "$HDD/ps4-lightshot-tray.sh" "$(dirname "$0")/ps4-lightshot-tray.sh" \
   /usr/local/share/ps4/ps4-lightshot-tray.sh; do
   [ -f "$src" ] || continue
@@ -565,7 +609,7 @@ fi
 # Combo KB/mouse dock — YESTERDAY known-good only (ignore Consumer/System Control).
 # NEVER-AGAIN 2026-12-16: do not auto-enable clean-mouse filter / AttrEventCode quirks here.
 step "xorg hid-combo (known-good)"
-mkdir -p /etc/X11/xorg.conf.d
+[ -e /etc/X11/xorg.conf.d ] || [ -d /etc/X11/xorg.conf.d ] || mkdir -p /etc/X11/xorg.conf.d >/dev/null 2>&1 || true
 # Ensure experimental filter stays off
 systemctl disable --now ps4-clean-mouse.service 2>/dev/null || true
 rm -f /etc/libinput/local-overrides.quirks 2>/dev/null || true
@@ -616,10 +660,13 @@ cat >/etc/systemd/system/getty@tty1.service.d/override.conf <<EOF
 ExecStart=
 ExecStart=-$AG --autologin psxita --noclear %I \$TERM
 Type=idle
-Restart=always
-RestartSec=1
+# NEVER-AGAIN: Restart=always + VT disallocate fought root X (dead desktop 2026-12-17)
+Restart=no
+RestartSec=2
+TTYVTDisallocate=no
 EOF
 sctl daemon-reload
+
 
 rm -f /run/user/1000/ps4-startx-attempted /tmp/ps4-startx-attempted-1000 2>/dev/null || true
 
@@ -649,35 +696,39 @@ if [ -f "$HDD/ps4-desktop-ensure.service" ]; then
 else
   cat >/etc/systemd/system/ps4-desktop-ensure.service <<'UNIT'
 [Unit]
-Description=PS4 ensure desktop always (retry if prep missed)
+Description=PS4 ensure desktop always (boot + continuous restore)
 After=ps4-desktop-prep.service local-fs.target
 Wants=ps4-desktop-prep.service
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/sudo -n /usr/local/sbin/ps4-desktop-ensure.sh
-TimeoutStartSec=180
+KillMode=process
+TimeoutStartSec=240
 [Install]
 WantedBy=multi-user.target
 UNIT
 fi
+
 if [ -f "$HDD/ps4-desktop-ensure.timer" ]; then
   cp -f "$HDD/ps4-desktop-ensure.timer" /etc/systemd/system/ps4-desktop-ensure.timer
 else
   cat >/etc/systemd/system/ps4-desktop-ensure.timer <<'UNIT'
 [Unit]
-Description=PS4 desktop ensure retries until X+jwm up
+Description=PS4 desktop ensure — boot passes + continuous restore
 [Timer]
-OnBootSec=20s
-OnBootSec=45s
+OnBootSec=15s
+OnBootSec=40s
 OnBootSec=90s
 OnBootSec=3min
-OnBootSec=5min
-AccuracySec=5s
+OnUnitInactiveSec=45s
+AccuracySec=10s
+Persistent=false
 Unit=ps4-desktop-ensure.service
 [Install]
 WantedBy=timers.target
 UNIT
 fi
+
 # Keep prep itself enabled (SoT for always-desktop)
 if [ -f "$HDD/ps4-desktop-prep.service" ]; then
   cp -f "$HDD/ps4-desktop-prep.service" /etc/systemd/system/ps4-desktop-prep.service

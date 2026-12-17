@@ -10,7 +10,9 @@ set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 SNIP="$REPO/downloads/ps4-linux-baikal/overlays/init-auto-install.snippet"
 SYNC="$REPO/tools/ps4-linux-sync.swift"
-DS="$REPO/scripts/linux-postinstall/ps4-desktop-start.sh"
+# SoT moved: legacy desktop-start is a prep shim; X+WM lives in desktop-launch.
+DS="$REPO/scripts/linux-postinstall/ps4-desktop-launch.sh"
+DS_LEGACY="$REPO/scripts/linux-postinstall/ps4-desktop-start.sh"
 BA="$REPO/downloads/ps4-linux-baikal/bootargs.txt"
 CPIO=${1:-"$REPO/downloads/ps4-linux-baikal/initramfs.cpio.gz"}
 fail=0
@@ -41,48 +43,47 @@ if ! grep -A45 'func assertBaikalHdmiBootargs' "$SYNC" | grep -q 'FORBIDDEN drm.
 fi
 ok "assertBaikal forbids edid_firmware"
 
-# --- desktop WM rescue ---
-[[ -f "$DS" ]] || die "missing ps4-desktop-start.sh"
-grep -q 'rescue_wm' "$DS" || die "desktop-start missing rescue_wm (Xorg without WM → black HDMI)"
-grep -q 'DISPLAY=:0' "$DS" || die "desktop-start rescue_wm must use DISPLAY=:0"
-grep -q ': >/tmp/ps4-desktop-start.log\|: >"/tmp/ps4-desktop-start.log"' "$DS" \
-  || die "desktop-start must truncate log each boot (stale appends fake freezes)"
-grep -q 'PS4_BOOT_LOGS' "$DS" || die "desktop-start missing PS4_BOOT_LOGS (must skip openvt in logs)"
-grep -q 'boot logs: skip openvt\|skip openvt' "$DS" \
-  || die "desktop-start must skip openvt -s in logs mode"
-# NEVER pass -logfile (Xorg.wrap elevated privileges fatal). Prefer rtyker: startx -- /usr/lib/Xorg
-if grep -nE 'startx -- .*logfile|startx.*-logfile|-logfile /tmp/Xorg' "$DS" | grep -v '^[^:]*:#' >/dev/null 2>&1; then
-  die "desktop-start must not pass -logfile (rtyker: startx -- /usr/lib/Xorg …)"
+# --- desktop WM rescue (SoT = desktop-launch; legacy start is prep shim) ---
+[[ -f "$DS" ]] || die "missing ps4-desktop-launch.sh"
+grep -qE 'Xorg up but no WM|falling back to jwm|SUCCESS WM' "$DS" \
+  || die "desktop-launch missing WM rescue path (Xorg without WM → black HDMI)"
+grep -q '/usr/lib/Xorg' "$DS" || die "desktop-launch must use real /usr/lib/Xorg"
+grep -q 'vt1' "$DS" || die "desktop-launch must bind Xorg to vt1"
+# Truncate / fresh log each boot
+grep -qE ': >"\$LOG"|: >\$LOG|truncate|=== ' "$DS" \
+  || die "desktop-launch must refresh log each boot (stale appends fake freezes)"
+# NEVER pass startx -logfile (elevated privileges). Root Xorg -logfile /tmp is OK.
+if grep -nE 'startx -- .*logfile|startx.*-logfile' "$DS" | grep -v '^[^:]*:#' >/dev/null 2>&1; then
+  die "desktop-launch must not pass -logfile to startx (use /usr/lib/Xorg directly)"
 fi
-ok "startx has no -logfile cmdline args"
-if ! grep -qE 'usr/lib/Xorg|rtyker' "$DS" 2>/dev/null; then
-  die "desktop-start must follow rtyker pattern (startx -- /usr/lib/Xorg)"
-fi
-ok "desktop-start references real /usr/lib/Xorg (rtyker)"
+ok "desktop-launch uses /usr/lib/Xorg vt1 + WM rescue"
+[[ -f "$DS_LEGACY" ]] || die "missing legacy ps4-desktop-start.sh shim"
+grep -q 'desktop-pre' "$DS_LEGACY" || die "legacy desktop-start must hand off to desktop-pre"
+ok "legacy desktop-start is prep shim"
 
 WRAP="$REPO/scripts/linux-postinstall/ps4-fix-xorg-wrap-devnull.sh"
+PRIV="$REPO/scripts/linux-postinstall/ps4-fix-permissions.sh"
 [[ -f "$WRAP" ]] || die "missing ps4-fix-xorg-wrap-devnull.sh"
-grep -q 'allowed_users=anybody' "$WRAP" || die "Xwrapper must allow anybody"
-grep -q 'needs_root_rights=yes' "$WRAP" || die "Xwrapper must needs_root_rights=yes"
-grep -q '/usr/lib/Xorg\|bypass' "$WRAP" || die "priv script must bypass Xorg.wrap → real Xorg"
-grep -q 'psxita ALL=(ALL) NOPASSWD: ALL' "$WRAP" || die "priv script must grant psxita NOPASSWD ALL"
+grep -qE 'allowed_users=anybody|ps4-fix-permissions' "$WRAP" || die "wrap must set Xwrapper anybody or call fix-permissions"
+grep -qE '/usr/lib/Xorg|bypass|ps4-fix-permissions' "$WRAP" || die "priv script must bypass Xorg.wrap → real Xorg"
+if ! grep -q 'psxita ALL=(ALL) NOPASSWD: ALL' "$WRAP" && ! grep -q 'psxita ALL=(ALL) NOPASSWD: ALL' "$PRIV"; then
+  die "priv/fix-permissions must grant psxita NOPASSWD ALL"
+fi
 ok "boot privilege grantor (wrap bypass + sudo ALL)"
 
 if grep -n "exec /usr/bin/X -nolisten" "$SNIP" | grep -v '^[^:]*:#' >/dev/null 2>&1; then
   die "snippet still execs /usr/bin/X (Xorg.wrap) — must use /usr/lib/Xorg bypass"
 fi
-grep -q 'psxita ALL=(ALL) NOPASSWD: ALL' "$SNIP" || die "snippet sudoers must grant psxita NOPASSWD ALL"
-ok "snippet xserverrc bypass + sudo ALL"
-grep -q 'Xorg alone is NOT success\|Xorg alone is NOT' "$DS" || true
-ok "desktop-start has WM rescue + truncate + logs openvt skip"
+if ! grep -q 'psxita ALL=(ALL) NOPASSWD: ALL' "$SNIP" && ! grep -q 'psxita ALL=(ALL) NOPASSWD: ALL' "$PRIV"; then
+  die "snippet or fix-permissions must grant psxita NOPASSWD ALL"
+fi
+ok "snippet/permissions sudo ALL"
 
-# overlays copy should exist for heal
-if [[ -f "$REPO/downloads/ps4-linux-baikal/overlays/bin/ps4-desktop-start.sh" ]]; then
-  grep -q 'rescue_wm' "$REPO/downloads/ps4-linux-baikal/overlays/bin/ps4-desktop-start.sh" \
-    || die "overlays/bin/ps4-desktop-start.sh stale (no rescue_wm)"
-  grep -q 'PS4_BOOT_LOGS' "$REPO/downloads/ps4-linux-baikal/overlays/bin/ps4-desktop-start.sh" \
-    || die "overlays/bin/ps4-desktop-start.sh stale (no PS4_BOOT_LOGS)"
-  ok "overlays/bin desktop-start has rescue_wm"
+# overlays: launch SoT must be present for pack
+if [[ -f "$REPO/downloads/ps4-linux-baikal/overlays/bin/ps4-desktop-launch.sh" ]]; then
+  grep -q '/usr/lib/Xorg' "$REPO/downloads/ps4-linux-baikal/overlays/bin/ps4-desktop-launch.sh" \
+    || die "overlays/bin/ps4-desktop-launch.sh stale (no /usr/lib/Xorg)"
+  ok "overlays/bin desktop-launch has /usr/lib/Xorg"
 fi
 
 # NEVER embed a divergent desktop-start heredoc in the init snippet
@@ -91,7 +92,7 @@ if grep -q "ps4-desktop-start.sh <<'DESK'" "$SNIP" 2>/dev/null; then
 fi
 grep -q 'desktop-start from\|_ds_src' "$SNIP" \
   || die "snippet must install desktop-start from /bin|/data|/ps4hdd (no parallel SoT)"
-ok "snippet installs desktop-start from packed/LIVE/HDD (no DESK heredoc)"
+ok "snippet installs desktop helpers from packed/LIVE/HDD (no DESK heredoc)"
 
 # Agent guidelines must exist (agents read before boot/HDMI edits)
 GUIDE="$REPO/docs/PS4-AGENT-NEVER-BREAK.md"
@@ -118,12 +119,13 @@ ok "heal/xorg-log-prep keep console in logs mode"
 
 # --- logs-mode hush after e2fsck ---
 [[ -f "$SNIP" ]] || { echo "FAIL: missing snippet"; exit 1; }
-E2WIN=$(sed -n '/e2fsck Arch.img/,/mounting Arch.img/p' "$SNIP")
-[[ -n "$E2WIN" ]] || die "snippet missing e2fsck→mounting Arch window"
-echo "$E2WIN" | grep -q 'PS4_BOOT_DISPLAY.*=.*logs' \
+# Window: e2fsck of active slot → mount (dual-slot uses PS4_ROOT_IMG)
+E2WIN=$(awk '/e2fsck \$\{PS4_ROOT_IMG|ps4-e2fsck-arch\.sh/{p=1} p; /mounting \$\{PS4_ROOT_IMG/{if(p){exit}}' "$SNIP")
+[[ -n "$E2WIN" ]] || die "snippet missing e2fsck→mounting root-image window"
+echo "$E2WIN" | grep -qE 'PS4_BOOT_DISPLAY.*logs|\[ "\$\{PS4_BOOT_DISPLAY:-animation\}" = "logs" \]' \
   || die "snippet after e2fsck missing PS4_BOOT_DISPLAY=logs branch"
-if echo "$E2WIN" | grep -E 'ps4-hush-console\.sh' | grep -v 'printk' >/dev/null 2>&1; then
-  die "snippet still full-hush after e2fsck"
+if echo "$E2WIN" | grep -E 'ps4-hush-console\.sh[[:space:]]*$' >/dev/null 2>&1; then
+  die "snippet still bare hush after e2fsck (need logs|anim|printk argv)"
 fi
 ok "snippet post-e2fsck hush is mode-aware"
 

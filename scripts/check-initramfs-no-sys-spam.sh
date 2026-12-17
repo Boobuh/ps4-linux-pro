@@ -55,28 +55,41 @@ for i, line in enumerate(t, 1):
     if "ps4-hush-console.sh" in s or "ps4-init-splash.sh" in s:
         fails.append(f"pre-emount invoke @{i}: {s}")
 
-# fill only after emount /dev, before UFS
-if not fill:
-    fails.append("missing splash fill")
-elif em_dev and fill[0] < em_dev:
-    fails.append(f"fill @{fill[0]} before emount /dev @{em_dev}")
-elif ufs and fill[0] > ufs:
-    fails.append(f"fill @{fill[0]} after UFS @{ufs} (must paint before HDD)")
-
-# animate must start BEFORE UFS (display-first during sleep/cryptsetup)
-early_anim = [i for i in anim if ufs and i < ufs]
-if not early_anim:
-    fails.append("missing early animate after emount /dev (before UFS)")
-elif fill and early_anim[0] < fill[0]:
-    fails.append(f"early animate @{early_anim[0]} before fill @{fill[0]}")
-
-# once+animate also after UFS (restart with HDD frames)
-post_once = [i for i in once if ufs and i > ufs]
-post_anim = [i for i in anim if ufs and i > ufs]
-if not post_once:
-    fails.append("missing splash once after UFS")
-if not post_anim:
-    fails.append("missing splash animate restart after UFS")
+# Display productized via boot-display apply (logs OR anim). Legacy fill/animate
+# only required when apply is absent (fallback path).
+has_apply = any(
+    "ps4-boot-display.sh" in l and " apply" in l and not l.strip().startswith("#")
+    for l in t
+)
+if has_apply:
+    # apply must sit after emount /dev and before UFS
+    apply_lines = [
+        i for i, l in enumerate(t, 1)
+        if "ps4-boot-display.sh" in l and " apply" in l and not l.strip().startswith("#")
+    ]
+    if em_dev and apply_lines and apply_lines[0] < em_dev:
+        fails.append(f"boot-display apply @{apply_lines[0]} before emount /dev @{em_dev}")
+    elif ufs and apply_lines and apply_lines[0] > ufs:
+        fails.append(f"boot-display apply @{apply_lines[0]} after UFS @{ufs}")
+else:
+    # Legacy splash-only path
+    if not fill:
+        fails.append("missing splash fill")
+    elif em_dev and fill[0] < em_dev:
+        fails.append(f"fill @{fill[0]} before emount /dev @{em_dev}")
+    elif ufs and fill[0] > ufs:
+        fails.append(f"fill @{fill[0]} after UFS @{ufs} (must paint before HDD)")
+    early_anim = [i for i in anim if ufs and i < ufs]
+    if not early_anim:
+        fails.append("missing early animate after emount /dev (before UFS)")
+    elif fill and early_anim[0] < fill[0]:
+        fails.append(f"early animate @{early_anim[0]} before fill @{fill[0]}")
+    post_once = [i for i in once if ufs and i > ufs]
+    post_anim = [i for i in anim if ufs and i > ufs]
+    if not post_once:
+        fails.append("missing splash once after UFS")
+    if not post_anim:
+        fails.append("missing splash animate restart after UFS")
 
 # Baked splash assets required in initramfs
 splash_dir = Path(os.environ["CHECK_INIT_TMP"]) / "etc" / "ps4-splash"
@@ -92,21 +105,28 @@ if ssh:
 if not any(em_proc and i > em_proc and (not ufs or i < ufs) for i in hush):
     fails.append("no hush between emount /proc and UFS")
 
-# Exactly one fill in the early (pre-UFS) window
-early_fills = [i for i in fill if ufs and i < ufs]
-if len(early_fills) != 1:
-    fails.append(f"expected exactly 1 pre-UFS fill, got {early_fills}")
+# Exactly one fill in the early (pre-UFS) window — only when not productized
+if not has_apply:
+    early_fills = [i for i in fill if ufs and i < ufs]
+    if len(early_fills) != 1:
+        fails.append(f"expected exactly 1 pre-UFS fill, got {early_fills}")
 
 # Duplicate early printk-quiet markers (leftover double-inject)
 markers = [i for i, l in enumerate(t, 1) if "ps4-linux: post-emount printk" in l]
 if len(markers) > 1:
     fails.append(f"duplicate post-emount printk markers @{markers}")
 
-# Early hush must be printk-only (full vtcon unbind blanks Baikal HDMI)
-early_full_hush = [i for i in hush if em_dev and i < em_dev
-                   and "printk" not in t[i-1]]
+# Early hush must be mode-argv (printk|logs|anim) — bare hush blanks Baikal HDMI
+early_full_hush = []
+for i in hush:
+    if not em_dev or i >= em_dev:
+        continue
+    line = t[i - 1]
+    if "printk" in line or " logs" in line or " anim" in line or "resolve" in line:
+        continue
+    early_full_hush.append(i)
 if early_full_hush:
-    fails.append(f"full hush before emount /dev @{early_full_hush} (use printk mode)")
+    fails.append(f"bare hush before emount /dev @{early_full_hush} (need printk|logs|anim argv)")
 
 if clears:
     fails.append(f"bare clear (black flash) @{clears}")
@@ -143,6 +163,12 @@ grep -qE 'ps4-linux: post-emount printk' "$TMP/init" || {
   echo "FAIL: missing post-emount printk marker in init"
   fail=1
 }
+# Mode-aware: marker + logs→8 (one-liner or if/else)
+if ! grep -q 'post-emount printk mode-aware' "$TMP/init" \
+  && ! grep -q "ps4_bootdisp=logs.*printf '8'" "$TMP/init"; then
+  echo "FAIL: post-emount must be mode-aware (logs→printk 8, not unconditional 0)"
+  fail=1
+fi
 grep -q 'ps4_bootdisp=logs' "$TMP/init" || {
   echo "FAIL: missing ps4_bootdisp=logs handling (Boot logs menu)"
   fail=1
@@ -151,6 +177,53 @@ grep -q 'ps4-hush-console.sh printk' "$TMP/init" || {
   echo "FAIL: early hush must use printk mode (no vtcon unbind before paint)"
   fail=1
 }
+# NEVER stomp Nazky: packed init must keep mode-aware 8 for logs (not bare always-0)
+if grep -q "echo 8 > /proc/sys/kernel/printk" "$TMP/init" 2>/dev/null; then
+  echo "WARN: packed init still has bare echo 8 (sync should rewrite mode-aware)"
+fi
+if ! grep -q "ps4_bootdisp=logs" "$TMP/init" || ! grep -q "printf '8'" "$TMP/init"; then
+  echo "FAIL: packed init missing logs→printk 8 path"
+  fail=1
+fi
+# Splash must refuse Boot logs via cmdline (not only late P5 markers)
+grep -q "ps4_bootdisp=logs" "$TMP/bin/ps4-init-splash.sh" 2>/dev/null || {
+  echo "FAIL: ps4-init-splash.sh must forbid paint when ps4_bootdisp=logs"
+  fail=1
+}
+# resolve: last cmdline assign in resolve_mode must prefer logs over anim
+_res_tail=$(sed -n '/^resolve_mode()/,/^}/p' "$TMP/bin/ps4-boot-display.sh" 2>/dev/null | grep 'ps4_bootdisp=' | tail -1)
+echo "$_res_tail" | grep -q 'bootdisp=logs' || {
+  echo "FAIL: boot-display resolve_mode must end with logs-wins (got: $_res_tail)"
+  fail=1
+}
+# Packed e2fsck must be UFS-safe grow (not Dec-16 stub / sparse-extend)
+if [ -f "$TMP/bin/ps4-e2fsck-arch.sh" ]; then
+  grep -q 'UFS-safe' "$TMP/bin/ps4-e2fsck-arch.sh" || {
+    echo "FAIL: packed e2fsck missing UFS-safe grow"
+    fail=1
+  }
+  grep -q 'sparse-extend' "$TMP/bin/ps4-e2fsck-arch.sh" && {
+    echo "FAIL: packed e2fsck still has sparse-extend (UFS NO-OP)"
+    fail=1
+  }
+  _esz=$(wc -c <"$TMP/bin/ps4-e2fsck-arch.sh" | tr -d ' ')
+  [ "${_esz:-0}" -ge 8000 ] || {
+    echo "FAIL: packed e2fsck too small (${_esz}b) — stale stub?"
+    fail=1
+  }
+else
+  echo "FAIL: packed initramfs missing bin/ps4-e2fsck-arch.sh"
+  fail=1
+fi
+# Snippet must not re-embed old hush (printk→logs / printk 6)
+if grep -q 'logs|printk|quiet) MODE=logs' "$TMP/init" 2>/dev/null; then
+  echo "FAIL: packed init still embeds old hush (printk aliased to logs)"
+  fail=1
+fi
+if grep -n "printf '6 4 1 7'" "$TMP/init" 2>/dev/null | grep -v '^[^:]*:#' >/dev/null; then
+  echo "FAIL: packed init still uses printk 6 in logs paths (want Nazky 8)"
+  fail=1
+fi
 # Never zero the framebuffer on error (pure black if console fails)
 if grep -n 'dd if=/dev/zero of=/dev/fb0' "$TMP/bin/ps4-init-splash.sh" 2>/dev/null; then
   echo "FAIL: splash zeros fb0 (black HDMI on error)"

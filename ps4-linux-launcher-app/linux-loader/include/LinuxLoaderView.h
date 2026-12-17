@@ -86,6 +86,9 @@ private:
   void LeaveSubScreen();
   void SyncManualArchGbFromText();
   void SeedManualArchGbText(int gb);
+  int ActiveSlotCurrentGb() const;
+  int MinAllowedArchGb() const;
+  int MaxAllowedArchGb() const;
   int UpdateSubScreen();
   int RenderSubScreen();
   void OpenInstallGbPicker();

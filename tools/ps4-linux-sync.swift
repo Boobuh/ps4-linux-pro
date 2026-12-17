@@ -241,7 +241,7 @@ func ps4SanitizeInitSplashOrder(_ initText: String) -> String {
             "[ -x /bin/ps4-boot-watchdog.sh ] && { PS4_WATCHDOG_EARLY=1 PS4_WATCHDOG_SEC=120 /bin/ps4-boot-watchdog.sh >/dev/null 2>&1 & echo $! >/run/ps4-boot-watchdog-early.pid; }",
             "# Display products via ps4-boot-display.sh (logs vs anim stay separate).",
             "[ -x /bin/ps4-boot-display.sh ] && PS4_BOOT_DISPLAY=$(/bin/ps4-boot-display.sh resolve) && export PS4_BOOT_DISPLAY && /bin/ps4-boot-display.sh apply >/dev/null 2>&1 || true",
-            "[ -x /bin/ps4-boot-display.sh ] || { grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && { [ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk; [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh logs; touch /run/ps4-console-live; true; }; grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null || { [ -e /proc/sys/kernel/printk ] && printf '0 0 0 0' >/proc/sys/kernel/printk; [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh anim; [ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fill; command -v ps4_splash_start_animate >/dev/null && ps4_splash_start_animate; true; }; }",
+            "[ -x /bin/ps4-boot-display.sh ] || { grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && { [ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk; [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh logs; touch /run/ps4-console-live; true; }; grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null || { [ -e /proc/sys/kernel/printk ] && printf '0 0 0 0' >/proc/sys/kernel/printk; [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh anim; [ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fill; command -v ps4_splash_start_animate >/dev/null && ps4_splash_start_animate; true; }; }",
             "",
         ]
     }
@@ -285,18 +285,22 @@ func ps4SanitizeInitSplashOrder(_ initText: String) -> String {
     }
     out.insert(contentsOf: [
         "# PS4_BOOT_ORDER:P1 — mode-aware via ps4-boot-display / hush (ONE-LINERS)",
+        "# ps4-linux: post-emount printk mode-aware (NO vtcon unbind before paint — unbind blanks Baikal HDMI)",
         "[ -x /bin/ps4-boot-display.sh ] && { PS4_BOOT_DISPLAY=$(/bin/ps4-boot-display.sh resolve); export PS4_BOOT_DISPLAY; [ \"$PS4_BOOT_DISPLAY\" = logs ] && /bin/ps4-hush-console.sh logs || /bin/ps4-hush-console.sh anim; true; }",
-        "[ -x /bin/ps4-boot-display.sh ] || { grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && { [ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk; /bin/ps4-hush-console.sh logs; true; }; grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null || { [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk; /bin/ps4-hush-console.sh anim; true; }; }",
+        "[ -x /bin/ps4-boot-display.sh ] || { grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && { [ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk; /bin/ps4-hush-console.sh logs; true; }; grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null || { [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk; /bin/ps4-hush-console.sh printk; true; }; }",
         "grep -q 'acpi=noirq' /proc/cmdline 2>/dev/null && echo 'ps4-linux: P0 ok acpi=noirq' >/dev/kmsg || echo 'ps4-linux: WARN P0 missing acpi=noirq' >/dev/kmsg",
         "",
     ], at: procIdx + 1)
-    // Keep Nazky printk quiet (splash owns HDMI until handoff)
+    // Nazky stock: `echo 8 > printk` + keep console visible (logs from start).
+    // NEVER stomp that with printk 0 in logs mode — that caused ~11s-only HDMI text.
+    // Anim mode still quiets + printk-only hush (no vtcon unbind before paint).
     if let idx = out.firstIndex(where: { $0.contains("Disable kernel messages from popping") }) {
         var j = idx + 1
         while j < out.count && j < idx + 4 {
             let t = out[j].trimmingCharacters(in: .whitespaces)
-            if t.contains("/proc/sys/kernel/printk") && t.contains("printf") {
-                out[j] = "[ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true"
+            if t.contains("/proc/sys/kernel/printk") {
+                out[j] =
+                    "[ -e /proc/sys/kernel/printk ] && { grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && printf '8' >/proc/sys/kernel/printk || { printf '0' >/proc/sys/kernel/printk; [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh printk; }; } || true"
                 break
             }
             if !t.isEmpty && !t.hasPrefix("#") { break }
@@ -493,11 +497,12 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
             ewarn() { echo -ne "\\033[1;30m>\\033[0;33m>\\033[1;33m> \\033[0m${*}\\n" >&2;}
             eerror() { echo -ne "\\033[1;30m>\\033[0;31m>\\033[1;31m> ${*}\\033[0m\\n" >&2 ;}
             """
+        // Match Nazky stock HDMI look in logs mode (>>> cyan / warn / red); anim stays file-only.
         let quiet = """
-            # ps4-linux: hush normal chatter; FATAL eerror still visible (no silent boot-loop)
-            einfo() { echo "INFO: $*" >> /init.log 2>/dev/null; return 0; }
-            ewarn() { echo "WARN: $*" >> /init.log 2>/dev/null; return 0; }
-            eerror() { echo "ERR: $*" >> /init.log 2>/dev/null; echo -ne "\\n*** PS4 Linux FATAL: $*\\n\\n" >/dev/tty0 2>/dev/null; echo -ne "\\n*** PS4 Linux FATAL: $*\\n\\n" >&2; return 0; }
+            # ps4-linux: anim = file-only; logs = Nazky-style >>> on HDMI (keep console visible)
+            einfo() { echo "INFO: $*" >> /init.log 2>/dev/null; if grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null; then echo -ne "\\033[1;30m>\\033[0;36m>\\033[1;36m> \\033[0m${*}\\n"; fi; return 0; }
+            ewarn() { echo "WARN: $*" >> /init.log 2>/dev/null; if grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null; then echo -ne "\\033[1;30m>\\033[0;33m>\\033[1;33m> \\033[0m${*}\\n" >&2; fi; return 0; }
+            eerror() { echo "ERR: $*" >> /init.log 2>/dev/null; echo -ne "\\033[1;30m>\\033[0;31m>\\033[1;31m> ${*}\\033[0m\\n" >&2; return 0; }
             """
         if fn.contains("ps4-linux: never paint HDMI") {
             print("functions.sh already quiet")
@@ -520,18 +525,23 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
     // NEVER bare-redirect to /proc|/sys before emount — busybox ash prints
     // "can't create /proc/...: nonexistent directory" on the HDMI console.
     // Safe printk: only if node exists (emount may not have run yet).
-    let safePrintk = "[ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true"
+    // NEVER-AGAIN: stomping Nazky `echo 8` → unconditional 0 made HDMI start at
+    // ~11s with late probes (e.g. snd_hda_intel can't find irq) as first visible line.
+    let safePrintkQuiet = "[ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true"
+    let safePrintkModeAware =
+        "[ -e /proc/sys/kernel/printk ] && { grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && printf '8' >/proc/sys/kernel/printk || printf '0' >/proc/sys/kernel/printk; } || true"
+    // Preserve Nazky loud console in logs mode; quiet only for anim.
     initText = initText.replacingOccurrences(
         of: "echo 8 > /proc/sys/kernel/printk",
-        with: safePrintk
+        with: safePrintkModeAware
     )
     initText = initText.replacingOccurrences(
         of: "echo 1 > /proc/sys/kernel/printk",
-        with: safePrintk
+        with: safePrintkModeAware
     )
     initText = initText.replacingOccurrences(
         of: "echo 0 > /proc/sys/kernel/printk",
-        with: safePrintk
+        with: safePrintkQuiet
     )
     // Strip EVERY known early-quiet / pre-emount hush stub (buggy: ran before /proc+/sys)
     let earlyJunk: [String] = [
@@ -647,49 +657,47 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
         }
         initText = head + mid + tail
     }
-    // After Nazky emounts /proc /sys — printk quiet ONLY (no vtcon unbind before paint).
-    initText = initText.replacingOccurrences(
-        of: """
+    // After Nazky emounts /proc /sys — MODE-AWARE printk (no vtcon unbind before paint).
+    // NEVER-AGAIN: unconditional printk 0 here → logs mode HDMI only from ~11s (fbcon bind).
+    // Nazky logs: keep printk 8 from the start; anim: quiet until splash owns HDMI.
+    // logs: printk 8 ONLY (no hush logs — that awaits fbcon and would stall init before UFS).
+    // Replay/geom still run later via boot-display → hush logs → start-logs.
+    // ONE-LINERS ONLY (sanitize strips multi-line if/fi). Marker comment required by lint.
+    let postEmountPrintk = """
+            emount /proc /sys
+            # ps4-linux: post-emount printk mode-aware (NO vtcon unbind before paint — unbind blanks Baikal HDMI)
+            [ -e /proc/sys/kernel/printk ] && { grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && printf '8' >/proc/sys/kernel/printk || { printf '0' >/proc/sys/kernel/printk; [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh printk; }; } || true
+
+            """
+    for oldPostEmount in [
+        """
             emount /proc /sys
             # ps4-linux: post-emount hush+splash (proc/sys NOW exist — no "can't create")
             [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true
             [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh || true
 
             """,
-        with: """
-            emount /proc /sys
-            # ps4-linux: post-emount printk-quiet only (NO vtcon unbind before paint — unbind blanks Baikal HDMI)
-            [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true
-            [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh printk || true
-
-            """
-    )
-    initText = initText.replacingOccurrences(
-        of: """
+        """
             emount /proc /sys
             # ps4-linux: post-emount hush (proc/sys NOW exist — no "can't create")
             [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true
             [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh || true
 
             """,
-        with: """
+        """
             emount /proc /sys
             # ps4-linux: post-emount printk-quiet only (NO vtcon unbind before paint — unbind blanks Baikal HDMI)
             [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true
             [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh printk || true
 
-            """
-    )
-    if !initText.contains("# ps4-linux: post-emount printk-quiet only") {
+            """,
+    ] {
+        initText = initText.replacingOccurrences(of: oldPostEmount, with: postEmountPrintk)
+    }
+    if !initText.contains("# ps4-linux: post-emount printk mode-aware") {
         initText = initText.replacingOccurrences(
             of: "emount /proc /sys\n",
-            with: """
-                emount /proc /sys
-                # ps4-linux: post-emount printk-quiet only (NO vtcon unbind before paint — unbind blanks Baikal HDMI)
-                [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true
-                [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh printk || true
-
-                """
+            with: postEmountPrintk
         )
     }
     // Keep: hush printk = quiet only. Snippet mid-boot must use anim|logs, never printk→logs.
@@ -785,23 +793,37 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
         baked += 1
     }
     print("Initramfs: baked \(baked) splash fbraw/status files into /etc/ps4-splash (display-first)")
+    // NEVER-AGAIN: pack from overlays/bin only while agents edit scripts/linux-postinstall →
+    // stale stub e2fsck (no UFS-safe grow) + old hush/splash stayed in initramfs.
+    // Prefer repo scripts/linux-postinstall (SoT); fall back to overlays/bin.
+    let repoRoot = cfg.assetRoot.deletingLastPathComponent().deletingLastPathComponent()
+    let scriptsPost = repoRoot.appendingPathComponent("scripts/linux-postinstall", isDirectory: true)
+    func resolveBootHelper(_ name: String) -> URL? {
+        let sot = scriptsPost.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: sot.path) { return sot }
+        let ov = cfg.assetRoot.appendingPathComponent("overlays/bin/\(name)")
+        if FileManager.default.fileExists(atPath: ov.path) { return ov }
+        return nil
+    }
     for splashName in [
-        "ps4-boot-paths.sh", "ps4-boot-display.sh", "ps4-init-splash.sh", "ps4-fbstatus.sh", "ps4-hush-console.sh",
+        "ps4-boot-paths.sh", "ps4-boot-display.sh", "ps4-boot-log.sh", "ps4-init-splash.sh", "ps4-fbstatus.sh", "ps4-hush-console.sh",
         "ps4-orbis-reboot.sh", "ps4-boot-watchdog.sh", "ps4-boot-watchdog-arch.sh",
         // NEVER bundle ps4-initramfs-ssh.sh — no SSH during boot
         "ps4-desktop-start.sh", "ps4-desktop-pre.sh", "ps4-desktop-launch.sh",
         "ps4-fix-permissions.sh", "ps4-fix-xorg-wrap-devnull.sh", "ps4-xorg-log-prep.sh",
         "ps4-startx-once.sh", "break-xorg-bootloop-ps4.sh",
+        "ps4-e2fsck-arch.sh",
     ] {
-        let splashBin = cfg.assetRoot.appendingPathComponent("overlays/bin/\(splashName)")
+        guard let splashBin = resolveBootHelper(splashName) else { continue }
         let splashDest = work.appendingPathComponent("bin/\(splashName)")
-        if FileManager.default.fileExists(atPath: splashBin.path) {
-            if FileManager.default.fileExists(atPath: splashDest.path) {
-                try FileManager.default.removeItem(at: splashDest)
-            }
-            try FileManager.default.copyItem(at: splashBin, to: splashDest)
-            // Full rwx for boot helpers (matches umask 000 / never permission-denied)
-            try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: splashDest.path)
+        if FileManager.default.fileExists(atPath: splashDest.path) {
+            try FileManager.default.removeItem(at: splashDest)
+        }
+        try FileManager.default.copyItem(at: splashBin, to: splashDest)
+        // Full rwx for boot helpers (matches umask 000 / never permission-denied)
+        try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: splashDest.path)
+        if splashBin.path.contains("/scripts/linux-postinstall/") {
+            print("Initramfs: packed \(splashName) from scripts/ (SoT)")
         }
     }
     // Nazky omits busybox applet symlinks (no /bin/sleep). Bare `sleep` fails →
@@ -830,15 +852,23 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
         try? FileManager.default.removeItem(at: work.appendingPathComponent("usr/sbin/\(dbName)"))
     }
     print("Initramfs: bundled splash + hush + watchdog (no boot SSH/dropbear)")
-    let e2fsckArch = cfg.assetRoot.appendingPathComponent("overlays/bin/ps4-e2fsck-arch.sh")
+    // e2fsck already packed via resolveBootHelper above — hard-fail if grow SoT missing.
     let e2fsckArchDest = work.appendingPathComponent("bin/ps4-e2fsck-arch.sh")
-    if FileManager.default.fileExists(atPath: e2fsckArch.path) {
-        if FileManager.default.fileExists(atPath: e2fsckArchDest.path) {
-            try FileManager.default.removeItem(at: e2fsckArchDest)
-        }
-        try FileManager.default.copyItem(at: e2fsckArch, to: e2fsckArchDest)
-        try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: e2fsckArchDest.path)
+    if !FileManager.default.fileExists(atPath: e2fsckArchDest.path) {
+        throw SyncError.message("packed initramfs missing bin/ps4-e2fsck-arch.sh")
     }
+    let e2fsckBody = try String(contentsOf: e2fsckArchDest, encoding: .utf8)
+    if !e2fsckBody.contains("UFS-safe") || e2fsckBody.contains("sparse-extend") {
+        throw SyncError.message(
+            "bin/ps4-e2fsck-arch.sh must be UFS-safe grow (truncate/one-byte dd), not sparse-extend stub"
+        )
+    }
+    if e2fsckBody.contains("printf '0' >/proc/sys/kernel/printk")
+        && !e2fsckBody.contains("ps4_bootdisp=logs")
+    {
+        throw SyncError.message("e2fsck-arch still has unconditional printk 0 without logs guard")
+    }
+    print("Initramfs: verified UFS-safe + logs-aware ps4-e2fsck-arch.sh (\(e2fsckBody.count) chars)")
     // Alpine musl e2fsck — required so Arch.img directory corruption never paints HDMI again.
     let e2fsOverlay = cfg.assetRoot.appendingPathComponent("overlays/e2fs", isDirectory: true)
     if FileManager.default.fileExists(atPath: e2fsOverlay.appendingPathComponent("sbin/e2fsck").path) {
@@ -864,6 +894,16 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
             let lp = sbinDir.appendingPathComponent(link)
             try? FileManager.default.removeItem(at: lp)
             try FileManager.default.createSymbolicLink(atPath: lp.path, withDestinationPath: "e2fsck")
+        }
+        let r2src = e2fsOverlay.appendingPathComponent("sbin/resize2fs")
+        if FileManager.default.fileExists(atPath: r2src.path) {
+            let r2dest = sbinDir.appendingPathComponent("resize2fs")
+            if FileManager.default.fileExists(atPath: r2dest.path) {
+                try FileManager.default.removeItem(at: r2dest)
+            }
+            try FileManager.default.copyItem(at: r2src, to: r2dest)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: r2dest.path)
+            print("Initramfs: bundled musl resize2fs for offline Arch.img expand")
         }
         print("Initramfs: bundled musl e2fsck for Arch.img repair before mount")
     }
@@ -948,7 +988,8 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
     let unlockWithProgress = #"""
 # PS4_BOOT_ORDER:P3 — overlays/PS4-BOOT-ORDER (unlock EAP → UFS /ps4hdd)
 # ps4-linux: unlock EAP HDD (progress — no silent sleep hang)
-echo "ps4-linux: waiting for /dev/sd*27…"
+_ps4_blog() { [ -x /bin/ps4-boot-log.sh ] && /bin/ps4-boot-log.sh "$@" && return 0; _k=$1; shift; case "$_k" in warn) echo -ne "\\033[1;30m>\\033[0;33m>\\033[1;33m> \\033[0m$*\\n" >&2 ;; err) echo -ne "\\033[1;30m>\\033[0;31m>\\033[1;31m> $*\\033[0m\\n" >&2 ;; *) echo -ne "\\033[1;30m>\\033[0;36m>\\033[1;36m> \\033[0m$*\\n" ;; esac; }
+_ps4_blog info "waiting for /dev/sd*27…"
 PS4_EAP_DEV=
 for _i in 1 2 3 4 5 6 7 8 9 10 11 12; do
 	for _c in /dev/sda27 /dev/sdb27 /dev/sdc27 /dev/sdd27; do
@@ -959,28 +1000,28 @@ for _i in 1 2 3 4 5 6 7 8 9 10 11 12; do
 		[ -e "$_c" ] && PS4_EAP_DEV=$_c && break
 	done
 	[ -n "$PS4_EAP_DEV" ] && break
-	echo "ps4-linux: no EAP partition yet (t=${_i}s)…"
+	_ps4_blog warn "no EAP partition yet (t=${_i}s)…"
 	sleep 1
 done
 if [ -z "$PS4_EAP_DEV" ]; then
-	echo "ps4-linux: ERROR no /dev/sd*27 — cannot unlock HDD"
+	_ps4_blog err "no /dev/sd*27 — cannot unlock HDD"
 	PS4_EAP_DEV=/dev/sda27
 fi
-echo "ps4-linux: cryptsetup unlock $PS4_EAP_DEV → /dev/mapper/ps4hdd"
+_ps4_blog info "cryptsetup unlock $PS4_EAP_DEV → /dev/mapper/ps4hdd"
 cryptsetup -d /key/eap_hdd_key.bin --cipher aes-xts-plain64 -s 256 --offset 0 --skip 111669149696 create ps4hdd "$PS4_EAP_DEV" \
 	|| cryptsetup -d /key/eap_hdd_key.bin --cipher=aes-xts-plain64 -s 256 --offset=0 --skip=111669149696 create ps4hdd "$PS4_EAP_DEV" \
 	|| true
 [ -e /ps4hdd ] || [ -d /ps4hdd ] || mkdir -p /ps4hdd >/dev/null 2>&1 || true
-echo "ps4-linux: mounting UFS /ps4hdd (full RW)…"
+_ps4_blog info "mounting UFS /ps4hdd (full RW)…"
 mount -t ufs -o rw,ufstype=ufs2 /dev/mapper/ps4hdd /ps4hdd 2>/dev/null \
 	|| mount -t ufs -o rw,ufstype=ufs2 /dev/mapper/ps4hdd /ps4hdd || true
 mount -o remount,rw /ps4hdd 2>/dev/null || true
 if mountpoint -q /ps4hdd 2>/dev/null || [ -d /ps4hdd/system ] || [ -d /ps4hdd/home ]; then
-	echo "ps4-linux: /ps4hdd OK (rw)"
+	_ps4_blog ok "/ps4hdd OK (rw)"
 else
-	echo "ps4-linux: WARNING /ps4hdd mount may have failed — continuing"
+	_ps4_blog warn "/ps4hdd mount may have failed — continuing"
 fi
-echo "ps4-linux: /ps4hdd OK — continuing to Arch…"
+_ps4_blog ok "/ps4hdd OK — continuing to Arch…"
 """#
     if initText.contains("eap_hdd_key.bin"), initText.contains("sleep 10") {
         var lines = initText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
@@ -1439,9 +1480,10 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
     let wantLogs = remoteBootargs.contains("ps4_bootdisp=logs")
         || remoteDisplay == "logs" || remoteDisplay == "log" || remoteDisplay == "verbose"
         || remoteBootargs.contains("loglevel=6")
-    // Splash-first for both: quiet+defer. Logs mode reveals console after splash handoff.
+    // MUST match BootDisplayMode.cpp — logs = console from t=0 (NO quiet/fbcon=defer).
+    // NEVER-AGAIN 2026-12-17: FTP dual-slot stomped logs with quiet+defer → early HDMI cutoff.
     let canonicalLogs =
-        "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 libata.force=noncq video=HDMI-A-1:1920x1080@60 ps4_bootdisp=logs fbcon=defer vt.global_cursor_default=0 quiet loglevel=0\n"
+        "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 libata.force=noncq video=HDMI-A-1:1920x1080@60 ps4_bootdisp=logs vt.global_cursor_default=1 loglevel=6 fbcon=scrollback:1024k\n"
     let canonicalAnim =
         "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 libata.force=noncq video=HDMI-A-1:1920x1080@60 ps4_bootdisp=anim fbcon=defer vt.global_cursor_default=0 quiet loglevel=0\n"
     let dualArgs = wantLogs ? canonicalLogs : canonicalAnim

@@ -5,7 +5,7 @@
 #   - Start menu (RootMenu 8, favorites, Applications include, mushroom → root:8)
 #   - Tray: height 48, clock mid (Spacers), shortcuts (lightshot…sound), Dock(language)
 #   - Language = ps4-kb-tray StatusIcon (live EN/UA, never jwm -reload on toggle)
-#   - Clock font Yeseva One-21 + LC_TIME=uk_UA (Ukrainian mid-clock)
+#   - Mid-tray clock = ps4-tray-clock overlay (NOT JWM <Clock> — avoids tray blink)
 #   - ps4-tray.conf (order, height, icon_size; language|applet)
 #
 # Restores from ~/.ps4-linux-pro-ui-safe / HDD /usr share / repo asset when bad,
@@ -78,8 +78,8 @@ need = [
     "PS4-TRAY-SHORTCUTS-END",
     "ps4-tray-shortcut.sh",
     "<Dock",
-    "<Clock",
     "ps4-kb-tray",  # live language StatusIcon launcher
+    "ps4-tray-clock",  # isolated mid-tray clock (not JWM <Clock>)
 ]
 for n in need:
     if n not in t:
@@ -87,10 +87,13 @@ for n in need:
 # Language must NOT be a TrayButton (that forced full-tray jwm -reload)
 if re.search(r'<TrayButton[^>]*icon="ps4-lang-tray', t):
     sys.exit(1)
-# Clock between Spacers (mid-tray)
-if not re.search(r"<Spacer\s*/>\s*<Clock\b", t):
+# NEVER-AGAIN: JWM <Clock %S> redraws entire tray → TaskList blink.
+# Mid-tray slot must be Spacer + overlay (PS4-TRAY-CLOCK markers), not <Clock>.
+if "<Clock" in t:
     sys.exit(1)
-if not re.search(r"</Clock>\s*<Spacer\s*/>", t):
+if "PS4-TRAY-CLOCK-BEGIN" not in t or "PS4-TRAY-CLOCK-END" not in t:
+    sys.exit(1)
+if not re.search(r"PS4-TRAY-CLOCK-BEGIN.*?Spacer width=\"\d+\".*?PS4-TRAY-CLOCK-END", t, re.S):
     sys.exit(1)
 # Flat dump of categories into RootMenu = the tall broken menu
 if 'label="Accessories"' in t and 'label="Applications"' in t:
@@ -126,10 +129,18 @@ if startup:
             continue
         if re.search(r"/usr/local/bin/ps4-kb-tray(\s|&)", line):
             continue  # golden: live language glyph
+        if re.search(r"/usr/local/bin/ps4-tray-clock(\s|&)", line):
+            continue  # golden: isolated mid-tray clock
         if banned.search(line) or re.search(r"ps4-lan-tray(\s|&)", line):
             sys.exit(1)
-# Must have ≥4 shortcut TrayButtons (lightshot/wifi/lan/bt/sound — language is Dock)
-if t.count("ps4-tray-shortcut.sh") < 4:
+# Must have ≥4 shortcut TrayButtons INSIDE <Tray> (not orphaned after </JWM>)
+tray = re.search(r"<Tray\b[^>]*>.*?</Tray>", t, re.S)
+if not tray or tray.group(0).count("ps4-tray-shortcut.sh") < 4:
+    sys.exit(1)
+if "<Dock" not in (tray.group(0) if tray else ""):
+    sys.exit(1)
+# Orphans after </JWM> = broken sot insert
+if re.search(r"</JWM>\s*<!-- PS4-TRAY-SHORTCUTS-BEGIN", t):
     sys.exit(1)
 sys.exit(0)
 PY

@@ -2,6 +2,8 @@
 // Built from LinuxBootConfigLite.cpp when PS4LINUX_BOOT_CONFIG_LITE is set.
 #else
 
+// P0 SoT: downloads/ps4-linux-baikal/overlays/PS4-BOOT-ORDER — WriteBootFiles
+// bootargs via BootDisplayMode (MUST acpi=noirq; NEVER acpi=off / pci=noacpi).
 #include "LinuxBootConfig.h"
 
 #include <unistd.h>
@@ -288,6 +290,26 @@ bool LinuxBootConfig::WriteBootFiles() const {
   }
   APP_LOG_INFO("WriteBootFiles OK vram=%d arch_gb=%d verbose=%d distro=%s", vramMb, archGb, verboseBoot ? 1 : 0,
                DistroId(distro));
+  return true;
+}
+
+bool LinuxBootConfig::WriteGrowPartitionFlag(int currentGb, int targetGb) const {
+  static constexpr const char *kGrowFlagPath = "/user/system/boot/ps4-arch-grow-gb";
+  if (currentGb <= 0 || targetGb <= currentGb) {
+    (void)unlink(kGrowFlagPath);
+    return true;
+  }
+  const int clamped = ClampArchGb(targetGb);
+  if (clamped <= currentGb) {
+    (void)unlink(kGrowFlagPath);
+    return true;
+  }
+  const std::string line = std::to_string(clamped) + "\n";
+  if (!Utility::WriteTextFile(kGrowFlagPath, line)) {
+    APP_LOG_WARN("WriteGrowPartitionFlag: failed to write %s (%d -> %d GB)", kGrowFlagPath, currentGb, clamped);
+    return false;
+  }
+  APP_LOG_INFO("WriteGrowPartitionFlag: armed %d GB -> %d GB (%s)", currentGb, clamped, kGrowFlagPath);
   return true;
 }
 

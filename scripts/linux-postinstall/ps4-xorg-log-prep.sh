@@ -18,12 +18,12 @@ elif [ -x /ps4hdd/system/boot/ps4-fix-xorg-wrap-devnull.sh ]; then
 	bash /ps4hdd/system/boot/ps4-fix-xorg-wrap-devnull.sh psxita || true
 fi
 
-# logs mode: keep console alive
+# logs mode: keep Nazky-loud console (8) — never demote to 6/1 (looks like ~11s mute)
 if grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null \
 	|| grep -qiE '^(logs|log)$' /ps4hdd/system/boot/ps4-boot-display.txt 2>/dev/null \
 	|| grep -qiE '^(logs|log)$' /data/linux/boot/ps4-boot-display.txt 2>/dev/null; then
-	[ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk || true
-	dmesg -n 6 2>/dev/null || true
+	[ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk || true
+	dmesg -n 8 2>/dev/null || true
 else
 	[ -e /proc/sys/kernel/printk ] && printf '%s' '1' >/proc/sys/kernel/printk || true
 	dmesg -n 1 2>/dev/null || true

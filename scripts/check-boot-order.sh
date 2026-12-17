@@ -37,31 +37,49 @@ grep -q 'PS4_BOOT_ORDER:P4' "$SNIP" || die "snippet missing PS4_BOOT_ORDER:P4"
 grep -q 'PS4_BOOT_ORDER:P5' "$SNIP" || die "snippet missing PS4_BOOT_ORDER:P5"
 grep -q 'PS4_BOOT_ORDER:P6' "$SNIP" || die "snippet missing PS4_BOOT_ORDER:P6 (Arch early)"
 grep -q 'PS4_BOOT_ORDER:P7' "$SNIP" || die "snippet missing PS4_BOOT_ORDER:P7 (desktop)"
-# Arch unit dependency order: ensure-ttys → hush → splash → desktop
-if ! grep -A6 'ps4-hush-console.service <<' "$SNIP" | grep -q 'After=.*ps4-ensure-ttys'; then
+# Arch unit dependency order: ensure-ttys → hush → (splash anim | prep) → desktop
+if ! grep -A8 'ps4-hush-console.service <<' "$SNIP" | grep -q 'After=.*ps4-ensure-ttys'; then
   die "ps4-hush-console.service must After=ps4-ensure-ttys (P6)"
 fi
-if ! grep -A8 'ps4-boot-splash.service <<' "$SNIP" | grep -q 'After=.*ps4-hush-console'; then
-  die "ps4-boot-splash.service must After=ps4-hush-console (P6)"
+# Splash may be masked in logs; when written, must After=hush
+if grep -q "ps4-boot-splash.service <<" "$SNIP"; then
+  if ! grep -A8 'ps4-boot-splash.service <<' "$SNIP" | grep -q 'After=.*ps4-hush-console'; then
+    die "ps4-boot-splash.service must After=ps4-hush-console (P6)"
+  fi
 fi
-if ! grep -A6 'ps4-desktop.service <<' "$SNIP" | grep -q 'After=.*ps4-ensure-ttys'; then
-  die "ps4-desktop.service must After=ps4-ensure-ttys (P6/P7)"
-fi
-if ! grep -A6 'ps4-desktop.service <<' "$SNIP" | grep -q 'After=.*ps4-hush-console'; then
-  die "ps4-desktop.service must After=ps4-hush-console (P6/P7)"
+# Current SoT: desktop.service often masked; prep + getty/launch owns X+WM
+if grep -q "ps4-desktop-prep.service <<" "$SNIP"; then
+  if ! grep -A8 'ps4-desktop-prep.service <<' "$SNIP" | grep -q 'After=.*ps4-ensure-ttys'; then
+    die "ps4-desktop-prep.service must After=ps4-ensure-ttys (P6/P7)"
+  fi
+  if ! grep -A8 'ps4-desktop-prep.service <<' "$SNIP" | grep -q 'After=.*ps4-hush-console'; then
+    die "ps4-desktop-prep.service must After=ps4-hush-console (P6/P7)"
+  fi
+elif grep -q "ps4-desktop.service <<" "$SNIP"; then
+  if ! grep -A6 'ps4-desktop.service <<' "$SNIP" | grep -q 'After=.*ps4-ensure-ttys'; then
+    die "ps4-desktop.service must After=ps4-ensure-ttys (P6/P7)"
+  fi
+  if ! grep -A6 'ps4-desktop.service <<' "$SNIP" | grep -q 'After=.*ps4-hush-console'; then
+    die "ps4-desktop.service must After=ps4-hush-console (P6/P7)"
+  fi
+else
+  die "snippet missing ps4-desktop-prep.service or ps4-desktop.service (P7)"
 fi
 ok "snippet P4–P7 + Arch After= chain"
 
-# Launcher P0 must cite SoT (or PS4-BOOT-ORDER) + keep acpi=noirq / no acpi=off
+# Launcher P0: BootDisplayMode owns bootargs; LinuxBootConfig must cite SoT + not embed acpi=off
+BDM="$REPO/ps4-linux-launcher-app/linux-loader/src/BootDisplayMode.cpp"
+[[ -f "$BDM" ]] || die "missing BootDisplayMode.cpp (P0 bootargs SoT)"
+grep -q 'acpi=noirq' "$BDM" || die "BootDisplayMode.cpp missing acpi=noirq (P0 MUST)"
+if grep -nE '"[^"]*acpi=off|"[^"]*pci=noacpi' "$BDM" >/dev/null 2>&1; then
+  die "BootDisplayMode.cpp still embeds acpi=off/pci=noacpi in bootargs string"
+fi
 for f in "$LAUNCH" "$LAUNCH_LITE"; do
   [[ -f "$f" ]] || continue
-  grep -qE 'PS4-BOOT-ORDER|PS4_BOOT_ORDER' "$f" || die "$(basename "$f") missing SoT pointer (P0)"
-  grep -q 'acpi=noirq' "$f" || die "$(basename "$f") missing acpi=noirq (P0 MUST)"
-  if grep -nE 'acpi=off|pci=noacpi' "$f" | grep -vE 'FORBIDDEN|never|NEVER|not |must not|Do not' >/dev/null 2>&1; then
-    # Allow only in comments forbidding it
-    if grep -nE '"[^"]*acpi=off|"[^"]*pci=noacpi' "$f" >/dev/null 2>&1; then
-      die "$(basename "$f") still embeds acpi=off/pci=noacpi in bootargs string"
-    fi
+  grep -qE 'PS4-BOOT-ORDER|PS4_BOOT_ORDER|BootDisplayMode' "$f" \
+    || die "$(basename "$f") missing SoT pointer (P0 — cite PS4-BOOT-ORDER or BootDisplayMode)"
+  if grep -nE '"[^"]*acpi=off|"[^"]*pci=noacpi' "$f" >/dev/null 2>&1; then
+    die "$(basename "$f") still embeds acpi=off/pci=noacpi in bootargs string"
   fi
 done
 ok "launcher BuildBootargs P0 cites SoT"

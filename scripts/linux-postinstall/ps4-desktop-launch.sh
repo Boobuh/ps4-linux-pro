@@ -18,10 +18,12 @@ UID_U=$(id -u "$U" 2>/dev/null || echo 1000)
 UHOME=$(getent passwd "$U" | cut -d: -f6)
 [ -n "$UHOME" ] || UHOME=/home/psxita
 RT=/run/user/$UID_U
+[ -e "$HDD" ] || [ -d "$HDD" ] || mkdir -p "$HDD" >/dev/null 2>&1 || true
+: >"$LOG"
 step() { echo "desktop-launch: $*" >>"$LOG" 2>/dev/null || true; }
 
 # Serialize prep / ensure / manual (avoid dual Xorg)
-mkdir -p /run 2>/dev/null || true
+[ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
 exec 9>/run/ps4-desktop-launch.lock
 if ! flock -n 9; then
   # If desktop already up, treat as success for callers
@@ -45,7 +47,7 @@ stop_getty() {
 
 # User session env so GTK/dconf/blueman/pcmanfm work under runuser from root.
 ensure_user_runtime() {
-  mkdir -p "$RT" 2>/dev/null || true
+  [ -e "$RT" ] || [ -d "$RT" ] || mkdir -p "$RT" >/dev/null 2>&1 || true
   chown "$UID_U:$UID_U" "$RT" 2>/dev/null || true
   chmod 700 "$RT" 2>/dev/null || true
   if [ ! -S "$RT/bus" ]; then
@@ -99,7 +101,7 @@ ensure_wallpaper() {
   local cfg="$cfgdir/pcmanfm.conf"
   local items="$cfgdir/desktop-items-0.conf"
   local stock="$UHOME/.icons/jwm/wallpsxita.png"
-  mkdir -p "$cfgdir"
+  [ -e "$cfgdir" ] || [ -d "$cfgdir" ] || mkdir -p "$cfgdir" >/dev/null 2>&1 || true
 
   # Prefer existing wallpaper= from conf; else stock PSXITA (never ubuntu.png)
   local wall=""
@@ -240,18 +242,22 @@ for c in /usr/lib/Xorg /usr/lib/xorg/Xorg /usr/libexec/Xorg; do
   esac
 done
 
-# Already have a desktop? Reclaim seat + (re)start wallpaper/icons/BT helpers.
-if pgrep -x jwm >/dev/null 2>&1 || pgrep -x mate-session >/dev/null 2>&1; then
+# Already have a live desktop? Reclaim seat + (re)start wallpaper/icons/BT helpers.
+# Require Xorg + socket — orphan jwm without X is a dead desktop (ensure will relaunch).
+if pgrep -x Xorg >/dev/null 2>&1 && [ -S /tmp/.X11-unix/X0 ] \
+  && { pgrep -x jwm >/dev/null 2>&1 || pgrep -x mate-session >/dev/null 2>&1; }; then
+  stop_getty getty@tty1.service
   stop_getty getty@tty2.service
   stop_getty getty@tty3.service
   chvt 1 2>/dev/null || true
   start_session_helpers
-  step "already have WM — SUCCESS (seat + session helpers)"
+  step "already have X+WM — SUCCESS (seat + session helpers)"
   printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
   printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
   touch /run/ps4-boot-success 2>/dev/null || true
   exit 0
 fi
+
 
 step "begin xbin=$XBIN"
 

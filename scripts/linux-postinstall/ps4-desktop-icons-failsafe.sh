@@ -101,6 +101,32 @@ EOF
     || sed -i '/^\[\*\]/a show_wm_menu=0' "$ITEMS"
   # Never hide the desktop folder contents
   sed -i '/^show_desktop=/d' "$ITEMS" 2>/dev/null || true
+  # NEVER sort=mtime — that reshuffles icons after reboot/refresh (keep manual x/y)
+  python3 - "$ITEMS" <<'PY' 2>/dev/null || true
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+if not p.is_file():
+    raise SystemExit(0)
+t = p.read_text(encoding="utf-8", errors="replace")
+out = []
+seen = False
+for line in t.splitlines(True):
+    if line.startswith("sort="):
+        out.append("sort=none;\n")
+        seen = True
+    else:
+        out.append(line)
+if not seen and "[*]" in t:
+    o2 = []
+    for line in out:
+        o2.append(line)
+        if line.startswith("[*]"):
+            o2.append("sort=none;\n")
+            seen = True
+    out = o2
+p.write_text("".join(out), encoding="utf-8")
+PY
 
   # Trust every launcher so pcmanfm does not hide them as untrusted
   local f
@@ -311,6 +337,11 @@ do_watch() {
       log "watch tick=$tick RECOVER start/tray bar (jwm/tray missing)"
       ensure_jwm || log "watch ensure_jwm failed"
       cooldown=3
+    elif [[ -f /run/user/$UID_U/ps4-desktop-icon-drag.busy ]]; then
+      # Icon snap holds this while user is dragging — do NOT kill desktop mid-move
+      if [[ $((tick % 12)) -eq 0 ]]; then
+        log "watch tick=$tick defer recover — icon drag busy"
+      fi
     elif [[ $mapped -eq 0 || -z "${pids// /}" ]]; then
       log "watch tick=$tick RECOVER mapped=$mapped pids='$pids'"
       ensure_once || log "watch ensure_once failed"

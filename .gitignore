@@ -33,6 +33,9 @@ downloads/
 # Local scratch (console evidence, Cursor backups, internal runbook copy)
 tmp/
 
+# Graphify AST cache (keep graph.json / GRAPH_REPORT.md / graph.html if committed)
+graphify-out/cache/
+
 # FSELF / eboot bisect artifacts (not ship output)
 **/.ps4-linux-fself-method
 **/eboot.bin.oelf
@@ -53,3 +56,7 @@ assets/boot-splash/frames/*.fbraw
 !downloads/ps4-linux-baikal/
 !downloads/ps4-linux-baikal/overlays/
 !downloads/ps4-linux-baikal/overlays/**
+
+# Graphify local analysis scratch (keep graph.json / report / html)
+graphify-out/.graphify_*.json
+graphify-out/.graphify_root

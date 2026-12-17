@@ -85,7 +85,7 @@ for line in out.splitlines():
         continue
     wids.append(wid)
 if not wids:
-    print("dock clear", flush=True)
+    # quiet when nothing to do (was spamming watch log every 8s)
     sys.exit(0)
 d = display.Display()
 n = 0
@@ -122,6 +122,20 @@ ensure_kb_tray() {
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
     /usr/local/bin/ps4-kb-tray >/tmp/ps4-kb-tray.log 2>&1 &
   sleep 0.3
+}
+
+# Isolated mid-tray clock (own window — must NOT be JWM <Clock>)
+ensure_tray_clock() {
+  [[ -x /usr/local/bin/ps4-tray-clock || -x /usr/local/bin/ps4-tray-clock.py ]] || return 0
+  if pgrep -u "$uid" -f 'ps4-tray-clock.py' >/dev/null 2>&1; then
+    return 0
+  fi
+  runuser -u "$U" -- env DISPLAY=:0 ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} \
+    HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+    LC_TIME=uk_UA.UTF-8 \
+    /usr/local/bin/ps4-tray-clock >/tmp/ps4-tray-clock.log 2>&1 &
+  sleep 0.2
 }
 
 jwm_reload() {
@@ -165,11 +179,13 @@ if [[ "$MODE" == "watch" ]]; then
     pgrep -u "$uid" -x nm-applet >/dev/null 2>&1 && kill_legacy_applets
     clear_dock_plugs || true
     ensure_kb_tray
+    ensure_tray_clock
     if ! shortcuts_ok; then
       log "watch: restore shortcuts in jwmrc"
       ensure_shortcuts_jwmrc
       jwm_reload
       ensure_kb_tray
+      ensure_tray_clock
     fi
     sleep 8
   done
@@ -193,13 +209,14 @@ jwm_reload
 kill_legacy_applets
 clear_dock_plugs || true
 ensure_kb_tray
+ensure_tray_clock
 
 if ! pgrep -u "$uid" -f 'ps4-tray-order-lock.sh watch' >/dev/null 2>&1; then
   nohup /usr/local/sbin/ps4-tray-order-lock.sh watch >/tmp/ps4-tray-order-watch.log 2>&1 9>&- &
 fi
 
 if shortcuts_ok; then
-  log "once: OK shortcuts + language StatusIcon"
+  log "once: OK shortcuts + language StatusIcon + overlay clock"
   date +%s >"/run/user/$uid/ps4-tray-order-ok.ts" 2>/dev/null || true
   exec 9>&-
   exit 0

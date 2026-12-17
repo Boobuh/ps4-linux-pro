@@ -28,9 +28,10 @@ resolve_mode() {
 		esac
 	done
 	[ "$MODE" != "logs" ] && [ "$_anim_file" = 1 ] && MODE=animation
-	# Cmdline wins (launcher WriteBootFiles)
-	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && MODE=logs
+	# Cmdline wins (launcher WriteBootFiles). If both tokens ever appear, LOGS wins —
+	# NEVER-AGAIN: anim-last made Boot logs resolve→animation → splash hush → ~11s mute.
 	grep -q 'ps4_bootdisp=anim' /proc/cmdline 2>/dev/null && MODE=animation
+	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && MODE=logs
 	echo "$MODE"
 }
 
@@ -52,13 +53,21 @@ apply_logs() {
 	touch /run/ps4-console-live /run/ps4-splash-stop /run/ps4-splash-closed 2>/dev/null || true
 	: >/ps4hdd/system/boot/ps4-no-boot-anim 2>/dev/null || true
 	: >/data/linux/boot/ps4-no-boot-anim 2>/dev/null || true
-	[ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk || true
-	dmesg -n 6 2>/dev/null || true
-	[ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh logs || true
+	# Nazky: printk 8 (not 6) — quieter levels still look like ~11s-only HDMI text
+	[ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk || true
+	dmesg -n 8 2>/dev/null || true
 	for _v in /sys/class/vtconsole/vtcon*; do
-		[ -e "$_v/bind" ] && echo 1 >"$_v/bind" 2>/dev/null || true
+		[ -e "$_v/bind" ] || continue
+		if [ -r "$_v/name" ]; then
+			case "$(cat "$_v/name" 2>/dev/null)" in
+			*dummy*) echo 0 >"$_v/bind" 2>/dev/null || true; continue ;;
+			esac
+		fi
+		echo 1 >"$_v/bind" 2>/dev/null || true
 	done
 	echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
+	# hush logs → geom (240×67) + colored early dmesg replay
+	[ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh logs || true
 	printf 'logs:from-start\n' >/ps4hdd/system/boot/ps4-splash-handoff.txt 2>/dev/null || true
 	printf 'logs:from-start\n' >/data/linux/boot/ps4-splash-handoff.txt 2>/dev/null || true
 	command -v ps4_splash_mark_closed >/dev/null 2>&1 && ps4_splash_mark_closed "logs" || true
@@ -76,14 +85,23 @@ handoff_logs() {
 	fi
 	rm -f /run/ps4-splash.pid 2>/dev/null || true
 	for _v in /sys/class/vtconsole/vtcon*; do
-		[ -e "$_v/bind" ] && echo 1 >"$_v/bind" 2>/dev/null || true
+		[ -e "$_v/bind" ] || continue
+		if [ -r "$_v/name" ]; then
+			case "$(cat "$_v/name" 2>/dev/null)" in
+			*dummy*) echo 0 >"$_v/bind" 2>/dev/null || true; continue ;;
+			esac
+		fi
+		echo 1 >"$_v/bind" 2>/dev/null || true
 	done
 	echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
-	[ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk || true
-	dmesg -n 6 2>/dev/null || true
+	[ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk || true
+	dmesg -n 8 2>/dev/null || true
 	touch /run/ps4-console-live 2>/dev/null || true
 	: >/ps4hdd/system/boot/ps4-no-boot-anim 2>/dev/null || true
 	: >/data/linux/boot/ps4-no-boot-anim 2>/dev/null || true
+	# Consistent wrap + replay any early lines that scrolled off 80x25
+	[ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh logs || true
+	[ -x /bin/ps4-boot-log.sh ] && /bin/ps4-boot-log.sh ok "console handoff (logs mode)" || true
 	printf 'logs:from-start\n' >/ps4hdd/system/boot/ps4-splash-handoff.txt 2>/dev/null || true
 	printf 'logs:from-start\n' >/data/linux/boot/ps4-splash-handoff.txt 2>/dev/null || true
 	persist_mode logs

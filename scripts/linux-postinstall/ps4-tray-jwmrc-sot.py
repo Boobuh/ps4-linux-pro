@@ -51,6 +51,7 @@ BUTTONS_BEGIN = "<!-- PS4-TRAY-SHORTCUTS-BEGIN -->"
 BUTTONS_END = "<!-- PS4-TRAY-SHORTCUTS-END -->"
 LOCK_LINE = "       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;\n"
 KB_TRAY_LINE = "       /usr/local/bin/ps4-kb-tray &amp;\n"
+CLOCK_LINE = "       /usr/local/bin/ps4-tray-clock &amp;\n"
 
 
 def load_enabled_lr() -> list[tuple[str, str, str]]:
@@ -137,26 +138,50 @@ def patch(text: str) -> str:
     shortcuts_then_dock = block + "        <Dock/>\n"
     t = re.sub(r"[ \t]*<Dock\s*/>\s*", "", t)
     t = re.sub(r"[ \t]*<Dock\b[^>]*>\s*</Dock>\s*", "", t)
+    # Drop orphan TrayButtons/Dock pasted after </JWM> (old sot bug when no <Clock>)
+    t = re.sub(r"</JWM>\s*.*$", "</JWM>\n", t, count=1, flags=re.S)
 
-    if re.search(r"</Clock>", t):
+    # Prefer insert after overlay-clock spacer, else after JWM Clock, else before </Tray>
+    inserted = False
+    if "PS4-TRAY-CLOCK-END" in t:
+        t2, n = re.subn(
+            r"(<!-- PS4-TRAY-CLOCK-END -->\s*(?:<Spacer\s*/>\s*)?)",
+            r"\1" + shortcuts_then_dock,
+            t,
+            count=1,
+        )
+        if n:
+            t, inserted = t2, True
+    if not inserted and re.search(r"</Clock>", t):
         if re.search(r"</Clock>\s*<Spacer\s*/>", t):
-            t = re.sub(
+            t, n = re.subn(
                 r"(</Clock>\s*<Spacer\s*/>)",
                 r"\1\n" + shortcuts_then_dock.rstrip("\n"),
                 t,
                 count=1,
             )
         else:
-            t = re.sub(
+            t, n = re.subn(
                 r"(</Clock>)",
                 r"\1\n" + shortcuts_then_dock.rstrip("\n"),
                 t,
                 count=1,
             )
-    else:
-        t = t + "\n" + shortcuts_then_dock
+        inserted = n > 0
+    if not inserted:
+        t2, n = re.subn(
+            r"(</Tray>)",
+            shortcuts_then_dock + r"\1",
+            t,
+            count=1,
+        )
+        if n:
+            t = t2
+        else:
+            # last resort — still never after </JWM>
+            t = t.replace("</JWM>", shortcuts_then_dock + "</JWM>", 1)
 
-    # Startup: order-lock + language StatusIcon
+    # Startup: order-lock + language StatusIcon + overlay clock
     if "ps4-tray-order-lock.sh" not in t and "<StartupCommand>" in t:
         t = t.replace("</StartupCommand>", LOCK_LINE + "    </StartupCommand>", 1)
     t = re.sub(
@@ -172,6 +197,13 @@ def patch(text: str) -> str:
     )
     if language_enabled(items) and "<StartupCommand>" in t and "ps4-kb-tray &amp;" not in t:
         t = t.replace("</StartupCommand>", KB_TRAY_LINE + "    </StartupCommand>", 1)
+    t = re.sub(
+        r"[ \t]*/usr/local/bin/ps4-tray-clock(?:\.py)?[ \t]*&amp;[ \t]*\n",
+        "",
+        t,
+    )
+    if "<StartupCommand>" in t and "ps4-tray-clock &amp;" not in t:
+        t = t.replace("</StartupCommand>", CLOCK_LINE + "    </StartupCommand>", 1)
 
     return t
 

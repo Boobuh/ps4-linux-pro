@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Disk space
+Name[uk]=Місце на диску
+Comment=Real Arch / HDD capacity (not PCManFM folder size sums)
+Comment[uk]=Реальний розмір Arch / HDD (не сума файлів у Властивостях)
+Exec=/usr/local/bin/ps4-disk-space
+Icon=drive-harddisk
+Categories=System;Utility;
+Terminal=false

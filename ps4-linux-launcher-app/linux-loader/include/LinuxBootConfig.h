@@ -40,6 +40,8 @@ struct LinuxBootConfig {
   bool Save() const;
   /// `boot` | `install` | `reinstall` — read by initramfs / install-HDD.
   bool WriteLaunchIntent(const char *intent) const;
+  /// Arm one-shot offline expand before mount (increase only — never shrink).
+  bool WriteGrowPartitionFlag(int currentGb, int targetGb) const;
   bool WriteDistroMarkers() const;
   bool WriteBootFiles() const;
   std::string ResolvePayloadPath() const;

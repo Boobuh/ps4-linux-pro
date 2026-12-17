@@ -49,8 +49,10 @@ std::string CommonBootargsBase() {
 std::string CmdlineSuffix(BootDisplayMode mode) {
   switch (mode) {
   case BootDisplayMode::HdmiLogs:
-    // Own file: logs policy — console from t=0. Do not share anim quiet/defer knobs.
-    return " ps4_bootdisp=logs vt.global_cursor_default=1 loglevel=6";
+    // Own file: logs policy. Ring buffer from t=0 (loglevel=6); HDMI paint waits for
+    // amdgpu fbcon then ps4-boot-log.sh start-logs replays dmesg (Baikal ~11s blind).
+    // Do not share anim quiet/defer knobs. scrollback keeps lines after paint.
+    return " ps4_bootdisp=logs vt.global_cursor_default=1 loglevel=6 fbcon=scrollback:1024k";
   case BootDisplayMode::Animation:
   default:
     // Own file: animation policy — splash owns HDMI. Tune fps/frames elsewhere.

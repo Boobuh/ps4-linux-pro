@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Middle tray clock: Ukrainian (LC_TIME=uk_UA) + fancy display font via TrayStyle.
-# JWM 2.3.7: <Font> inside <Clock> is invalid — Clock uses TrayStyle font.
-# TaskListStyle keeps DejaVu for readable window titles.
+# Mid-tray clock: Ukrainian LC_TIME + Yeseva One via OVERLAY (ps4-tray-clock).
+# NEVER installs JWM <Clock> — that redraws the whole tray every second and
+# makes TaskList (Pcmanfm) blink (NEVER-AGAIN 2026-12-17).
 set -euo pipefail
 U="${SUDO_USER:-psxita}"
 H=$(getent passwd "$U" 2>/dev/null | cut -d: -f6)
@@ -17,11 +17,9 @@ for d in \
   ls "$d"/*.ttf >/dev/null 2>&1 && REPO_FONTS=$d && break
 done
 FONT_DIR=/usr/local/share/fonts/ps4-tray-clock
-# Yeseva One = ornate display with full Cyrillic (true Latin blackletter lacks UA glyphs)
-# Size 21 = prior live 16 + ~30%
 FONT_SPEC="Yeseva One-21"
 
-echo "=== enable-tray-clock-uk-gothic $(date -Is 2>/dev/null || date) ==="
+echo "=== enable-tray-clock-uk-gothic (overlay) $(date -Is 2>/dev/null || date) ==="
 
 install -d "$FONT_DIR"
 if [[ -n "$REPO_FONTS" ]]; then
@@ -33,6 +31,12 @@ fc-list | grep -qi 'Yeseva One' || {
   echo "FAIL: Yeseva One not in fontconfig" >&2
   exit 1
 }
+
+# Install overlay
+install -m 755 "$SCRIPT_DIR/ps4-tray-clock.py" /usr/local/bin/ps4-tray-clock.py
+printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 /usr/local/bin/ps4-tray-clock.py "$@"' \
+  >/usr/local/bin/ps4-tray-clock
+chmod 755 /usr/local/bin/ps4-tray-clock
 
 XP="$H/.xprofile"
 touch "$XP"
@@ -51,15 +55,29 @@ from pathlib import Path
 import re
 p = Path("$JWMRC")
 t = p.read_text(encoding="utf-8", errors="replace")
-# Remove illegal Clock/Font children (JWM 2.3.7)
-t = re.sub(r"(<Clock\b[^>]*>)\s*<Font>[^<]*</Font>\s*", r"\1", t)
-t = re.sub(
-    r"<Clock\b[^>]*>.*?</Clock>",
-    '<Clock format="%A  %d %B %Y   %H:%M:%S"><Button mask="123">exec:xclock</Button></Clock>',
-    t,
-    count=1,
-    flags=re.S,
+# Remove JWM Clock entirely
+t = re.sub(r"[ \t]*<Clock\b[^>]*>.*?</Clock>\s*", "", t, flags=re.S)
+slot = (
+    "        <!-- PS4-TRAY-CLOCK-BEGIN -->\n"
+    "        <Spacer width=\"420\"/>\n"
+    "        <!-- PS4-TRAY-CLOCK-END -->\n"
 )
+if "PS4-TRAY-CLOCK-BEGIN" not in t:
+    t2, n = re.subn(
+        r"(<TaskList[^/]*/>\s*<Spacer\s*/>\s*)",
+        r"\1" + slot,
+        t,
+        count=1,
+        flags=re.S,
+    )
+    t = t2 if n else t
+if "ps4-tray-clock" not in t:
+    t = t.replace(
+        "/usr/local/bin/ps4-kb-tray &amp;",
+        "/usr/local/bin/ps4-kb-tray &amp;\n       /usr/local/bin/ps4-tray-clock &amp;",
+        1,
+    )
+# TrayStyle keeps gothic for any remaining tray labels; TaskList stays DejaVu
 spec = "$FONT_SPEC"
 def traystyle(m):
     block = m.group(0)
@@ -80,18 +98,24 @@ for a in "$H/.Xauthority" /tmp/serverauth.*; do
   break
 done
 
-if pgrep -u "$U" -x jwm >/dev/null 2>&1; then
-  runuser -u "$U" -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} HOME="$H" \
-    jwm -exit >/dev/null 2>&1 || true
-  sleep 1
-  pgrep -u "$U" -x jwm >/dev/null 2>&1 && kill -9 $(pgrep -u "$U" -x jwm) || true
-  sleep 0.4
-fi
+# Restart overlay only (do not thrash jwm unless Clock still present)
+pkill -u "$U" -f 'ps4-tray-clock.py' 2>/dev/null || true
+sleep 0.2
 runuser -u "$U" -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} HOME="$H" \
-  LANG="${LANG:-en_US.UTF-8}" LC_TIME=uk_UA.UTF-8 \
-  /usr/bin/jwm >/tmp/jwm-uk-clock.log 2>&1 &
-sleep 2
-pgrep -u "$U" -x jwm >/dev/null && echo "OK — clock Ukrainian + $FONT_SPEC" || {
-  echo "FAIL jwm" >&2
+  LANG="${LANG:-uk_UA.UTF-8}" LC_TIME=uk_UA.UTF-8 \
+  /usr/local/bin/ps4-tray-clock >/tmp/ps4-tray-clock.log 2>&1 &
+sleep 0.5
+
+if grep -q '<Clock' "$JWMRC"; then
+  echo "WARN: jwmrc still has <Clock> — soft-reload jwm to drop it"
+  if pgrep -u "$U" -x jwm >/dev/null 2>&1; then
+    runuser -u "$U" -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} HOME="$H" \
+      jwm -restart >/tmp/ps4-jwm-clock-overlay.log 2>&1 || true
+    sleep 2
+  fi
+fi
+
+pgrep -u "$U" -f 'ps4-tray-clock.py' >/dev/null && echo "OK — overlay clock + $FONT_SPEC" || {
+  echo "FAIL overlay clock" >&2
   exit 1
 }

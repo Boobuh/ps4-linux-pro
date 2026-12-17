@@ -1,14 +1,16 @@
 [Unit]
-Description=PS4 desktop ensure retries until X+jwm up
+Description=PS4 desktop ensure — boot passes + continuous restore
 
 [Timer]
-# Early + late passes — covers slow HDD / I/O settle after switch_root
-OnBootSec=20s
-OnBootSec=45s
+# Early boot passes — covers slow HDD / I/O settle after switch_root
+OnBootSec=15s
+OnBootSec=40s
 OnBootSec=90s
 OnBootSec=3min
-OnBootSec=5min
-AccuracySec=5s
+# Forever: after each ensure run finishes, wait then re-check.
+# NEVER-AGAIN 2026-12-17: OnBootSec-only (last @5min) left X dead with no relaunch.
+OnUnitInactiveSec=45s
+AccuracySec=10s
 Persistent=false
 Unit=ps4-desktop-ensure.service
 

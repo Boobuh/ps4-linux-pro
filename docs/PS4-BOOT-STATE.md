@@ -14,6 +14,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | What | Evidence / how |
 |------|----------------|
 | HDMI desktop (X + jwm) | Lightshot; root `/usr/lib/Xorg :0 vt1` + `jwm` as `psxita` via `ps4-desktop-launch.sh` |
+| Continuous desktop restore | `ps4-desktop-ensure.timer` `OnUnitInactiveSec=45s` + getty `Restart=no`/`TTYVTDisallocate=no`; soft-hold tty1/2/3 while X up (2026-12-17 — fixes mid-session VT_ACTIVATE death with no relaunch) |
 | PSXITA wallpaper + Desktop icons | `wallpsxita.png` via pcmanfm; **never** force `ubuntu.png`; `ensure_desktop_icons` re-trusts `~/Desktop/*.desktop` after X relaunch (2026-12-16) |
 | Arch/PS4 logo wallpapers (optional) | `~/.icons/jwm/wall-ps4-arch-{blue,purple,gold,red}.png` + `/usr/share/backgrounds/ps4-arch/` (spinner-free; 2026-12-16) |
 | USB combo dock KB/mouse (`0513:0318`) | Physical input after clean Boot; X holds `/dev/input/event3`+`event4` |
@@ -42,6 +43,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Boot display: two products | `BootDisplayMode` + `ps4-boot-display.sh` — **HdmiLogs** vs **Animation** isolated (cmdline/UI/init); anim tuning stays in splash only (2026-12-16) |
 | Anim smoothness | GIF = Mac source only; boot paints **fbraw**. Animator is a **bg worker** (high ionice/nice); preload is **async** so spinner never stalls on “waiting for disk…”. Never paint from `/ps4hdd` mid-spin (2026-12-17) |
 | Anim ≠ logs on HDMI | `ps4-hush-console.sh printk` must **not** mean logs (that rebound vtcon mid-anim). Anim = printk 0 + vtcon unbound; logs product gets full-width `stty cols 240` (2026-12-17) |
+| Boot logs readability | Match **Nazky stock**: logs mode = `printk 8` + keep console visible + Nazky `>>>` einfo (not our old printk 0). Plus geom/wrap/colors + dmesg replay after fbcon. How-to: [`PS4-BOOT-LOGS.md`](PS4-BOOT-LOGS.md) (2026-12-17) |
 | Tray KB switcher EN/UA | JWM icon-only **48×48** bold white EN/UA (no keyboard glyph); menu English US + Ukrainian only (2026-12-16) |
 | Tray LAN (wired) icon | White RJ45 art; **TrayButton shortcut** (instant) → nm-connection-editor; SoT order …\|lan\|wifi\|… (2026-12-17) |
 | Tray icons = shortcuts | Locked tray is JWM `TrayButton` + `ps4-tray-shortcut.sh` — not Dock StatusIcon processes; no multi-attempt embed (2026-12-17) |
@@ -59,6 +61,8 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | `systemd.unified_cgroup_hierarchy=0` / cgroupv1 cmdline | No-signal + hard freeze after `switch_root` |
 | `ps4-startx.service` with `Conflicts=getty` | HDMI blank + hard freeze |
 | Bare `exec startx` from getty profile | getty start-limit → black HDMI |
+| Ensure timer **OnBootSec-only** (stops after ~5min) | X can die mid-session (`VT_ACTIVATE`) with SSH up and no relaunch (2026-12-17) — use `OnUnitInactiveSec` continuous |
+| getty@tty1 `Restart=always` + `TTYVTDisallocate=yes` under live X | VT thrash / seat fight → X dies; override must be `Restart=no` + `TTYVTDisallocate=no` while desktop owns vt1 |
 | `runuser`/user `startx` without root X on vt1 | DRM “Unable to retrieve master” |
 | Bind **dummy** vtcon | Black HDMI while Arch/SSH still alive |
 | `runuser` jwm **without** user `XDG_RUNTIME_DIR` + dbus | Black desktop, no icons; blueman/nm-applet die on `/run/user/0` |

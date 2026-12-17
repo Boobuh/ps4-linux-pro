@@ -187,6 +187,41 @@ void LinuxLoaderView::SeedManualArchGbText(int gb) {
   m_ManualArchGbFresh = true;
 }
 
+int LinuxLoaderView::ActiveSlotCurrentGb() const {
+  if (!m_Install.IsReady()) {
+    return 0;
+  }
+  const int slotGb = (m_Config.activeSlot == DistroKind::Ubuntu) ? m_Install.disk.UbuntuLogicalGbCeil()
+                                                                 : m_Install.disk.ArchLogicalGbCeil();
+  if (slotGb > 0) {
+    return slotGb;
+  }
+  return m_Install.archImgSizeGb > 0 ? m_Install.archImgSizeGb : 0;
+}
+
+int LinuxLoaderView::MinAllowedArchGb() const {
+  const int curGb = ActiveSlotCurrentGb();
+  if (m_Install.IsReady() && curGb > LinuxBootConfig::kArchGbMin) {
+    return curGb;
+  }
+  return LinuxBootConfig::kArchGbMin;
+}
+
+int LinuxLoaderView::MaxAllowedArchGb() const {
+  const int minGb = MinAllowedArchGb();
+  int maxGb = LinuxBootConfig::kArchGbMax;
+  const int freeGb = m_Install.disk.FreeGbFloor();
+  if (freeGb >= 0) {
+    const int curGb = ActiveSlotCurrentGb();
+    const int headroom = freeGb > 10 ? (freeGb - 10) : 0;
+    const int byDisk = (m_Install.IsReady() && curGb > 0) ? (curGb + headroom) : headroom;
+    if (byDisk < maxGb) {
+      maxGb = byDisk;
+    }
+  }
+  return maxGb < minGb ? minGb : maxGb;
+}
+
 void LinuxLoaderView::SyncManualArchGbFromText() {
   if (m_ManualArchGbText.empty()) {
     m_ManualArchGb = 0;
@@ -436,12 +471,25 @@ void LinuxLoaderView::BuildMenuLine(int index, bool selected, std::string &outLi
     return;
   }
   case MainMenuAction::InstallGb: {
-    title = "Install partition size";
+    const int curGb = ActiveSlotCurrentGb();
     const int freeGb = m_Install.disk.FreeGbFloor();
-    if (freeGb >= 0) {
-      std::snprintf(detail, sizeof(detail), " — %d GB (HDD free %d GB)", m_Config.archGb, freeGb);
+    if (m_Install.IsReady() && curGb > 0 && m_Config.archGb > curGb) {
+      title = "Partition size (grow on boot)";
+      std::snprintf(detail, sizeof(detail), " — %d → %d GB (+%d GB)", curGb, m_Config.archGb, m_Config.archGb - curGb);
+    } else if (m_Install.IsReady() && curGb > 0) {
+      title = "Partition size (grow only)";
+      if (freeGb >= 0) {
+        std::snprintf(detail, sizeof(detail), " — %d GB (HDD free %d GB)", curGb, freeGb);
+      } else {
+        std::snprintf(detail, sizeof(detail), " — %d GB", curGb);
+      }
     } else {
-      std::snprintf(detail, sizeof(detail), " — %d GB", m_Config.archGb);
+      title = "Install partition size";
+      if (freeGb >= 0) {
+        std::snprintf(detail, sizeof(detail), " — %d GB (HDD free %d GB)", m_Config.archGb, freeGb);
+      } else {
+        std::snprintf(detail, sizeof(detail), " — %d GB", m_Config.archGb);
+      }
     }
     outLine = std::string(title) + detail;
     return;
@@ -683,22 +731,41 @@ int LinuxLoaderView::UpdateSubScreen() {
       }
     }
     // DualShock: Left/Right. TV remote: Up/Down (Left/Right are OK/Back on Bravia).
+    const int minGb = MinAllowedArchGb();
+    const int maxGb = MaxAllowedArchGb();
     if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_LEFT) ||
         m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_DOWN)) {
-      m_ManualArchGb = LinuxBootConfig::ClampArchGb(m_ManualArchGb - 10);
+      int nextGb = m_ManualArchGb - 10;
+      if (nextGb < minGb) {
+        nextGb = minGb;
+      }
+      m_ManualArchGb = LinuxBootConfig::ClampArchGb(nextGb);
       SeedManualArchGbText(m_ManualArchGb);
       m_ManualArchGbFresh = true;
     }
     if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_RIGHT) ||
         m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_UP)) {
-      m_ManualArchGb = LinuxBootConfig::ClampArchGb(m_ManualArchGb + 10);
+      int nextGb = m_ManualArchGb + 10;
+      if (nextGb > maxGb) {
+        nextGb = maxGb;
+      }
+      m_ManualArchGb = LinuxBootConfig::ClampArchGb(nextGb);
       SeedManualArchGbText(m_ManualArchGb);
       m_ManualArchGbFresh = true;
     }
     if (m_App->Ctrl->GetMenuConfirmPressed()) {
       SyncManualArchGbFromText();
-      m_Config.archGb = LinuxBootConfig::ClampArchGb(m_ManualArchGb);
-      PersistConfigChoice("Install size saved");
+      int chosen = LinuxBootConfig::ClampArchGb(m_ManualArchGb);
+      if (chosen < minGb) {
+        chosen = minGb;
+      }
+      if (chosen > maxGb) {
+        chosen = maxGb;
+      }
+      m_Config.archGb = chosen;
+      PersistConfigChoice(m_Install.IsReady() && chosen > ActiveSlotCurrentGb()
+                              ? "Partition grow armed for next boot"
+                              : "Install size saved");
       LeaveSubScreen();
       m_App->Ctrl->ConsumeMenuConfirm();
     }
@@ -766,15 +833,36 @@ int LinuxLoaderView::UpdateSubScreen() {
   }
 
   if (m_SubScreen == SubScreen::PickInstallGb) {
+    const int curGb = ActiveSlotCurrentGb();
+    const int minGb = MinAllowedArchGb();
+    const int maxGb = MaxAllowedArchGb();
     if (m_PickerSelected == kArchPickerCustomIndex) {
-      SeedManualArchGbText(m_Config.archGb);
+      int seedGb = m_Config.archGb;
+      if (seedGb < minGb) {
+        seedGb = minGb;
+      }
+      if (seedGb > maxGb) {
+        seedGb = maxGb;
+      }
+      SeedManualArchGbText(seedGb);
       m_SubScreen = SubScreen::AdjustInstallGb;
       m_App->Ctrl->SetTextEntryMode(true);
       ResetSelectionHighlight();
       return 0;
     }
-    m_Config.archGb = kArchPresets[m_PickerSelected];
-    PersistConfigChoice("Install size saved");
+    const int preset = kArchPresets[m_PickerSelected];
+    if (preset < minGb) {
+      m_Status = "Cannot shrink existing partition — choose a larger size";
+      return 0;
+    }
+    if (preset > maxGb) {
+      m_Status = "Not enough free HDD space for that size (10 GB headroom kept)";
+      return 0;
+    }
+    m_Config.archGb = preset;
+    PersistConfigChoice(m_Install.IsReady() && curGb > 0 && preset > curGb
+                            ? "Partition grow armed for next boot"
+                            : "Install size saved");
     LeaveSubScreen();
     return 0;
   }
@@ -838,9 +926,17 @@ int LinuxLoaderView::RenderSubScreen() {
                             titleC);
     char line[96];
     const char *shown = m_ManualArchGbText.empty() ? "_" : m_ManualArchGbText.c_str();
-    const int willSave = LinuxBootConfig::ClampArchGb(m_ManualArchGb);
-    std::snprintf(line, sizeof(line), "Partition: %s GB  → save %d (min %d–%d)", shown, willSave,
-                  LinuxBootConfig::kArchGbMin, LinuxBootConfig::kArchGbMax);
+    const int minGb = MinAllowedArchGb();
+    const int maxGb = MaxAllowedArchGb();
+    int willSave = LinuxBootConfig::ClampArchGb(m_ManualArchGb);
+    if (willSave < minGb) {
+      willSave = minGb;
+    }
+    if (willSave > maxGb) {
+      willSave = maxGb;
+    }
+    std::snprintf(line, sizeof(line), "Partition: %s GB  → save %d (%d–%d GB%s)", shown, willSave, minGb, maxGb,
+                  m_Install.IsReady() && ActiveSlotCurrentGb() > 0 ? ", grow only" : "");
     drawMenuRow(m_App->Graph, m_App->Res, BORDER_X, 160, menuW, line, true, hi, dim);
     drawHintRow(m_App->Graph, m_App->Res, BORDER_X, 240, menuW, "USB KB: type digits · Backspace delete", dim);
     drawHintRow(m_App->Graph, m_App->Res, BORDER_X, 240 + PS4LINUX_HINT_ROW_H + PS4LINUX_MENU_ROW_GAP, menuW,
@@ -958,10 +1054,26 @@ int LinuxLoaderView::RenderSubScreen() {
       std::snprintf(label, sizeof(label), "%s", i == 0 ? "psxitarch (Arch.img)" : "ubuntu (Ubuntu.img)");
     } else if (m_SubScreen == SubScreen::PickInstallGb) {
       const int freeGb = m_Install.disk.FreeGbFloor();
+      const int curGb = ActiveSlotCurrentGb();
+      const int minGb = MinAllowedArchGb();
+      const int maxGb = MaxAllowedArchGb();
       if (i == kArchPickerCustomIndex) {
-        std::snprintf(label, sizeof(label), "Custom — type GB or ±10 (min %d)", LinuxBootConfig::kArchGbMin);
-      } else if (freeGb >= 0 && kArchPresets[i] > freeGb) {
-        std::snprintf(label, sizeof(label), "%d GB — needs more free (have %d)", kArchPresets[i], freeGb);
+        if (m_Install.IsReady() && curGb > 0) {
+          std::snprintf(label, sizeof(label), "Custom — type GB or ±10 (grow only: %d–%d GB)", minGb, maxGb);
+        } else {
+          std::snprintf(label, sizeof(label), "Custom — type GB or ±10 (min %d)", LinuxBootConfig::kArchGbMin);
+        }
+      } else if (m_Install.IsReady() && curGb > 0 && kArchPresets[i] < curGb) {
+        std::snprintf(label, sizeof(label), "%d GB — cannot shrink (current %d GB)", kArchPresets[i], curGb);
+      } else if (m_Install.IsReady() && curGb > 0 && kArchPresets[i] == curGb) {
+        std::snprintf(label, sizeof(label), "%d GB (current — no change)", kArchPresets[i]);
+      } else if (kArchPresets[i] > maxGb) {
+        const int needAdd = (m_Install.IsReady() && curGb > 0) ? (kArchPresets[i] - curGb) : kArchPresets[i];
+        std::snprintf(label, sizeof(label), "%d GB — needs +%d GB free (have %d)", kArchPresets[i], needAdd,
+                      freeGb >= 0 ? freeGb : 0);
+      } else if (m_Install.IsReady() && curGb > 0 && kArchPresets[i] > curGb) {
+        std::snprintf(label, sizeof(label), "%d GB (+%d GB grow on next boot)", kArchPresets[i],
+                      kArchPresets[i] - curGb);
       } else {
         std::snprintf(label, sizeof(label), "%d GB%s", kArchPresets[i],
                       kArchPresets[i] == LinuxBootConfig::kArchGbDefault ? " (default)" : "");
@@ -1139,6 +1251,18 @@ bool LinuxLoaderView::LaunchLinuxPayload(LaunchIntent intent) {
   }
 
   m_LaunchPhaseLine = "Writing launch intent and boot files…";
+  if (intent == LaunchIntent::Boot && m_Install.IsReady()) {
+    const int curGb = ActiveSlotCurrentGb();
+    if (curGb > 0 && m_Config.archGb > curGb) {
+      char growLine[128];
+      std::snprintf(growLine, sizeof(growLine), "Arming offline partition grow (%d → %d GB) + boot files…", curGb,
+                    m_Config.archGb);
+      m_LaunchPhaseLine = growLine;
+    }
+    (void)m_Config.WriteGrowPartitionFlag(curGb, m_Config.archGb);
+  } else {
+    (void)m_Config.WriteGrowPartitionFlag(0, 0);
+  }
   if (!m_Config.WriteLaunchIntent(intentTok)) {
     APP_LOG_WARN("LaunchLinux: launch intent write failed (continuing)");
   }

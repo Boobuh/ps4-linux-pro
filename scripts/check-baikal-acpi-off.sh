@@ -5,7 +5,7 @@
 # ACPI_MTX_Tables spam: REQUIRED acpi=noirq — skips ACPI PCI IRQ (_PRT) path that
 # prints AE_BAD_PARAMETER Mutex [ACPI_MTX_Tables] after "can't find IRQ for PCI INT".
 #
-# Also: amdgpu.dpm=0 + clocksource=tsc; logs splash-first must use fbcon=defer.
+# Also: amdgpu.dpm=0 + clocksource=tsc; logs must NOT use anim fbcon=defer.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 fail=0
@@ -104,10 +104,18 @@ if [[ -f "$BA" ]]; then
     echo "FAIL: bootargs.txt still has drm.edid_firmware= (blanked HDMI)"
     fail=1
   fi
-  # Splash-then-logs intentionally uses quiet+fbcon=defer until P5 handoff.
-  if grep -q 'ps4_bootdisp=logs' "$BA" && ! grep -q 'fbcon=defer' "$BA"; then
-    echo "FAIL: logs bootargs must include fbcon=defer (splash-first)"
-    fail=1
+  # NEVER-AGAIN: logs must NOT use anim's quiet/fbcon=defer (that recreates ~11s mute).
+  # Anim product owns defer; Boot logs = scrollback + loglevel=6 (Nazky / BootDisplayMode).
+  if grep -q 'ps4_bootdisp=logs' "$BA"; then
+    if grep -q 'fbcon=defer' "$BA"; then
+      echo "FAIL: logs bootargs must NOT include fbcon=defer (anim-only; stomps early HDMI text)"
+      fail=1
+    elif ! grep -q 'fbcon=scrollback' "$BA"; then
+      echo "FAIL: logs bootargs missing fbcon=scrollback (Boot logs SoT)"
+      fail=1
+    else
+      echo "OK logs bootargs (no defer, has scrollback)"
+    fi
   fi
 fi
 
