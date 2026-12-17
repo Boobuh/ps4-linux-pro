@@ -5,6 +5,7 @@
 #  - do NOT systemctl mask getty@tty* — only stop while X owns vt1
 #  - finite OnBootSec-only timer → X can die at ~7min with no relaunch (2026-12-17)
 #  - getty@tty1 Restart=always + TTYVTDisallocate fighting root X → VT_ACTIVATE death
+#  - wait forever on desktop-launch (icons/bluetoothctl hang) → TV stuck on console logs (2026-12-18)
 # PS4_SUDO_ELEVATE
 [[ "$(id -u)" -eq 0 ]] || exec /usr/bin/sudo -n /bin/bash "$0" "$@"
 set +e
@@ -16,7 +17,7 @@ OK_STAMP=/run/ps4-desktop-ensure-ok
 step() { echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] desktop-ensure: $*" >>"$LOG" 2>/dev/null || true; }
 
 # Serialize against prep/timer/manual races
-mkdir -p /run 2>/dev/null || true
+[ -e /run ] || mkdir -p /run >/dev/null 2>&1 || true
 exec 9>"$LOCK"
 if ! flock -n 9; then
   step "another launch in progress — skip"
@@ -50,7 +51,7 @@ ensure_getty_guardrail() {
   local f=$d/override.conf
   local ag=/sbin/agetty
   [ -x /usr/bin/agetty ] && ag=/usr/bin/agetty
-  mkdir -p "$d" 2>/dev/null || true
+  [ -e "$d" ] || mkdir -p "$d" 2>/dev/null || true
   if [ ! -f "$f" ] || ! grep -q 'TTYVTDisallocate=no' "$f" 2>/dev/null \
     || ! grep -q 'Restart=no' "$f" 2>/dev/null; then
     cat >"$f" <<EOF
@@ -106,33 +107,61 @@ fi
 rm -f "$OK_STAMP" 2>/dev/null || true
 hold_gettys
 
+# Clear helpers that previously hung launch (leave X alone until we decide to reset)
+pkill -f 'ps4-desktop-icons-failsafe' 2>/dev/null || true
+pkill -f 'bluetoothctl' 2>/dev/null || true
+
 # Partial desktop: X without WM, or orphan WM / stale socket → clean slate for launch
+# Rate-limit hard resets (HDMI clock-recovery storms when X is killed too often).
+RESET_STAMP=/run/ps4-desktop-ensure-last-reset
+now=$(date +%s 2>/dev/null || echo 0)
+last_reset=0
+[ -f "$RESET_STAMP" ] && last_reset=$(cat "$RESET_STAMP" 2>/dev/null || echo 0)
 if pgrep -x Xorg >/dev/null 2>&1 \
   || pgrep -x jwm >/dev/null 2>&1 \
   || pgrep -x mate-session >/dev/null 2>&1 \
   || [ -S /tmp/.X11-unix/X0 ] || [ -e /tmp/.X0-lock ]; then
-  step "partial/dead desktop — resetting X/WM for relaunch"
-  for p in $(pidof Xorg startx xinit mate-session mate-panel jwm pcmanfm 2>/dev/null); do
-    kill -9 "$p" 2>/dev/null || true
-  done
-  rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 2>/dev/null || true
-  sleep 1
+  if [ $((now - last_reset)) -lt 45 ] 2>/dev/null; then
+    step "partial desktop but reset cooldown (${now}-${last_reset}s) — skip kill, try launch only"
+  else
+    step "partial/dead desktop — resetting X/WM for relaunch"
+    echo "$now" >"$RESET_STAMP" 2>/dev/null || true
+    for p in $(pidof Xorg startx xinit mate-session mate-panel jwm pcmanfm 2>/dev/null); do
+      kill -9 "$p" 2>/dev/null || true
+    done
+    rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 2>/dev/null || true
+    sleep 1
+  fi
 fi
 
-step "desktop missing — launching"
+step "desktop missing — launching (bounded 90s)"
+rc=1
+LAUNCH_BIN=
 if [ -x /usr/local/sbin/ps4-desktop-launch.sh ]; then
-  /usr/local/sbin/ps4-desktop-launch.sh >>"$LOG" 2>&1
-  rc=$?
+  LAUNCH_BIN=/usr/local/sbin/ps4-desktop-launch.sh
 elif [ -x "$HDD/ps4-desktop-launch.sh" ]; then
-  bash "$HDD/ps4-desktop-launch.sh" >>"$LOG" 2>&1
-  rc=$?
+  LAUNCH_BIN=$HDD/ps4-desktop-launch.sh
 else
   step "MISSING ps4-desktop-launch.sh"
   exit 1
 fi
+if command -v timeout >/dev/null 2>&1; then
+  timeout 90 bash "$LAUNCH_BIN" >>"$LOG" 2>&1
+  rc=$?
+else
+  bash "$LAUNCH_BIN" >>"$LOG" 2>&1
+  rc=$?
+fi
+if [ "$rc" = 124 ]; then
+  step "WARN launch timed out at 90s — killing stuck helpers"
+  pkill -f 'ps4-desktop-icons-failsafe' 2>/dev/null || true
+  pkill -f 'bluetoothctl' 2>/dev/null || true
+  pkill -f 'ps4-desktop-launch.sh' 2>/dev/null || true
+fi
 
 if desktop_up; then
   hold_gettys
+  chvt 1 2>/dev/null || true
   date +%s >"$OK_STAMP" 2>/dev/null || true
   step "SUCCESS after launch rc=$rc"
   exit 0

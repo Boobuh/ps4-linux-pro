@@ -1,19 +1,22 @@
 #ifndef APP_FILE_LOG_H
 #define APP_FILE_LOG_H
 
+#include "Ps4Log.h"
+
+/**
+ * Session helpers. All APP_LOG_* macros come from Ps4Log.h and append to the
+ * unified boot SoT (ps4-boot.log) with stage=app.
+ */
 class AppFileLog {
 public:
   static void InitSession();
+  static const char *LogPath();
+
+  /* Kept for any direct call sites — forward to Ps4Log */
   static void Info(const char *p_Format, ...);
   static void Warn(const char *p_File, int p_Line, const char *p_Format, ...);
   static void Error(const char *p_File, int p_Line, const char *p_Format, ...);
   static void ErrorErrno(const char *p_File, int p_Line, const char *p_Context, int p_Errno);
-  static const char *LogPath();
 };
-
-#define APP_LOG_INFO(...) AppFileLog::Info(__VA_ARGS__)
-#define APP_LOG_WARN(...) AppFileLog::Warn(__FILE__, __LINE__, __VA_ARGS__)
-#define APP_LOG_ERROR(...) AppFileLog::Error(__FILE__, __LINE__, __VA_ARGS__)
-#define APP_LOG_ERRNO(ctx, err) AppFileLog::ErrorErrno(__FILE__, __LINE__, (ctx), (err))
 
 #endif

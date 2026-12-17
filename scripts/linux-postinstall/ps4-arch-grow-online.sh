@@ -11,7 +11,7 @@ set -euo pipefail
 IMG=/ps4hdd/home/Arch.img
 LOOP=/dev/loop0
 LOG=/ps4hdd/system/boot/ps4-boot.log
-mkdir -p /ps4hdd/system/boot 2>/dev/null || true
+[ -e /ps4hdd/system/boot ] || mkdir -p /ps4hdd/system/boot 2>/dev/null || true
 : >>"$LOG" 2>/dev/null || true
 chmod 0666 "$LOG" 2>/dev/null || true
 # Keep /data alias as symlink → SoT (never a second body)
@@ -121,7 +121,7 @@ FINAL_GB=$((FINAL_BYTES / 1073741824))
 
 # Persist size SoT
 for d in /ps4hdd/system/boot /ps4hdd/data/linux/boot /data/linux/boot; do
-  mkdir -p "$d" 2>/dev/null || true
+  [ -e "$d" ] || mkdir -p "$d" 2>/dev/null || true
   printf '%s\n' "$TARGET_GB" >"$d/ps4-arch-size-gb"
   printf '%s\n' "$TARGET_GB" >"$d/ps4-install-gb.txt"
   chmod 0666 "$d/ps4-arch-size-gb" "$d/ps4-install-gb.txt" 2>/dev/null || true

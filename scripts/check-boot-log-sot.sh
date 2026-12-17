@@ -77,7 +77,9 @@ do
 done
 
 need "$REPO/scripts/lib/ps4-boot-opt.sh" 'PS4_BOOT_LOG' "boot-opt must use PS4_BOOT_LOG SoT"
-need "$REPO/ps4-linux-launcher-app/linux-loader/src/BootTrace.c" 'ps4-boot\.log' "BootTrace must write Orbis lines to SoT"
+# BootTrace routes through Ps4Log (SoT path lives in Ps4Log.c)
+need "$REPO/ps4-linux-launcher-app/linux-loader/src/BootTrace.c" 'ps4_log_(write|run_start)' "BootTrace must call Ps4Log"
+need "$REPO/ps4-linux-launcher-app/linux-loader/src/Ps4Log.c" 'ps4-boot\.log' "Ps4Log.c must write Orbis lines to SoT"
 need "$REPO/scripts/linux-postinstall/ps4-startx-once.sh" 'ps4-boot\.log' "startx-once must log to SoT only"
 # startx/perms must not dual-write /tmp *.log (attempt markers OK)
 if grep -nE '/tmp/ps4-startx\.log|/tmp/ps4-boot\.log' "$REPO/scripts/linux-postinstall/ps4-startx-once.sh" \

@@ -47,15 +47,18 @@ else
   fail=1
 fi
 
+LINT_TMP="$REPO/tmp/lint"
+mkdir -p "$LINT_TMP"
+
 # ---------- swift-format lint (advisory; Apple style ≠ all legacy files) ----------
 if ((QUICK == 0)) && command -v swift-format >/dev/null 2>&1; then
   echo "=== swift-format lint (advisory: ArchGrowLogic.swift) ==="
   set +e
   swift-format lint \
     "$REPO/tools/PS4LinuxTools/Sources/PS4LinuxCore/ArchGrowLogic.swift" \
-    >/tmp/ps4-swift-format.out 2>&1
+    >"$LINT_TMP/ps4-swift-format.out" 2>&1
   set -e
-  n=$(wc -l </tmp/ps4-swift-format.out | tr -d ' ')
+  n=$(wc -l <"$LINT_TMP/ps4-swift-format.out" | tr -d ' ')
   echo "OK swift-format advisory ($n style notes — not gating)"
 fi
 
@@ -71,7 +74,7 @@ if command -v clang-format >/dev/null 2>&1 && [[ -f "$GROW_H" ]]; then
   set +e
   # Run from loader dir so .clang-format is picked up
   (cd "$LOADER" && clang-format --dry-run --Werror "include/ArchGrowLogic.h") \
-    >/tmp/ps4-clang-format.out 2>&1
+    >"$LINT_TMP/ps4-clang-format.out" 2>&1
   cf_rc=$?
   set -e
   if ((cf_rc != 0)); then
@@ -80,13 +83,13 @@ if command -v clang-format >/dev/null 2>&1 && [[ -f "$GROW_H" ]]; then
     (cd "$LOADER" && clang-format -i "include/ArchGrowLogic.h")
     set +e
     (cd "$LOADER" && clang-format --dry-run --Werror "include/ArchGrowLogic.h") \
-      >/tmp/ps4-clang-format.out 2>&1
+      >"$LINT_TMP/ps4-clang-format.out" 2>&1
     cf_rc=$?
     set -e
   fi
   if ((cf_rc != 0)); then
     echo "FAIL clang-format"
-    cat /tmp/ps4-clang-format.out
+    cat "$LINT_TMP/ps4-clang-format.out"
     fail=1
   else
     echo "OK clang-format ArchGrowLogic.h"

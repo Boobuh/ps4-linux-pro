@@ -8,6 +8,8 @@
 #  - recovery getty@tty2/tty3 left active → steals seat0 → KB/mouse dead in X
 #  - runuser without XDG_RUNTIME_DIR=/run/user/1000 → black desktop (no pcmanfm),
 #    broken blueman/nm-applet (inherit root /run/user/0)
+#  - session helpers (icons-failsafe / bluetoothctl) blocking SUCCESS → launch hangs
+#    for minutes, ensure stuck, HDMI left on console "Boot logs" (2026-12-18)
 # PS4_SUDO_ELEVATE
 [[ "$(id -u)" -eq 0 ]] || exec /usr/bin/sudo -n /bin/bash "$0" "$@"
 umask 000
@@ -21,6 +23,8 @@ UHOME=$(getent passwd "$U" | cut -d: -f6)
 RT=/run/user/$UID_U
 [ -e "$HDD" ] || [ -d "$HDD" ] || mkdir -p "$HDD" >/dev/null 2>&1 || true
 : >>"$LOG" 2>/dev/null || true
+# Section marker each launch (do not truncate unified SoT — that would erase initramfs/grow)
+echo "=== desktop-launch $(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date) pid=$$ ===" >>"$LOG" 2>/dev/null || true
 step() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] desktop-launch: $*" >>"$LOG" 2>/dev/null || true
 }
@@ -30,13 +34,38 @@ step() {
 exec 9>/run/ps4-desktop-launch.lock
 if ! flock -n 9; then
   # If desktop already up, treat as success for callers
-  if pgrep -x Xorg >/dev/null 2>&1 && pgrep -x jwm >/dev/null 2>&1; then
+  if pgrep -x Xorg >/dev/null 2>&1 && pgrep -x jwm >/dev/null 2>&1 \
+    && [ -S /tmp/.X11-unix/X0 ]; then
     step "lock busy but desktop up — SUCCESS"
     exit 0
   fi
-  step "lock busy — another launch running"
-  exit 0
+  # NEVER-AGAIN 2026-12-18: prior launch hung in icons/bluetoothctl holding the lock
+  step "lock busy + desktop down — clearing stuck helpers and retrying lock"
+  pkill -f 'ps4-desktop-icons-failsafe' 2>/dev/null || true
+  pkill -f 'bluetoothctl' 2>/dev/null || true
+  # Best-effort: older launch scripts only (not this shell)
+  for p in $(pgrep -f '/usr/local/sbin/ps4-desktop-launch.sh' 2>/dev/null); do
+    [ "$p" = "$$" ] && continue
+    [ "$p" = "$PPID" ] && continue
+    kill -TERM "$p" 2>/dev/null || true
+  done
+  sleep 2
+  if ! flock -n 9; then
+    step "lock still busy after clear — ensure timer will retry"
+    exit 1
+  fi
 fi
+
+# Bounded helper run (never block desktop SUCCESS on gio/BT)
+run_bounded() {
+  local sec=$1
+  shift
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$sec" "$@" >/dev/null 2>&1 || true
+  else
+    "$@" >/dev/null 2>&1 || true
+  fi
+}
 
 stop_getty() {
   local u=$1
@@ -190,7 +219,7 @@ EOF
 
   # Full shortcut names on desktop (libfm; no ellipsis)
   local lf="$UHOME/.config/libfm/libfm.conf"
-  mkdir -p "$UHOME/.config/libfm" >/dev/null 2>&1 || true
+  [ -e "$UHOME/.config/libfm" ] || mkdir -p "$UHOME/.config/libfm" >/dev/null 2>&1 || true
   if [ ! -f "$lf" ]; then
     printf '[config]\nshow_full_names=1\n' >"$lf"
   elif grep -q '^show_full_names=' "$lf" 2>/dev/null; then
@@ -212,44 +241,44 @@ ensure_desktop_icons() {
     [ -f "$f" ] || continue
     chmod a+x "$f" 2>/dev/null || true
     chown "$U:$U" "$f" 2>/dev/null || true
-    # gio metadata must run as the desktop user
-    run_as_user gio set -t string "$f" metadata::trusted true >/dev/null 2>&1 || true
+    # gio metadata must run as the desktop user — hard-cap (gvfs can hang forever)
+    run_bounded 3 run_as_user gio set -t string "$f" metadata::trusted true
   done
   step "desktop icons trusted under $desk"
 }
 
-# Start missing helpers only — do not thrash a healthy pcmanfm desktop (black-screen bug).
-start_session_helpers() {
-  ensure_user_runtime
-  ensure_wallpaper
-  ensure_desktop_icons
+# Background only — MUST NOT block X+WM SUCCESS (2026-12-18 hang → console logs on TV).
+start_session_helpers_bg() {
+  (
+    ensure_user_runtime
+    ensure_wallpaper
+    ensure_desktop_icons
 
-  # Prefer failsafe: process may be alive while desktop window is UnMapped
-  # (no icons, RMB hits root). once waits until IsViewable.
-  if [ -x /usr/local/sbin/ps4-desktop-icons-failsafe.sh ]; then
-    run_as_user /usr/local/sbin/ps4-desktop-icons-failsafe.sh once \
-      >/tmp/ps4-desktop-icons-failsafe.log 2>&1 || true
-  elif ! pgrep -u "$UID_U" -f 'pcmanfm --desktop' >/dev/null 2>&1; then
-    run_as_user pcmanfm --desktop >/tmp/ps4-pcmanfm-desktop.log 2>&1 &
-  fi
-  # Tray: ONLY order-lock (never start pasystray/nm-applet here — that docks
-  # "sound" early and forces 3–4 visible reorder storms).
-  if pgrep -u "$UID_U" -x jwm >/dev/null 2>&1 \
-    && [ -x /usr/local/sbin/ps4-tray-order-lock.sh ]; then
-    run_as_user /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once.log 2>&1 &
-  fi
-  # Blueman backend only (no Dock tray) — lock embeds blueman-tray in order
-  if ! pgrep -u "$UID_U" -f '/usr/bin/blueman-applet' >/dev/null 2>&1; then
-    if [ -x /usr/local/sbin/ps4-blueman-backend.sh ]; then
-      run_as_user /usr/local/sbin/ps4-blueman-backend.sh >/tmp/ps4-blueman-backend.log 2>&1 &
+    if [ -x /usr/local/sbin/ps4-desktop-icons-failsafe.sh ]; then
+      run_bounded 20 run_as_user /usr/local/sbin/ps4-desktop-icons-failsafe.sh once
+    elif ! pgrep -u "$UID_U" -f 'pcmanfm --desktop' >/dev/null 2>&1; then
+      run_as_user pcmanfm --desktop >/tmp/ps4-pcmanfm-desktop.log 2>&1 &
     fi
-  fi
-  # HDMI: DPMS stay-on only — never start HPD guard/hotplug (bricks link)
-  systemctl start ps4-display-stay-on.service 2>/dev/null || true
-  bluetoothctl power on >/dev/null 2>&1 || true
-  bluetoothctl pairable on >/dev/null 2>&1 || true
-  step "session helpers ensured (no wallpaper thrash)"
+    if pgrep -u "$UID_U" -x jwm >/dev/null 2>&1 \
+      && [ -x /usr/local/sbin/ps4-tray-order-lock.sh ]; then
+      run_as_user /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once.log 2>&1 &
+    fi
+    if ! pgrep -u "$UID_U" -f '/usr/bin/blueman-applet' >/dev/null 2>&1; then
+      if [ -x /usr/local/sbin/ps4-blueman-backend.sh ]; then
+        run_as_user /usr/local/sbin/ps4-blueman-backend.sh >/tmp/ps4-blueman-backend.log 2>&1 &
+      fi
+    fi
+    systemctl start ps4-display-stay-on.service 2>/dev/null || true
+    # bluetoothctl blocks forever without a controller / agent — never foreground
+    run_bounded 5 bluetoothctl power on
+    run_bounded 5 bluetoothctl pairable on
+    step "session helpers finished (bg, bounded)"
+  ) >/tmp/ps4-session-helpers.log 2>&1 &
+  step "session helpers started in background (pid $!)"
 }
+
+# Compat name for any external callers
+start_session_helpers() { start_session_helpers_bg; }
 
 XBIN=/usr/lib/Xorg
 for c in /usr/lib/Xorg /usr/lib/xorg/Xorg /usr/libexec/Xorg; do

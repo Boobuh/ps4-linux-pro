@@ -306,6 +306,8 @@ final class ConsoleLaunchE2ETests: XCTestCase {
 
 final class TitleConstantsTests: XCTestCase {
     func testBootLogPathsIncludeTitleDir() {
-        XCTAssertTrue(TitleConstants.bootLogPaths.first?.contains("CSTP00003") == true)
+        // SoT first; title-dir path remains as a legacy alias location
+        XCTAssertTrue(TitleConstants.bootLogPaths.first?.contains("ps4-boot.log") == true)
+        XCTAssertTrue(TitleConstants.bootLogPaths.contains { $0.contains("CSTP00003") })
     }
 }

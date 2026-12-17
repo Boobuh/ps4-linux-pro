@@ -52,6 +52,7 @@
 | `systemctl mask getty@tty1`/`tty2`/`tty3` | Persists across reboot; if desktop-launch fails → kernel logs only, no X, no login (2026-12-16) |
 | `runuser -u psxita` for jwm **without** `XDG_RUNTIME_DIR=/run/user/1000` + session dbus | Black desktop (no pcmanfm icons/wallpaper); blueman/nm-applet die on `/run/user/0` (2026-12-16) |
 | Leaving `pcmanfm --desktop` **UnMapped** (process up, window not viewable) | No desktop icons + RMB hits X root (2026-12-16) — use `ps4-desktop-icons-failsafe.sh` |
+| Blocking desktop SUCCESS on `icons-failsafe` / `gio` / `bluetoothctl` | Launch hangs; ensure stuck; TV left on console Boot logs (2026-12-18) |
 
 ## REQUIRED
 
@@ -72,6 +73,8 @@
 | Soft-hold getty@tty1/2/3 while desktop up; getty `Restart=no` + `TTYVTDisallocate=no` | Never mask; stop VT thrash that killed X |
 | Always enable `ps4-desktop-prep` + ensure timer; default WM = **jwm** | Boot must reach desktop without manual SSH |
 | Launch jwm/helpers with user runtime + `pcmanfm --desktop` + `ps4-blueman-backend.sh` | Wallpaper, Desktop icons, BT tray (2026-12-16) |
+| Declare SUCCESS as soon as X+jwm up; session helpers **background + timeout** | Prevents hung launch / console-log VT (2026-12-18) |
+| `desktop-ensure`: `timeout 90` around launch; clear stuck helpers; X-reset cooldown | No infinite ensure hang / HDMI reset storms |
 | Bind only `frame buffer device` vtcon; never dummy | Keeps HDMI text until X takes over |
 | Skip `openvt -s` in logs mode | VT yank looked frozen |
 | Truncate desktop-start.log each boot | Stale logs look like “current” freeze |

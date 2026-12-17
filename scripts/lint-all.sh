@@ -106,6 +106,10 @@ else
   echo "SKIP shellcheck (not installed)"
 fi
 
+# Writable scratch (shared Macs often have /tmp/ps4-*.out owned by another user)
+LINT_TMP="$REPO/tmp/lint"
+mkdir -p "$LINT_TMP"
+
 # 4) shfmt parse check (does not rewrite; -d would diff)
 if ((QUICK == 0)) && command -v shfmt >/dev/null 2>&1; then
   echo "=== shfmt -d (style drift; advisory on postinstall) ==="
@@ -116,11 +120,11 @@ if ((QUICK == 0)) && command -v shfmt >/dev/null 2>&1; then
   )
   for f in "${SHFMT_CRIT[@]}"; do
     [[ -f "$f" ]] || continue
-    if ! shfmt -d -ln=posix -i 2 -ci "$f" >/tmp/ps4-shfmt.diff 2>/tmp/ps4-shfmt.err; then
+    if ! shfmt -d -ln=posix -i 2 -ci "$f" >"$LINT_TMP/ps4-shfmt.diff" 2>"$LINT_TMP/ps4-shfmt.err"; then
       # parse failure vs style diff
-      if grep -qiE 'parse|error' /tmp/ps4-shfmt.err 2>/dev/null; then
+      if grep -qiE 'parse|error' "$LINT_TMP/ps4-shfmt.err" 2>/dev/null; then
         echo "FAIL shfmt parse: $f"
-        cat /tmp/ps4-shfmt.err
+        cat "$LINT_TMP/ps4-shfmt.err"
         fail=1
       fi
     fi
@@ -140,10 +144,16 @@ if ((QUICK == 0)); then
   else
     echo "WARN: OO_PS4_TOOLCHAIN unset — FselfHardwareReferenceTests may fail"
   fi
-  if ! (cd "$REPO" && /usr/bin/swift tools/ps4-linux-test.swift) 2>&1 | tee /tmp/ps4-swift-test.out | tail -40; then
+  SWIFT_OUT="$LINT_TMP/ps4-swift-test.out"
+  set +e
+  (cd "$REPO" && /usr/bin/swift tools/ps4-linux-test.swift) >"$SWIFT_OUT" 2>&1
+  swift_rc=$?
+  set -e
+  tail -40 "$SWIFT_OUT" || true
+  if ((swift_rc != 0)); then
     # Toolchain-missing fself noise must not block shell/ash lint gate
-    if grep -q 'OO_PS4_TOOLCHAIN' /tmp/ps4-swift-test.out 2>/dev/null && \
-       ! grep -E 'error:.*LinuxBoot|error:.*BootConfig|error:.*SyncArch|error:.*Install' /tmp/ps4-swift-test.out >/dev/null 2>&1; then
+    if grep -q 'OO_PS4_TOOLCHAIN' "$SWIFT_OUT" 2>/dev/null && \
+       ! grep -E 'error:.*LinuxBoot|error:.*BootConfig|error:.*SyncArch|error:.*Install' "$SWIFT_OUT" >/dev/null 2>&1; then
       echo "WARN swift tests: toolchain/fself only — not failing lint gate"
     else
       echo "FAIL swift tests"
@@ -152,7 +162,13 @@ if ((QUICK == 0)); then
   fi
   if [[ -f "$REPO/downloads/ps4-linux-baikal/initramfs.cpio.gz" ]]; then
     echo "=== ps4-linux-install-guard ==="
-    if ! /usr/bin/swift run --package-path "$REPO/tools/PS4LinuxTools" ps4-linux-install-guard "$REPO" 2>&1 | tee /tmp/ps4-guard.out | tail -15; then
+    GUARD_OUT="$LINT_TMP/ps4-guard.out"
+    set +e
+    /usr/bin/swift run --package-path "$REPO/tools/PS4LinuxTools" ps4-linux-install-guard "$REPO" >"$GUARD_OUT" 2>&1
+    guard_rc=$?
+    set -e
+    tail -15 "$GUARD_OUT" || true
+    if ((guard_rc != 0)); then
       echo "FAIL install-guard"
       fail=1
     fi

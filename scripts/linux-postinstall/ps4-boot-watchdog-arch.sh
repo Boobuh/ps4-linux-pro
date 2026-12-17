@@ -18,7 +18,8 @@ fi
 (( SEC < 240 )) && SEC=300
 (( SEC > 900 )) && SEC=900
 # Mirror health to FTP-visible path
-mkdir -p /data/linux/boot /ps4hdd/system/boot 2>/dev/null || true
+[ -e /data/linux/boot ] || mkdir -p /data/linux/boot 2>/dev/null || true
+[ -e /ps4hdd/system/boot ] || mkdir -p /ps4hdd/system/boot 2>/dev/null || true
 # shellcheck disable=SC1091
 [[ -f /usr/local/lib/ps4-boot-paths.sh ]] && . /usr/local/lib/ps4-boot-paths.sh 2>/dev/null || true
 [[ -f /bin/ps4-boot-paths.sh ]] && . /bin/ps4-boot-paths.sh 2>/dev/null || true
@@ -37,7 +38,9 @@ wlog "arch watchdog start sec=$SEC $(date -Is 2>/dev/null || date)"
 
 hard_reboot_orbis() {
   wlog "TIMEOUT ${SEC}s — marking FAILED + rebooting to Orbis"
-  mkdir -p "$HDD" /var/lib/ps4-linux-boot /run/ps4-linux-boot 2>/dev/null || true
+  [ -e "$HDD" ] || mkdir -p "$HDD" 2>/dev/null || true
+  [ -e /var/lib/ps4-linux-boot ] || mkdir -p /var/lib/ps4-linux-boot 2>/dev/null || true
+  [ -e /run/ps4-linux-boot ] || mkdir -p /run/ps4-linux-boot 2>/dev/null || true
   printf 'FAILED\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
   printf 'FAILED\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
   echo "watchdog timeout $(date -Is 2>/dev/null || date)" >/var/lib/ps4-linux-boot/NEED_REPAIR

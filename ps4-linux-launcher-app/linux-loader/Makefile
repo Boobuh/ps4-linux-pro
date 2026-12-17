@@ -79,26 +79,29 @@ RESTORE_FULL_LIBS := -lc -lkernel -lc++ -lSceVideoOut -lSceGnmDriver -lSceSysmod
 # GoldHEN CSTP00003: match OneFamily (~899 KiB 8-entry FSELF). See FselfShipGate.validateGoldHenOneFamilyShipProfile.
 PS4LINUX_EBOOT_MAX_BYTES ?= 950000
 
+# Ps4Log.c = unified SoT logger (required whenever BootTrace / APP_LOG_* are linked)
+PS4LOG_C      := $(SDIR)/Ps4Log.c
+
 ifeq ($(PS4LINUX_RESTORE_STAGE),1)
-CFILES        := $(SDIR)/BootTrace.c $(SDIR)/ThinMain.c
+CFILES        := $(PS4LOG_C) $(SDIR)/BootTrace.c $(SDIR)/ThinMain.c
 CPPFILES      :=
 LIBS          := -lc -lkernel -lSceSysmodule -lSceSystemService -Llibs -lLog
 PS4LINUX_EBOOT_MIN_BYTES := 65536
 else ifeq ($(PS4LINUX_RESTORE_STAGE),11)
-CFILES        := $(SDIR)/BootTrace.c $(SDIR)/FailSafe.c
+CFILES        := $(PS4LOG_C) $(SDIR)/BootTrace.c $(SDIR)/FailSafe.c
 CPPFILES      := $(addprefix $(SDIR)/,$(RESTORE_STAGE11_CPP))
 LIBS          := $(RESTORE_FULL_LIBS)
 CXXFLAGS      += -DPS4LINUX_STOP_BEFORE_APPLICATION
 PS4LINUX_EBOOT_MIN_BYTES := 65536
 else ifeq ($(PS4LINUX_RESTORE_STAGE),12)
-CFILES        := $(SDIR)/BootTrace.c $(SDIR)/FailSafe.c
+CFILES        := $(PS4LOG_C) $(SDIR)/BootTrace.c $(SDIR)/FailSafe.c
 CPPFILES      := $(addprefix $(SDIR)/,$(RESTORE_STAGE12_CPP))
 LIBS          := $(RESTORE_FULL_LIBS)
 CXXFLAGS      += -DPS4LINUX_MINIMAL_MENU -Os
 CFLAGS        += -Os
 PS4LINUX_EBOOT_MIN_BYTES := 65536
 else ifeq ($(PS4LINUX_RESTORE_STAGE),2)
-CFILES        := $(SDIR)/BootTrace.c $(SDIR)/FailSafe.c
+CFILES        := $(PS4LOG_C) $(SDIR)/BootTrace.c $(SDIR)/FailSafe.c
 CPPFILES      := $(addprefix $(SDIR)/,$(RESTORE_STAGE2_CPP))
 LIBS          := $(RESTORE_FULL_LIBS)
 CXXFLAGS      += -DPS4LINUX_NO_SETTINGS -Os
@@ -113,10 +116,13 @@ endif
 PS4LINUX_EBOOT_MIN_BYTES := 65536
 else ifeq ($(PS4LINUX_RESTORE_STAGE),3)
 CFILES        := $(filter-out $(SDIR)/ThinMain.c $(SDIR)/ChainLauncher.c $(SDIR)/GuestPlainLoader.c,$(CFILES))
+# Ensure Ps4Log always linked even if wildcard order changes
+CFILES        := $(PS4LOG_C) $(filter-out $(PS4LOG_C),$(CFILES))
 CPPFILES      := $(addprefix $(SDIR)/,$(RESTORE_STAGE3_CPP) $(RESTORE_STAGE3_EXTRA_CPP))
 PS4LINUX_EBOOT_MIN_BYTES := 524288
 else
 CFILES        := $(filter-out $(SDIR)/ThinMain.c,$(CFILES))
+CFILES        := $(PS4LOG_C) $(filter-out $(PS4LOG_C),$(CFILES))
 CPPFILES      := $(filter-out $(SDIR)/PayloadsView.cpp,$(CPPFILES))
 PS4LINUX_EBOOT_MIN_BYTES := 524288
 endif

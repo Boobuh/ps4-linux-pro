@@ -89,6 +89,8 @@ Mute-during-wait was tried and **rejected**: it fought Nazky’s “keep console
 
 ## Unified durable boot log (one SoT)
 
+Cross-language API (C / Swift / shell): **`docs/PS4-UNIFIED-LOG.md`** (`Ps4Log` — not C#).
+
 **Canonical file (only real body):** `/ps4hdd/system/boot/ps4-boot.log` (mode **0666**)  
 **Aliases (symlinks → same inode, never a second copy):**  
 `/ps4hdd/data/linux/boot/ps4-boot.log`, `/data/linux/boot/ps4-boot.log`, plus legacy names (`ps4-splash.log`, `ps4-e2fsck.log`, …).

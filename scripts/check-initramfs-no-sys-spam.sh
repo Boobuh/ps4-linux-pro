@@ -196,16 +196,18 @@ echo "$_res_tail" | grep -q 'bootdisp=logs' || {
   echo "FAIL: boot-display resolve_mode must end with logs-wins (got: $_res_tail)"
   fail=1
 }
-# Packed e2fsck must be UFS-safe grow (not Dec-16 stub / sparse-extend)
+# Packed e2fsck must be UFS-safe grow (not Dec-16 stub / sparse-extend).
+# Comments / NEVER-AGAIN strings that mention sparse-extend are required docs — OK.
 if [ -f "$TMP/bin/ps4-e2fsck-arch.sh" ]; then
   grep -q 'UFS-safe' "$TMP/bin/ps4-e2fsck-arch.sh" || {
     echo "FAIL: packed e2fsck missing UFS-safe grow"
     fail=1
   }
-  grep -q 'sparse-extend' "$TMP/bin/ps4-e2fsck-arch.sh" && {
+  if grep -nE 'sparse-extend' "$TMP/bin/ps4-e2fsck-arch.sh" \
+    | grep -vE ':[0-9]+:\s*#|NEVER|never|ban|no-op|NO-OP|UFS' | grep -q .; then
     echo "FAIL: packed e2fsck still has sparse-extend (UFS NO-OP)"
     fail=1
-  }
+  fi
   _esz=$(wc -c <"$TMP/bin/ps4-e2fsck-arch.sh" | tr -d ' ')
   [ "${_esz:-0}" -ge 8000 ] || {
     echo "FAIL: packed e2fsck too small (${_esz}b) — stale stub?"

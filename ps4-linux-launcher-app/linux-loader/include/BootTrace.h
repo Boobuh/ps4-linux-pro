@@ -4,7 +4,7 @@
 extern "C" {
 #endif
 
-/// Append one line to all boot log paths (FTP: /data/linux/boot/ps4-linux-app.log).
+/// Append one line to the unified boot SoT via Ps4Log (stage=orbis).
 void bootTrace(const char *message);
 
 /// Same as bootTrace with a step: prefix and PKG version tag (blue-screen diagnosis).

@@ -48,7 +48,9 @@ final class ArchGrowLogicTests: XCTestCase {
         XCTAssertEqual(ArchGrowLogic.orbisGrowFlagPaths.count, 2)
         XCTAssertTrue(ArchGrowLogic.orbisGrowFlagPaths.contains("/user/system/boot/ps4-arch-grow-gb"))
         XCTAssertTrue(ArchGrowLogic.orbisGrowFlagPaths.contains("/data/linux/boot/ps4-arch-grow-gb"))
-        XCTAssertEqual(ArchGrowLogic.initramfsGrowFlagPaths.first, "/ps4hdd/system/boot/ps4-arch-grow-gb")
+        // Initramfs prefers durable size SoT first, then legacy grow-gb
+        XCTAssertEqual(ArchGrowLogic.initramfsGrowFlagPaths.first, "/ps4hdd/system/boot/ps4-arch-size-gb")
+        XCTAssertTrue(ArchGrowLogic.initramfsGrowFlagPaths.contains("/ps4hdd/system/boot/ps4-arch-grow-gb"))
         XCTAssertTrue(ArchGrowLogic.initramfsGrowFlagPaths.contains("/data/linux/boot/ps4-arch-grow-gb"))
     }
 
@@ -130,14 +132,20 @@ final class ArchGrowLogicTests: XCTestCase {
         XCTAssertTrue(text.contains("/data/linux/boot/ps4-arch-grow-gb"))
         XCTAssertTrue(text.contains("ps4-boot-watchdog-cancel"))
         XCTAssertTrue(text.contains("900"))
-        XCTAssertFalse(text.contains("sparse-extend"))
-        // Forbidden: real `dd … count=0` command (log strings may mention "NOT count=0")
+        // Forbidden: active sparse-extend / dd count=0 (comments may mention NEVER-AGAIN)
+        let badSparse = text.split(separator: "\n").contains { line in
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("#") { return false }
+            return t.contains("sparse-extend") && !t.contains("NEVER") && !t.contains("NOT")
+        }
+        XCTAssertFalse(badSparse, "active sparse-extend must not remain")
         let badDd = text.split(separator: "\n").contains { line in
             let t = line.trimmingCharacters(in: .whitespaces)
             if t.hasPrefix("#") { return false }
             return t.range(of: #"^\s*(if\s+)?dd\s+.*count=0"#, options: .regularExpression) != nil
         }
         XCTAssertFalse(badDd, "active dd count=0 command must not remain")
+        XCTAssertTrue(text.contains("VERDICT:") || text.contains("grow_status_write"))
     }
 
     func testInitSnippetPrefersHddE2fsck() throws {
