@@ -1,0 +1,161 @@
+# WoW Forever → playable 30+ FPS on PS4 Arch (Baikal Pro)
+
+**Goal:** World of Warcraft: Forever at a steady **≥30 FPS** on this console.  
+**Hardware (live):** Gladius `1002:9924`, Baikal southbridge, **~3.9 GiB RAM**, 1 GiB swap, Wine Staging **11.23** + GE-Proton **8-26** under `~/Games/`.  
+**Install path:** `~/Games/battlenet/.../World of Warcraft/_forever_/` (download in progress as of 2026-12-17).  
+**Honest ceiling:** Older retail/Classic on PS4 Linux was reported **~30–50 FPS** with drops in cities ([dionkill game-testing](https://dionkill.github.io/ps4-linux-tutorial/game-testing.html)). Forever adds heavy **GI / Secondary Lighting / Compute Effects** — expect **potato settings + 720p (or lower) + DX11/DXVK** as the only realistic path. CPU single-thread (Jaguar) often caps combat ~25–30 FPS even when GPU is free ([rtyker/ps4-linux-baikal](https://github.com/rtyker/ps4-linux-baikal)).
+
+### Console probe (2026-12-17)
+
+| Check | Result |
+|-------|--------|
+| Kernel | `5.4.247-neocine-1.1-mts` |
+| GPU | Gladius (PCI display) |
+| Vulkan ICDs | `radeon_icd.x86_64.json` + `radeon_icd.i686.json` present (**RADV available**); also `lvp_icd` (llvmpipe — do **not** use for Wow.exe) |
+| VRAM total (sysfs) | **4294967296** (4 GiB) |
+| VRAM used (idle sample) | ~86 MiB |
+
+This note gathers **web + Blizzard forum + PS4Linux** guidance. It is **not** a claim that 30 FPS is already proven on Forever here.
+
+**System-wide safe perf (RAM services, zram, bans):** [`PS4-ARCH-PERF-SAFE.md`](PS4-ARCH-PERF-SAFE.md).
+
+---
+
+## Reality check (this box)
+
+| Constraint | Impact |
+|------------|--------|
+| **~4 GiB system RAM** | ForeverDB recommends **8 GiB** comfortable / **16 GiB** ideal with Battle.net closed. We are under that — **swap thrash will kill FPS** before GPU does. |
+| **Shared VRAM (often ~2 GiB usable on Pro Linux)** | Texture Resolution / shadows must stay Fair/Low; pre-seed Config.wtf before first world entry. |
+| **Jaguar 8c weak IPC** | City / multiplayer density is a **CPU** cliff (Blizzard forums: entity count, not just pixels). |
+| **Battle.net CEF** | Launcher already forced soft-GL (`llvmpipe`). **Game must NOT inherit that** — RADV/Vulkan only for `Wow*.exe`. |
+| **Rootfs EIO risk** | Agent writing to loop rootfs previously corrupted `/` — keep install/cache on **HDD prefix**, quit Agent when playing. |
+
+---
+
+## Ranked levers (do in this order)
+
+### 1. Memory headroom (non-negotiable)
+
+- Quit **Steam**, browsers, Cursor-on-console, etc. before Play.
+- Battle.net setting: **When I launch a game → Exit Battle.net completely** ([ForeverDB Linux guide](https://foreverdb.net/guide/wow-forever-on-linux)).
+- Pause/stop Agent downloads while in-world.
+- Prefer **larger swap on HDD** (e.g. 4–8 GiB file) over fighting 1 GiB swap — only after download finishes; avoid writing swap on sick rootfs.
+- Target: **≥1.5 GiB MemAvailable** before launching WoW.
+
+### 2. Graphics API / Wine stack
+
+Community consensus for Forever on Linux:
+
+| Prefer | Avoid / fallback |
+|--------|------------------|
+| **D3D11 + DXVK** (`SET gxApi "D3D11"`) | Default **D3D12 + VKD3D** (bigger hitches; VKD3D penalty noted on UMU — [r/linux_gaming](https://www.reddit.com/r/linux_gaming/comments/1wpp5r8/wow_forever_notes_and_tips/)) |
+| **GE-Proton** (newer than 8-26 when possible) or current Wine Staging + winetricks `dxvk` | WineD3D/OpenGL (much slower) |
+| **RADV** (`amdgpu`) real Gladius ICD | `GALLIUM_DRIVER=llvmpipe` / `LIBGL_ALWAYS_SOFTWARE=1` on the **game** env |
+| GameMode (`gamemoderun`) | Leaving CPU in powersave |
+
+Env sketch for a dedicated `wow-forever` launcher (game only — not the BN CEF path):
+
+```bash
+unset LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER MESA_GL_VERSION_OVERRIDE
+export DXVK_HUD=fps          # temporary; or mangohud
+export DXVK_ASYNC=1          # if build supports; reduces hitch, not magic FPS
+export WINEESYNC=1           # or WINEFSYNC=1 if kernel supports
+# do NOT export winevulkan=d override for the game
+```
+
+PS4Linux history: many Baikal Wine freezes were **Mesa/Vulkan** — Zerobou **Mesa 22.2** / custom Pro Mesa packages often required ([ps4linux.com Vulkan fix](https://ps4linux.com/ps4-pro-fix-vulkan-fix-crash/), [forum thread](https://ps4linux.com/forums/d/109-protonwine-games-doesnt-work-on-ps4-pro-7216b-baikal)). Verify `vulkaninfo --summary` shows **Gladius**, not llvmpipe, apiVersion ≥ 1.2/1.3.
+
+### 3. In-game / Config.wtf “potato Forever” (biggest FPS wins)
+
+Sources: [Conquest Capped Forever graphics](https://conquestcapped.com/guides/wow-forever/wow-forever-graphics/), [Blizzard: Performance Issues and Fixes](https://us.forums.blizzard.com/en/wow/t/performance-issues-and-fixes/2357539), [Increase FPS advice](https://us.forums.blizzard.com/en/wow/t/increase-fps-without-changing-visual-quality-in-major-way-advice-inside/2359416), Linux hang workarounds (`giQuality`).
+
+**Lower first (order matters):**
+
+1. **Secondary Lighting / GI** → **Fair or Disabled** (`giQuality` / `RAIDgiQuality` **0–1**). Highest cost; also triggers Linux GPU hangs when too high ([forum](https://us.forums.blizzard.com/en/wow/t/forever-beta-160169913linuxdx12-secondary-lighting-good-causes-gpu-hang-loading-stormwind-fair-works/2353821), [Proton#10157](https://github.com/ValveSoftware/Proton/issues/10157)).
+2. **Compute Effects** → **Good** (not Ultra/High).
+3. **Render scale** → **70–85%** (biggest pixel lever; no DLSS on Forever).
+4. **Resolution** → **1280×720** (or 960×540 internal) even if HDMI stays 1080p.
+5. **Shadows** → Fair/Low; **SSAO** Off; AA → CMAA2 or Off.
+6. **View Distance / Environment Detail** → **5–7** (cities).
+7. **Low Latency Mode** → **Disabled** (forum reports weird pacing on Auto).
+8. Cap **Max Foreground FPS = 30** (steady 30 feels better than 12–45 oscillate).
+
+Example pre-seed (paths under `_forever_/WTF/Config.wtf` — create before first Play; values are starting guesses):
+
+```text
+SET gxApi "D3D11"
+SET gxWindow "1"
+SET gxResolution "1280x720"
+SET graphicsQuality "1"
+SET giQuality "0"
+SET RAIDgiQuality "0"
+SET graphicsComputeEffects "1"
+SET graphicsShadowQuality "1"
+SET SSAO "0"
+SET ResampleQuality "0"
+SET RenderScale "0.75"
+SET maxFPS "30"
+SET maxFPSBk "10"
+SET gxApi "D3D11"
+```
+
+Tune after first successful world entry with **Ctrl+R** FPS (or MangoHud / `DXVK_HUD=fps`).
+
+### 4. Runtime hygiene
+
+- Play **away from capitals** while validating 30 FPS (Ironforge/SW are CPU traps).
+- First minutes **will hitch** (DXVK shader compile) — not the final FPS.
+- Keep install on **ext4/UFS HDD prefix**, not NTFS, not rootfs loop.
+- One Wine prefix job at a time: **no** concurrent BN update + game.
+
+### 5. Optional later experiments (higher risk / effort)
+
+| Experiment | Why | Risk |
+|------------|-----|------|
+| Newer **GE-Proton 10/11** in prefix | Forever Linux players standardize on this | Disk + time; may need winetricks refresh |
+| Sidecar **patched Mesa** (`LD_LIBRARY_PATH=/opt/mesa-ps4-patched`) | Gladius RADV correctness ([rtyker graphics notes](https://deepwiki.com/rtyker/ps4-linux-baikal/6-graphics-stack-mesa-patching-for-gladiusliverpool-gpu)) | Wrong Mesa can blank HDMI — next-boot only, never thrash live DRM |
+| `DXVK_FRAME_RATE=30`, `mesa_glthread`, ACO vs LLVM | Frame pace / compile | Measure with HUD |
+| Reduce Wine virtual desktop / exclusive fullscreen | Less compositor cost | JWM mapping quirks (BN needed virtual desktop) |
+| Addons: **none** until FPS proven | Lua cost on Jaguar | — |
+
+**Do not** for FPS: raise Secondary Lighting, enable RT/Custom lighting, run at 1080p 100% scale, leave BN+Steam+download open, force soft-GL on the game.
+
+---
+
+## Suggested validation plan (when download finishes)
+
+1. Confirm Vulkan: `vulkaninfo --summary` → Gladius, not llvmpipe.  
+2. Install DXVK into battlenet prefix (or launch via GE-Proton).  
+3. Pre-seed Config.wtf potato + D3D11 + 720p + FPS cap 30.  
+4. Launch with dedicated env (no soft-GL); MangoHud/DXVK HUD.  
+5. Lightshot + HUD in a **quiet outdoor zone**, then a **city** — record min/avg FPS.  
+6. Only then tune one axis (render scale vs GI vs resolution).
+
+Success criterion: **outdoor open world ≥30 FPS average**, city best-effort ≥20–25 without hang/ERROR #109.
+
+---
+
+## Key external references
+
+- [ForeverDB — Playing WoW Forever on Linux](https://foreverdb.net/guide/wow-forever-on-linux)  
+- [Conquest Capped — Forever graphics / low-end preset](https://conquestcapped.com/guides/wow-forever/wow-forever-graphics/)  
+- [r/linux_gaming — Forever notes (DXVK vs VKD3D, Proton)](https://www.reddit.com/r/linux_gaming/comments/1wpp5r8/wow_forever_notes_and_tips/)  
+- [Blizzard — Performance Issues and Fixes](https://us.forums.blizzard.com/en/wow/t/performance-issues-and-fixes/2357539)  
+- [Blizzard — Linux/AMD hitching / ERROR #109](https://us.forums.blizzard.com/en/wow/t/linuxamd-forever-beta-severe-fps-fluctuations-hitching-3-min-loads-error-109-thread-freeze/2353506)  
+- [Proton issue #10157 — Forever](https://github.com/ValveSoftware/Proton/issues/10157)  
+- [PS4 Linux game testing (WoW ~30–50 FPS class)](https://dionkill.github.io/ps4-linux-tutorial/game-testing.html)  
+- [PS4Linux — Pro Vulkan / Mesa](https://ps4linux.com/ps4-pro-fix-vulkan-fix-crash/)  
+
+---
+
+## Repo follow-ups (todo)
+
+Tracked in session todos + here:
+
+1. [ ] Confirm `vulkaninfo --summary` lists **Gladius** (not only ICD files / not llvmpipe as default)
+2. [ ] `scripts/linux-postinstall/wow-forever-launch-ps4.sh` — game env ≠ BN soft-GL; prefer DXVK/GE-Proton
+3. [ ] `scripts/linux-postinstall/wow-forever-potato-config.sh` — safe `_forever_/WTF/Config.wtf` seed (D3D11, 720p, GI off, FPS 30)
+4. [ ] Install/verify DXVK in battlenet prefix **or** launch Forever via GE-Proton
+5. [ ] MemAvailable / swap gate before Play (pause Agent, exit BN)
+6. [ ] After first playable session: Lightshot + HUD → update `docs/PS4-BOOT-STATE.md` if ≥30 FPS proven

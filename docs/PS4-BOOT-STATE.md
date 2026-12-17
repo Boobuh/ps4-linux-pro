@@ -77,7 +77,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | JWM `nm-applet` **and** `/etc/xdg/autostart/nm-applet.desktop` both enabled (or bare `nm-applet` on every jwm restart) | Three+ Wi‑Fi icons in tray (2026-12-16) |
 | Expect built-in LAN on stock neocine `5.4.247` (no `-mts`) | PCI `104d:90d8` unbound — no `eth*`. Use **`neocine-1.1-mts`** bzImage (`CONFIG_PS4_GBE`); not sky2/userspace |
 | `mount … onerror=panic` remount on dirty UFS | Next write can **kernel panic** — use remount `rw` only; prefer overwrite existing files |
-| **Auto HDMI HPD guard / debugfs `force` off→on loop** | Feedback loop → `amdgpu … clock recovery failed` → TV no signal until **physical HDMI unplug ~5s**. Guard + hotplug **masked** (2026-12-16) |
+| **Auto HDMI HPD guard / debugfs `force` off→on loop** | Feedback loop → `amdgpu … clock recovery failed` → TV no signal until **physical HDMI unplug ~5s**. Guard + hotplug **must stay masked** (2026-12-16). **2026-12-17 live regression:** `ps4-hdmi-guard.service` found **enabled+running** again — remask (see `docs/PS4-ARCH-PERF-SAFE.md`) |
 | Leave DRM `HDMI-A-1/force=on` | Lies about sink; breaks real detect — keep `unspecified` (`echo -n`) |
 | `xrandr --output … --off` | Can brick link / wrong mode (never) |
 | Bare `<Include>exec: xdgmenumaker…` without DISPLAY | Empty/broken Apps menu — use `/usr/local/bin/ps4-jwm-xdgmenu` |
