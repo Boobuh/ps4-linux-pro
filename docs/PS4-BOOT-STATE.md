@@ -47,8 +47,8 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Tray icons = shortcuts | Locked tray is JWM `TrayButton` + `ps4-tray-shortcut.sh` — not Dock StatusIcon processes; no multi-attempt embed (2026-12-17) |
 | Correct time + seconds | `Europe/Kyiv` + `systemd-timesyncd` (pool.ntp.org / Cloudflare); JWM clock `%H:%M:%S` (2026-12-16) |
 | Fast desktop-prep (stamp-skip) | `ps4-boot-opt.sh` + `run_once` enables; early X/jwm launch; `ntpdate` **masked**, `NetworkManager-wait-online` **disabled**; stamps under `/ps4hdd/system/boot/ps4-enable-stamps/` (2026-12-16) |
-| **Battle.net Wine (Agent.exe / explorer.exe) writing to the rootfs** | 2026-12-16 21:47: `EXT4-fs error (loop0)` on `/` (ThreadPoolForeg, superblock write failures) plus `ufs: unable to read inode` on `/ps4hdd` (dm-0). System binaries (`cut`, `basename`, `uptime`) returned EIO and Exec format error. Stopping only those two Wine processes stopped new errors (21 total, none after 21:48). Do not relaunch Battle.net until the filesystem is checked offline |
 | Wine runners on disk | `~/Games/runners/wine-11.23-staging-amd64` + Wine-GE tree present (install path for Windows apps) |
+| **Battle.net launcher under Wine** | 2026-12-17 Lightshot: full UI (WoW Forever / Play / friends). Needs `wine explorer /desktop=BattleNet,…`, `ps4-run-heavy` **nice/ionice fallback** (user systemd scope fails), soft-GL (`GALLIUM_DRIVER=llvmpipe`). Cold start can look blank ~30–60s while CEF GPU process AVs then falls back |
 
 ---
 
@@ -83,7 +83,8 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Bare `<Include>exec: xdgmenumaker…` without DISPLAY | Empty/broken Apps menu — use `/usr/local/bin/ps4-jwm-xdgmenu` |
 | JWM `RootMenu onroot="12"` (LMB opens Start) | Steals desktop clicks; use `onroot="8"` + tray `root:8` |
 | **Native WoW / Battle.net on Linux** | No official Linux client; Wine path only |
-| **Battle.net under Wine on this PS4** | Setup runs; **Agent fails** (`BLZBNTBTS0000005C` / Agent init 401 / Agent.exe missing) — **Launcher.exe never appears** (2026-12-16) |
+| Battle.net without Wine virtual desktop | Window stays **IsUnMapped** / 113×2 — looks like “not opening” on JWM (fixed via `explorer /desktop=BattleNet`) |
+| Battle.net Agent hammering rootfs | 2026-12-16 21:47: `EXT4-fs error (loop0)` + UFS inode read fail while Agent/explorer wrote heavily — stop Wine if rootfs goes EIO |
 | Bravia Sync auto-heal without CEC | No `cec` module on disk and no `/dev/cec`. HPD stays `connected` across a PS5 input switch (watcher 21:32–21:33, no kernel event). DDC on `i2c-1` (connector `ddc`) address `0x50` returns ENXIO — the TV does not answer EDID. ELD stays `monitor_present=1` with empty name / id 0 (2026-12-16) |
 
 ---

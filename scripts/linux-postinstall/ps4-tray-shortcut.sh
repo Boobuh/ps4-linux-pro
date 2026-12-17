@@ -30,13 +30,20 @@ lightshot)
   exec /usr/local/bin/lightshot
   ;;
 wifi)
-  _bg /usr/bin/nm-applet --indicator 2>/dev/null || true
-  if command -v nm-connection-editor >/dev/null 2>&1; then
-    exec nm-connection-editor
+  # SSID picker (scan/join) — NOT generic Network Connections (Ethernet/Bridge)
+  if [[ -x /usr/local/bin/ps4-wifi-gui.sh ]]; then
+    exec /usr/local/bin/ps4-wifi-gui.sh
   fi
-  exec xdg-open "http://127.0.0.1/" 2>/dev/null || true
+  if [[ -x /ps4hdd/system/boot/ps4-wifi-gui.sh ]]; then
+    exec /ps4hdd/system/boot/ps4-wifi-gui.sh
+  fi
+  exec xterm -T "Wi-Fi" -e nmtui-connect
   ;;
 lan)
+  # Wired Ethernet profiles only
+  if command -v nm-connection-editor >/dev/null 2>&1; then
+    exec nm-connection-editor --type=802-3-ethernet --show
+  fi
   exec nm-connection-editor
   ;;
 bluetooth|bt)

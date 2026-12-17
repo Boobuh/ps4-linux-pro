@@ -63,6 +63,8 @@ export DISPLAY="${DISPLAY:-:0}"
 export LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe
 export MESA_GL_VERSION_OVERRIDE=3.3
+export MESA_GLSL_VERSION_OVERRIDE=330
+export SDL_VIDEODRIVER=x11
 CFG="$WINEPREFIX/drive_c/users/$USER/AppData/Roaming/Battle.net/Battle.net.config"
 if [[ -f "$CFG" ]] && command -v python3 >/dev/null; then
   python3 - "$CFG" <<'PY' 2>/dev/null || true
@@ -82,10 +84,12 @@ if [[ ! -f "$LAUNCHER" ]]; then
   LAUNCHER=$(find "$WINEPREFIX/drive_c" -iname 'Battle.net Launcher.exe' ! -path '*/.extract/*' 2>/dev/null | head -1 || true)
 fi
 [[ -n "${LAUNCHER:-}" && -f "$LAUNCHER" ]] || { echo "Battle.net not installed — run install-battlenet-wine-ps4.sh"; exit 1; }
+# Virtual desktop: JWM otherwise leaves battle.net.exe UnMapped (tiny/invisible)
+CMD=(wine explorer /desktop=BattleNet,1280x800 "$LAUNCHER")
 if [[ -x /usr/local/bin/ps4-run-heavy ]]; then
-  exec /usr/local/bin/ps4-run-heavy 2560M -- wine "$LAUNCHER" "$@"
+  exec /usr/local/bin/ps4-run-heavy 2560M -- "${CMD[@]}" "$@"
 fi
-exec wine "$LAUNCHER" "$@"
+exec "${CMD[@]}" "$@"
 EOF
   chmod 755 "$BIN_DIR/battlenet"
   # Real Battle.net icon extracted from Battle.net.exe (or reuse if present)
