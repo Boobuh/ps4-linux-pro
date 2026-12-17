@@ -37,7 +37,6 @@ _log() {
 		ps4_boot_log fail "orbis-reboot: $*"
 	elif command -v ps4_append >/dev/null 2>&1; then
 		ps4_append "$LOG" "[fail] orbis-reboot: $*"
-		ps4_append /data/linux/boot/ps4-boot.log "[fail] orbis-reboot: $*"
 	else
 		[ -e /ps4hdd/system/boot ] || mkdir -p /ps4hdd/system/boot >/dev/null 2>&1 || true
 		printf '%s\n' "[fail] orbis-reboot: $*" >>"$LOG" 2>/dev/null || true

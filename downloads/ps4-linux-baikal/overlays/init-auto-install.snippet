@@ -72,7 +72,6 @@ ps4_fail_log() {
 		ps4_boot_log fail "$*"
 	else
 		ps4_append /ps4hdd/system/boot/ps4-boot.log "[fail] $*"
-		ps4_append /data/linux/boot/ps4-boot.log "[fail] $*"
 	fi
 }
 ps4_blog() {
@@ -135,8 +134,7 @@ if command -v ps4_boot_log_begin_linux >/dev/null 2>&1; then
 	ps4_boot_log_begin_linux
 else
 	ps4_ensure_parent "$INIT_LOG"
-	: >>"$INIT_LOG" 2>/dev/null || INIT_LOG=/data/linux/boot/ps4-boot.log
-	ps4_ensure_parent "$INIT_LOG"
+	: >>"$INIT_LOG" 2>/dev/null || true
 	chmod 0666 "$INIT_LOG" 2>/dev/null || true
 fi
 
@@ -263,7 +261,7 @@ if [ -d /newroot/home/psxita ] || { [ -d /newroot/etc ] && [ ! -f /newroot/etc/o
 	# Unified SoT only — never truncate (legacy heal.log is a symlink)
 	HEAL_LOG=/ps4hdd/system/boot/ps4-boot.log
 	ps4_ensure_parent "$HEAL_LOG"
-	: >>"$HEAL_LOG" 2>/dev/null || HEAL_LOG=/data/linux/boot/ps4-boot.log
+	: >>"$HEAL_LOG" 2>/dev/null || HEAL_LOG=/ps4hdd/system/boot/ps4-boot.log
 	ps4_ensure_parent "$HEAL_LOG"
 	: >>"$HEAL_LOG" 2>/dev/null || true
 	chmod 0666 "$HEAL_LOG" 2>/dev/null || true

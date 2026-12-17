@@ -189,15 +189,17 @@ ps4_blog_emit() {
 			printf '%s     %s\n' "$_ts" "$_ln" >"$_out" 2>/dev/null || printf '%s     %s\n' "$_ts" "$_ln"
 		fi
 	done
-	# Durable SoT (plain text, stamped, no ANSI) — ONE boot file + FTP mirror.
-	# Legacy ps4-boot-console.log is a symlink to ps4-boot.log (ps4_boot_log_aliases).
+	# Durable SoT (plain text, stamped, no ANSI) — ONE file only.
+	# HDMI >>> above is the live display of the same event; never a second log body.
+	# Skip file when PS4_BLOG_HDMI_ONLY=1 (caller already wrote SoT).
+	[ "${PS4_BLOG_HDMI_ONLY:-0}" = "1" ] && return 0
 	_stage=${PS4_BLOG_STAGE:-console}
-	_plain="${_ts} [${_stage}] ${_msg}"
 	if command -v ps4_boot_log >/dev/null 2>&1; then
 		ps4_boot_log "$_stage" "$_msg"
 	else
+		_plain="${_ts} [${_stage}] ${_msg}"
 		printf '%s\n' "$_plain" >>/ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
-		printf '%s\n' "$_plain" >>/data/linux/boot/ps4-boot.log 2>/dev/null || true
+		chmod 0666 /ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
 	fi
 }
 

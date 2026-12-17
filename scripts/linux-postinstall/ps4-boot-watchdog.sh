@@ -60,22 +60,15 @@ ps4_wd_should_handoff() {
 }
 
 wlog() {
-	# Prefer SoT whenever boot dirs exist; /run only pre-UFS (EARLY, no mounts).
-	if command -v ps4_boot_log >/dev/null 2>&1 \
-		&& { [ -d /ps4hdd/system/boot ] || [ -d /data/linux/boot ]; }; then
+	# Prefer SoT whenever UFS boot dir exists; /run only pre-UFS (EARLY).
+	if command -v ps4_boot_log >/dev/null 2>&1 && [ -d /ps4hdd/system/boot ]; then
 		ps4_boot_log watchdog "$*"
 		return 0
 	fi
-	if [ -d /ps4hdd/system/boot ] || [ -d /data/linux/boot ]; then
+	if [ -d /ps4hdd/system/boot ]; then
 		_line="[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [watchdog] $*"
-		[ -d /ps4hdd/system/boot ] && {
-			echo "$_line" >>/ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
-			chmod 0666 /ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
-		}
-		[ -d /data/linux/boot ] && {
-			echo "$_line" >>/data/linux/boot/ps4-boot.log 2>/dev/null || true
-			chmod 0666 /data/linux/boot/ps4-boot.log 2>/dev/null || true
-		}
+		echo "$_line" >>/ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
+		chmod 0666 /ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
 		return 0
 	fi
 	# Pre-UFS tmpfs only
@@ -125,7 +118,6 @@ health_failed() {
 		ps4_boot_log fail "initramfs watchdog timeout"
 	elif command -v ps4_append >/dev/null 2>&1; then
 		ps4_append /ps4hdd/system/boot/ps4-boot.log "[fail] initramfs watchdog timeout"
-		ps4_append /data/linux/boot/ps4-boot.log "[fail] initramfs watchdog timeout"
 	else
 		echo "[fail] initramfs watchdog timeout" >>/ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
 	fi

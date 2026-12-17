@@ -71,6 +71,44 @@ def grow_stamp() -> str:
     return ""
 
 
+def size_sot() -> str:
+    for p in (
+        "/ps4hdd/system/boot/ps4-arch-size-gb",
+        "/data/linux/boot/ps4-arch-size-gb",
+        "/ps4hdd/system/boot/ps4-install-gb.txt",
+    ):
+        try:
+            raw = open(p, encoding="utf-8").read().strip()
+            digits = "".join(c for c in raw if c.isdigit())
+            if digits:
+                return digits
+        except OSError:
+            continue
+    return ""
+
+
+def grow_status() -> dict[str, str]:
+    """Read durable grow verdict — NEVER infer from old boot-log cur_mb lines."""
+    out: dict[str, str] = {}
+    for p in (
+        "/ps4hdd/system/boot/ps4-arch-grow-status",
+        "/data/linux/boot/ps4-arch-grow-status",
+    ):
+        try:
+            text = open(p, encoding="utf-8").read()
+        except OSError:
+            continue
+        for line in text.splitlines():
+            if "=" in line and not line.startswith("VERDICT:"):
+                k, _, v = line.partition("=")
+                out[k.strip()] = v.strip()
+            elif line.startswith("VERDICT:"):
+                out["VERDICT"] = line.strip()
+        if out:
+            return out
+    return out
+
+
 class DiskSpace(Gtk.Dialog):
     def __init__(self) -> None:
         super().__init__(title="Disk space (real capacity)", flags=0)
@@ -104,13 +142,44 @@ class DiskSpace(Gtk.Dialog):
                 ("  Free", human(root["avail"])),
             ]
         img = arch_img_bytes()
+        img_gb = None
         if img is not None:
             rows.append(("Arch.img file on HDD", human(img)))
+            img_gb = img // (1024**3)
+
+        sot = size_sot()
+        if sot:
+            rows.append(("Size SoT (target)", f"{sot}G"))
+
+        st = grow_status()
+        if st.get("VERDICT"):
+            rows.append(("Grow status", st.get("STATE", "?")))
+            _v = st["VERDICT"]
+            if _v.startswith("VERDICT:"):
+                _v = _v[len("VERDICT:") :].strip()
+            rows.append(("  Verdict", _v))
+        elif img_gb is not None and sot:
+            try:
+                tgt = int(sot)
+            except ValueError:
+                tgt = 0
+            if img_gb >= tgt >= 1:
+                rows.append(("Grow status", "DONE (at/above target — no pending grow)"))
+            else:
+                rows.append(
+                    (
+                        "Grow status",
+                        f"NEEDED — img {img_gb}G < target {tgt}G (next Boot or online grow)",
+                    )
+                )
+        elif img_gb is not None:
+            rows.append(("Grow status", f"img {img_gb}G (no size SoT yet)"))
+
         stamp = grow_stamp()
         if stamp:
             rows.append(("Pending grow stamp", f"{stamp}G (applies next Orbis → Boot)"))
         else:
-            rows.append(("Pending grow stamp", "(none)"))
+            rows.append(("Pending grow stamp", "(none — not waiting on a grow)"))
 
         hdd = df_line("/ps4hdd")
         if hdd:

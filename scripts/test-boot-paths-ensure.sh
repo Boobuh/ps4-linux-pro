@@ -63,26 +63,37 @@ ps4_lock_release testrace
 ps4_lock_acquire testrace 5 || { echo "FAIL: lock re-acquire"; exit 1; }
 ps4_lock_release testrace
 
-# Unified boot log aliases → same inode as SoT
-export PS4_BOOT_LOG_HDD="$ROOT/ps4hdd/system/boot/ps4-boot.log"
+# Unified boot log aliases → same inode as SoT (no second body)
+export PS4_BOOT_LOG="$ROOT/ps4hdd/system/boot/ps4-boot.log"
+export PS4_BOOT_LOG_HDD="$PS4_BOOT_LOG"
 export PS4_BOOT_LOG_DATA="$ROOT/data/linux/boot/ps4-boot.log"
-: >>"$PS4_BOOT_LOG_HDD"
-: >>"$PS4_BOOT_LOG_DATA"
+mkdir -p "$ROOT/ps4hdd/system/boot" "$ROOT/data/linux/boot" "$ROOT/ps4hdd/data/linux/boot"
+: >>"$PS4_BOOT_LOG"
 # Seed a legacy separate file → must merge then symlink
 echo "legacy-splash" >"$ROOT/ps4hdd/system/boot/ps4-splash.log"
-ps4_boot_log_alias_dir "$ROOT/ps4hdd/system/boot" "$PS4_BOOT_LOG_HDD"
-grep -q 'legacy-splash' "$PS4_BOOT_LOG_HDD" || { echo "FAIL: alias did not merge legacy file"; exit 1; }
+# Orphan Arch mirror body → must merge + become symlink
+echo "orphan-data" >"$PS4_BOOT_LOG_DATA"
+ps4_boot_log_ensure
+ps4_boot_log_aliases
+grep -q 'legacy-splash' "$PS4_BOOT_LOG" || { echo "FAIL: alias did not merge legacy file"; exit 1; }
+grep -q 'orphan-data' "$PS4_BOOT_LOG" || { echo "FAIL: orphan /data body not merged"; exit 1; }
 [[ -L "$ROOT/ps4hdd/system/boot/ps4-splash.log" ]] || { echo "FAIL: splash not symlink"; exit 1; }
 [[ -L "$ROOT/ps4hdd/system/boot/ps4-boot-console.log" ]] || { echo "FAIL: console not symlink"; exit 1; }
 [[ -L "$ROOT/ps4hdd/system/boot/ps4-startx.log" ]] || { echo "FAIL: startx not symlink"; exit 1; }
-ps4_boot_log_ensure
-mode=$(stat -f '%Lp' "$PS4_BOOT_LOG_HDD" 2>/dev/null || stat -c '%a' "$PS4_BOOT_LOG_HDD")
+[[ -L "$PS4_BOOT_LOG_DATA" ]] || { echo "FAIL: /data path must be symlink to SoT"; exit 1; }
+[[ "$PS4_BOOT_LOG_DATA" -ef "$PS4_BOOT_LOG" ]] || { echo "FAIL: /data alias not same inode as SoT"; exit 1; }
+mode=$(stat -f '%Lp' "$PS4_BOOT_LOG" 2>/dev/null || stat -c '%a' "$PS4_BOOT_LOG")
 [[ "$mode" == "666" || "$mode" == "666"* ]] || [[ "$mode" == *6 ]] || { echo "FAIL: SoT mode=$mode want 666"; exit 1; }
 ps4_boot_log grow "grow-ok"
-grep -q '\[grow\] grow-ok' "$PS4_BOOT_LOG_HDD" || { echo "FAIL: ps4_boot_log line missing"; exit 1; }
+grep -q '\[grow\] grow-ok' "$PS4_BOOT_LOG" || { echo "FAIL: ps4_boot_log line missing"; exit 1; }
 # Symlink write lands on SoT
 echo "via-alias" >>"$ROOT/ps4hdd/system/boot/ps4-desktop-start.log"
-grep -q 'via-alias' "$PS4_BOOT_LOG_HDD" || { echo "FAIL: desktop-start alias write missed SoT"; exit 1; }
+grep -q 'via-alias' "$PS4_BOOT_LOG" || { echo "FAIL: desktop-start alias write missed SoT"; exit 1; }
+# One append only (no dual body growth)
+before=$(wc -c <"$PS4_BOOT_LOG")
+ps4_boot_log desktop "once-only"
+after=$(wc -c <"$PS4_BOOT_LOG")
+[[ "$after" -gt "$before" ]] || { echo "FAIL: SoT did not grow"; exit 1; }
 
 echo "OK — ps4-boot-paths ensure/write/append + boot-log SoT aliases"
 exit 0

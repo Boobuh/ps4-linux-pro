@@ -31,13 +31,33 @@ forbid() {
 }
 
 say "== unified boot log SoT =="
-need "$BP" 'PS4_BOOT_LOG_HDD' "boot-paths must define SoT path"
+need "$BP" 'PS4_BOOT_LOG=' "boot-paths must define SoT path"
 need "$BP" 'ps4_boot_log\(\)' "boot-paths must export ps4_boot_log"
 need "$BP" 'ps4_boot_log_ensure' "boot-paths must ensure SoT + 0666 perms"
 need "$BP" 'ps4_boot_log_aliases' "boot-paths must alias legacy names"
-need "$BP" 'ps4_boot_log_begin_linux' "boot-paths must begin_linux merge Orbis→HDD"
+need "$BP" 'ps4_boot_log_begin_linux' "boot-paths must begin_linux merge orphans→SoT"
+need "$BP" 'ps4_boot_log_make_symlink' "boot-paths must symlink aliases (no second body)"
 need "$BP" 'ps4-startx\.log' "aliases must include startx/heal legacy names"
 need "$BP" 'chmod 0666' "SoT must force world r/w (0666)"
+
+# Forbid dual-append to Arch /data (creates a second inode on loop root)
+for f in \
+  "$BP" \
+  "$REPO/scripts/linux-postinstall/ps4-boot-log.sh" \
+  "$REPO/scripts/linux-postinstall/ps4-e2fsck-arch.sh" \
+  "$REPO/scripts/linux-postinstall/ps4-init-splash.sh" \
+  "$REPO/scripts/linux-postinstall/ps4-boot-watchdog.sh" \
+  "$REPO/scripts/linux-postinstall/ps4-orbis-reboot.sh" \
+  "$REPO/scripts/linux-postinstall/ps4-arch-grow-online.sh" \
+  "$REPO/downloads/ps4-linux-baikal/overlays/init-auto-install.snippet"
+do
+  [[ -f "$f" ]] || continue
+  if grep -nE '>>\s*/data/linux/boot/ps4-boot\.log|ps4_append\s+/data/linux/boot/ps4-boot\.log|tee -a.*"\$LOG".*LOG_DATA|tee -a \$LOG >>\$LOG_DATA' "$f" \
+    | grep -vE '^\s*#|symlink|legacy|SoT|alias|merge|orphan|make_symlink|ln -s' | grep -q .; then
+    bad "dual-write to /data/linux/boot/ps4-boot.log forbidden: $f"
+    grep -nE '>>\s*/data/linux/boot/ps4-boot\.log|ps4_append\s+/data/linux/boot/ps4-boot\.log|tee -a.*"\$LOG"' "$f" | head -5
+  fi
+done
 
 # Core writers → SoT
 for f in \

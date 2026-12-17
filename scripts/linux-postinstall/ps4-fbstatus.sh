@@ -161,12 +161,8 @@ _pick_latest_msg() {
 		printf '%s' "waiting for disk..."
 		return 0
 	fi
-	# Logs product only — fallback to last console line
-	# Unified SoT only (legacy names are symlinks to the same file)
-	if _pick_from_logs \
-		/ps4hdd/system/boot/ps4-boot.log \
-		/data/linux/boot/ps4-boot.log
-	then
+	# Logs product only — status strip from ONE SoT (aliases are symlinks)
+	if _pick_from_logs /ps4hdd/system/boot/ps4-boot.log; then
 		return 0
 	fi
 	printf '%s' "waiting for disk..."

@@ -89,8 +89,11 @@ Mute-during-wait was tried and **rejected**: it fought Nazky’s “keep console
 
 ## Unified durable boot log (one SoT)
 
-**Canonical file:** `/ps4hdd/system/boot/ps4-boot.log`  
-**FTP / Orbis mirror:** `/data/linux/boot/ps4-boot.log`
+**Canonical file (only real body):** `/ps4hdd/system/boot/ps4-boot.log` (mode **0666**)  
+**Aliases (symlinks → same inode, never a second copy):**  
+`/ps4hdd/data/linux/boot/ps4-boot.log`, `/data/linux/boot/ps4-boot.log`, plus legacy names (`ps4-splash.log`, `ps4-e2fsck.log`, …).
+
+**No duplicate logging.** Writers append **once** via `ps4_boot_log`. HDMI Boot logs (`ps4-boot-log.sh` `>>>` / status strip) paint the **same** events that land in that SoT — never a parallel log body on Arch `/data` (loop root ≠ UFS).
 
 All boot stages append to that one file (line format `[YYYY-MM-DD HH:MM:SS] [stage] message`):
 
@@ -150,6 +153,17 @@ Handled by `ps4-e2fsck-arch.sh` **before** mounting the image. Size SoT is **nev
 
 **NEVER-AGAIN (2026-12-18):** live initramfs `/init` called only `/bin/ps4-e2fsck-arch.sh` (3330-byte `sparse-extend` stub) and ignored the good HDD script → five Boots, still 100G. Pack must prefer `/ps4hdd/system/boot/ps4-e2fsck-arch.sh` and ship UFS-safe grow + musl `resize2fs`.
 
+**NEVER-AGAIN (2026-12-18, status confusion):** “this Boot skipped grow” (empty size SoT at init) is **not** “still 100G / grow failed.” After online grow or a later Boot, check:
+
+| Source of truth | Path / command |
+|-----------------|----------------|
+| **Grow verdict stamp** | `/ps4hdd/system/boot/ps4-arch-grow-status` → `STATE=` + `VERDICT:` |
+| Boot log (grep this) | `grep 'VERDICT:' /ps4hdd/system/boot/ps4-boot.log \| tail -1` |
+| Live sizes | `stat` Arch.img + `df -h /` |
+| Disk space UI | shows Grow status / Verdict (not only “Pending stamp”) |
+
+Do **not** treat older `cur_mb=102400` log lines as current state. Missing SoT with img &lt; 150G now defaults target **150** (logged) instead of a silent skip.
+
 ---
 
 ## Quick verify (after Boot logs boot)
@@ -160,6 +174,10 @@ On Arch (or from initramfs log):
 grep -o 'ps4_bootdisp=[^ ]*' /proc/cmdline
 # expect: ps4_bootdisp=logs
 
+# ONE SoT — aliases must share the inode (never a second body on /data)
+ls -li /ps4hdd/system/boot/ps4-boot.log /data/linux/boot/ps4-boot.log
+[ /data/linux/boot/ps4-boot.log -ef /ps4hdd/system/boot/ps4-boot.log ] && echo SAME_INODE
+
 # Console should be loud (first field often 8 or high)
 cat /proc/sys/kernel/printk
 
@@ -167,4 +185,4 @@ cat /proc/sys/kernel/printk
 [ -x /ps4hdd/system/boot/ps4-hush-console.sh ] && grep -n 'printk "8"' /ps4hdd/system/boot/ps4-hush-console.sh
 ```
 
-On TV you want: early **`>>>`** / kernel lines as soon as the picture appears, not a long black stretch then a sudden dump starting at ~11.6s with no prior context.
+On TV you want: early **`>>>`** / kernel lines as soon as the picture appears, not a long black stretch then a sudden dump starting at ~11.6s with no prior context. Those `>>>` lines are the HDMI view of the same SoT appends (`ps4-boot-log.sh` → `ps4_boot_log`).

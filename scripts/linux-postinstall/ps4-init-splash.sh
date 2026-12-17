@@ -19,16 +19,10 @@ fi
 slog() {
 	if command -v ps4_boot_log >/dev/null 2>&1; then
 		ps4_boot_log splash "$*"
-	elif [ -d /ps4hdd/system/boot ] || [ -d /data/linux/boot ]; then
+	elif [ -d /ps4hdd/system/boot ]; then
 		_line="[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [splash] $*"
-		[ -d /ps4hdd/system/boot ] && {
-			printf '%s\n' "$_line" >>/ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
-			chmod 0666 /ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
-		}
-		[ -d /data/linux/boot ] && {
-			printf '%s\n' "$_line" >>/data/linux/boot/ps4-boot.log 2>/dev/null || true
-			chmod 0666 /data/linux/boot/ps4-boot.log 2>/dev/null || true
-		}
+		printf '%s\n' "$_line" >>/ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
+		chmod 0666 /ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
 	else
 		# Pre-UFS only (tmpfs) — flushed into SoT once paths exist
 		printf '%s\n' "[splash] $*" >>/run/ps4-splash.log 2>/dev/null || true
