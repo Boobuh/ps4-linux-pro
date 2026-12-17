@@ -88,10 +88,31 @@ for s in \
   [[ -f $s ]] && SCALE_PY=$s && break
 done
 if [[ -n "$SCALE_PY" ]]; then
-  install -m755 "$SCALE_PY" /usr/local/sbin/ps4-tray-scale-panel-icons.py
+  if [[ "$SCALE_PY" != /usr/local/sbin/ps4-tray-scale-panel-icons.py ]]; then
+    install -m755 "$SCALE_PY" /usr/local/sbin/ps4-tray-scale-panel-icons.py
+  fi
   cp -f /usr/local/sbin/ps4-tray-scale-panel-icons.py /ps4hdd/system/boot/ 2>/dev/null || true
   python3 /usr/local/sbin/ps4-tray-scale-panel-icons.py \
     >/tmp/ps4-tray-scale-panel-icons.log 2>&1 || true
+fi
+
+# Shortcut TrayButton PNGs: same 48×48 canvas + same content fill
+NORM_PY=
+for s in \
+  "$(cd "$(dirname "$0")" 2>/dev/null && pwd)/ps4-tray-normalize-shortcut-icons.py" \
+  /usr/local/sbin/ps4-tray-normalize-shortcut-icons.py \
+  /ps4hdd/system/boot/ps4-tray-normalize-shortcut-icons.py; do
+  [[ -f $s ]] && NORM_PY=$s && break
+done
+if [[ -n "$NORM_PY" ]]; then
+  if [[ "$NORM_PY" != /usr/local/sbin/ps4-tray-normalize-shortcut-icons.py ]]; then
+    install -m755 "$NORM_PY" /usr/local/sbin/ps4-tray-normalize-shortcut-icons.py
+  fi
+  cp -f /usr/local/sbin/ps4-tray-normalize-shortcut-icons.py /ps4hdd/system/boot/ 2>/dev/null || true
+  runuser -u "$U" -- python3 /usr/local/sbin/ps4-tray-normalize-shortcut-icons.py \
+    >/tmp/ps4-tray-normalize-shortcut-icons.log 2>&1 || \
+    python3 /usr/local/sbin/ps4-tray-normalize-shortcut-icons.py \
+      >/tmp/ps4-tray-normalize-shortcut-icons.log 2>&1 || true
 fi
 
 # --- JWM Tray geometry + IconPath preference ---
@@ -124,8 +145,13 @@ done
 chown "$U:$U" "$H"/.jwmrc* 2>/dev/null || true
 
 # --- SoT wiring + order ---
-if [[ -x /usr/local/sbin/ps4-tray-jwmrc-sot.py ]]; then
-  python3 /usr/local/sbin/ps4-tray-jwmrc-sot.py "$H/.jwmrc" "$H"/.jwmrc-{en_US,uk_UA,de_DE,es_ES,fr_FR,it_IT} 2>/dev/null || true
+SOT_PY=
+for s in /usr/local/bin/ps4-tray-jwmrc-sot.py /usr/local/sbin/ps4-tray-jwmrc-sot.py \
+  /ps4hdd/system/boot/ps4-tray-jwmrc-sot.py; do
+  [[ -x $s || -f $s ]] && SOT_PY=$s && break
+done
+if [[ -n "$SOT_PY" ]]; then
+  python3 "$SOT_PY" "$H/.jwmrc" "$H"/.jwmrc-{en_US,uk_UA,de_DE,es_ES,fr_FR,it_IT} 2>/dev/null || true
 fi
 
 export DISPLAY="${DISPLAY:-:0}"
@@ -137,10 +163,14 @@ for a in "$H/.Xauthority" /tmp/serverauth.*; do
 done
 [[ -n "$AUTH" ]] && export XAUTHORITY="$AUTH"
 
+# Prefer jwm -reload (TrayButtons); never leave desktop without jwm
 if pgrep -u "$U" -x jwm >/dev/null 2>&1; then
-  runuser -u "$U" -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} jwm -restart \
-    >/tmp/ps4-tray-apply-jwm.log 2>&1 || true
-  sleep 1
+  if ! runuser -u "$U" -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} jwm -reload \
+    >/tmp/ps4-tray-apply-jwm.log 2>&1; then
+    runuser -u "$U" -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} jwm -restart \
+      >/tmp/ps4-tray-apply-jwm.log 2>&1 || true
+    sleep 0.5
+  fi
 fi
 
 if [[ -x /usr/local/sbin/ps4-tray-order-lock.sh ]]; then
@@ -151,5 +181,5 @@ if [[ -x /usr/local/sbin/ps4-tray-order-lock.sh ]]; then
     /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once.log 2>&1 || true
 fi
 
-echo "OK — tray height=${height}px icon_size=${icon_size}px (from $CONF)"
+echo "OK — tray shortcuts height=${height}px (from $CONF)"
 exit 0

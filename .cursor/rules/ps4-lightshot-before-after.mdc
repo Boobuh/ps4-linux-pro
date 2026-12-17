@@ -1,0 +1,55 @@
+---
+description: Before/after Lightshot — baseline, change, compare vs user instructions
+alwaysApply: true
+---
+
+# Lightshot — before AND after (instruction fidelity)
+
+For any live console / HDMI / X / tray / desktop work where a screenshot is possible:
+
+1. **Before** you change anything — capture a baseline (if SSH/X/HDMI path is up).
+2. Do the work.
+3. **After** — capture again.
+4. **Read both PNGs** (vision). Compare before → after against the user’s exact ask.
+5. Only then claim success (or fix and re-shot).
+
+Also obey: `ps4-lightshot-verify.mdc`, `ps4-lightshot-always-doublecheck.mdc`, `ps4-ui-screenshot-validate.mdc`, `ps4-never-freeze-linux.mdc`.
+
+## When
+
+Any task that can change what the TV shows, or where the user asks for a visual result (size, order, missing/extra, “looks wrong”, tray/Start/icons/wallpaper/menus).
+
+If SSH/X is down → say baseline skipped + why; still capture after as soon as possible.
+
+## Capture
+
+Prefer distinct before/after files (do not overwrite before with after):
+
+```bash
+export PATH="/Users/Shared/dev/ps4-linux-pro/tools/bin:$HOME/.local/bin:$PATH"
+# BEFORE
+swift tools/ps4-linux-remote.swift screenshot --host 10.0.1.11 tmp/ps4-hdmi-before.png
+# AFTER
+swift tools/ps4-linux-remote.swift screenshot --host 10.0.1.11 tmp/ps4-hdmi-after.png
+cp -f tmp/ps4-hdmi-after.png tmp/ps4-hdmi-screenshot.png
+```
+
+Console fallback: `import`/`scrot` → `tmp/ps4-hdmi-before.png` / `tmp/ps4-hdmi-after.png` (see `ps4-lightshot-always-doublecheck.mdc`).
+
+## Compare checklist (read both images)
+
+| Check | Pass only if |
+|-------|----------------|
+| **Instruction** | After matches what the user asked (e.g. bigger not bolder; order; which icon) |
+| **Regression** | Before’s good bits still present (Start, tray strip, wallpaper, unrelated icons) |
+| **Delta** | The intended change is visible in after vs before — not “OK” from logs alone |
+| **Scope** | No freeze-class side effects (blank HDMI, missing tray, dead input) |
+
+If after fails any row → fix, new after-shot, re-compare. Do not report done on memory or exit codes.
+
+## Forbidden
+
+- Changing UI first, then taking one screenshot and calling it “verified”
+- Using the before PNG as proof after the change
+- Skipping before when SSH/X was available
+- Claiming “followed instructions” without citing what before vs after showed

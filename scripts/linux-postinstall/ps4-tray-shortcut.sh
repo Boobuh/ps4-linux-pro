@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Tray icon = shortcut only. Opens the real UI/service on click.
+# Never owns a StatusIcon / Dock plug — icons come from JWM TrayButton.
+set -euo pipefail
+id="${1:-}"
+export DISPLAY="${DISPLAY:-:0}"
+uid=$(id -u)
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$uid}"
+[[ -z "${XAUTHORITY:-}" ]] && for a in "$HOME/.Xauthority" /tmp/serverauth.*; do
+  [[ -e $a ]] && export XAUTHORITY=$a && break
+done
+[[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" && -S /run/user/$uid/bus ]] && \
+  export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
+
+# Best-effort start backends in background (icon already visible)
+_bg() { nohup "$@" >/dev/null 2>&1 & }
+
+case "$id" in
+language|kb)
+  # Quiet: layout + EN/UA glyph only — never jwm -reload (flashes whole tray)
+  if [[ -x /usr/local/bin/ps4-kb-layout.sh ]]; then
+    exec /usr/local/bin/ps4-kb-layout.sh toggle-quiet
+  fi
+  exec setxkbmap -layout us,ua -option grp:alt_shift_toggle
+  ;;
+lightshot)
+  if [[ -x /usr/local/bin/ps4-tray-lightshot.sh ]]; then
+    exec /usr/local/bin/ps4-tray-lightshot.sh
+  fi
+  exec /usr/local/bin/lightshot
+  ;;
+wifi)
+  _bg /usr/bin/nm-applet --indicator 2>/dev/null || true
+  if command -v nm-connection-editor >/dev/null 2>&1; then
+    exec nm-connection-editor
+  fi
+  exec xdg-open "http://127.0.0.1/" 2>/dev/null || true
+  ;;
+lan)
+  exec nm-connection-editor
+  ;;
+bluetooth|bt)
+  _bg /usr/local/sbin/ps4-blueman-backend.sh 2>/dev/null || _bg blueman-applet
+  if [[ -x /usr/local/bin/ps4-bluetooth-gui ]]; then
+    exec /usr/local/bin/ps4-bluetooth-gui
+  fi
+  exec blueman-manager
+  ;;
+sound|volume|audio)
+  if command -v pavucontrol >/dev/null 2>&1; then
+    exec pavucontrol
+  fi
+  if [[ -x /usr/local/bin/ps4-pasystray ]]; then
+    exec /usr/local/bin/ps4-pasystray
+  fi
+  exec pavucontrol || true
+  ;;
+*)
+  echo "usage: $0 language|lightshot|wifi|lan|bluetooth|sound" >&2
+  exit 2
+  ;;
+esac

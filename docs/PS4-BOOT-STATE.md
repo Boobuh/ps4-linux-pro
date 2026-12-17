@@ -1,7 +1,7 @@
 # PS4 Baikal Pro — WORKS / BREAKS (live scoreboard)
 
 **Hardware:** Baikal Pro (`DG1307SML87IB`), neocine `5.4.247`.  
-**Last proven:** 2026-12-16 session — Arch SSH `10.0.1.11`, Lightshot OK, desktop icons restored, start menu restored; Bravia Sync no-signal needs **physical HDMI unplug** (auto HPD guard masked).
+**Last proven:** 2026-12-17 — kernel `5.4.247-neocine-1.1-mts` with `ps4_gbe` → **`eth0` UP `10.0.1.7`**; `/ps4hdd` remounted full RW (`PS4HDD_RW_OK`). Prior: Arch Wi‑Fi SSH, Lightshot, desktop/start menu; Bravia no-signal still needs physical HDMI unplug.
 
 **2026-12-16 21:29 (user-confirmed TV picture):** After a Bravia switch + TV reboot the TV stayed black with `edid_bytes=0`. Recovered by a 1920x1080 → 1280x720 → 1920x1080 `xrandr` mode bounce (after one HPD cycle and a `force=on` 3s test had not helped). The 720p step logged `clock recovery failed` at 21:28:51–54 and the link then came back `Good`. Guard `ps4-hdmi-guard` is **stopped + masked** (`/etc/systemd/system/ps4-hdmi-guard.service` → `/dev/null`); watchdog no longer starts it. HDMI connect/disconnect now logged to `/var/log/ps4-hdmi-events.log`. Open: Battle.net window had unpainted strips and tray order looked different after recovery (not yet fixed). **Space+Enter** (either order, no key grab) runs that same one-shot bounce via `ps4-hdmi-space-enter.service` (2026-12-16 21:39). Ctrl+Space remains the layout toggle.
 
@@ -22,7 +22,9 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Seat0 for X | Recovery `getty@tty2`/`tty3` **stopped + disabled** before desktop |
 | Bluetooth daemon + white tray button | `bluetooth.service` + `ps4-blueman-backend.sh` + JWM `TrayButton` → `ps4-bluetooth-gui` |
 | GoldHEN FTP on Orbis | `10.0.1.7:2121` (IP can move); push scripts to `/data/linux/boot/` |
-| Arch SSH after Boot | `psxita@10.0.1.11` (when Wi‑Fi/DHCP up) |
+| Arch SSH after Boot | Wi‑Fi `psxita@10.0.1.11` and/or LAN `psxita@10.0.1.7` (`eth0`) when up |
+| Built-in Baikal LAN (`ps4_gbe`) | Kernel **`5.4.247-neocine-1.1-mts`** binds `104d:90d8` → `eth0`; NM `ps4-ethernet`; proven 2026-12-17 |
+| `/ps4hdd` full RW | Explicit `rw` mount + `ps4-ensure-ps4hdd-rw.sh`; overwrite-existing on dirty UFS CG (2026-12-17) |
 | Bootargs without legacy cgroup cmdline | PKG path; no `unified_cgroup_hierarchy=0` |
 | Early + post-UFS boot watchdog handoff | Busybox `sleep`, durable cancel, no WD across `switch_root` |
 | Lightshot self-check | `lightshot` → `/tmp/lightshot-now.png` (not fb0 alone) |
@@ -38,9 +40,11 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | HDMI DPMS stay-on (safe) | `ps4-display-stay-on.service` — keeps DPMS off; never `xrandr --off` (2026-12-16) |
 | HDMI Bravia soft-first heal | `ps4-hdmi-bravia-heal.service` — soft unblank on Monitor Off/Bad; rare HPD (≥90s); old 10Hz guard stays masked (2026-12-16) |
 | Boot display: two products | `BootDisplayMode` + `ps4-boot-display.sh` — **HdmiLogs** vs **Animation** isolated (cmdline/UI/init); anim tuning stays in splash only (2026-12-16) |
-| Anim smoothness | GIF ladder 4K→720p as compact source; boot paints **fbraw** from `/run` tmpfs preload (no busybox GIF decode); status rebuild async / no FB blit while animator runs; handoff freeze = `starting Arch desktop...` (2026-12-16) |
+| Anim smoothness | GIF = Mac source only; boot paints **fbraw**. Animator is a **bg worker** (high ionice/nice); preload is **async** so spinner never stalls on “waiting for disk…”. Never paint from `/ps4hdd` mid-spin (2026-12-17) |
+| Anim ≠ logs on HDMI | `ps4-hush-console.sh printk` must **not** mean logs (that rebound vtcon mid-anim). Anim = printk 0 + vtcon unbound; logs product gets full-width `stty cols 240` (2026-12-17) |
 | Tray KB switcher EN/UA | JWM icon-only **48×48** bold white EN/UA (no keyboard glyph); menu English US + Ukrainian only (2026-12-16) |
-| Tray LAN (wired) icon | White RJ45 tray applet; click → Turn On/Off, connection info, Edit Connections; SoT order …\|lan\|wifi\|… (2026-12-16) |
+| Tray LAN (wired) icon | White RJ45 art; **TrayButton shortcut** (instant) → nm-connection-editor; SoT order …\|lan\|wifi\|… (2026-12-17) |
+| Tray icons = shortcuts | Locked tray is JWM `TrayButton` + `ps4-tray-shortcut.sh` — not Dock StatusIcon processes; no multi-attempt embed (2026-12-17) |
 | Correct time + seconds | `Europe/Kyiv` + `systemd-timesyncd` (pool.ntp.org / Cloudflare); JWM clock `%H:%M:%S` (2026-12-16) |
 | Fast desktop-prep (stamp-skip) | `ps4-boot-opt.sh` + `run_once` enables; early X/jwm launch; `ntpdate` **masked**, `NetworkManager-wait-online` **disabled**; stamps under `/ps4hdd/system/boot/ps4-enable-stamps/` (2026-12-16) |
 | **Battle.net Wine (Agent.exe / explorer.exe) writing to the rootfs** | 2026-12-16 21:47: `EXT4-fs error (loop0)` on `/` (ThreadPoolForeg, superblock write failures) plus `ufs: unable to read inode` on `/ps4hdd` (dm-0). System binaries (`cut`, `basename`, `uptime`) returned EIO and Exec format error. Stopping only those two Wine processes stopped new errors (21 total, none after 21:48). Do not relaunch Battle.net until the filesystem is checked offline |
@@ -71,7 +75,8 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | `pacman -Sy` / NM reconnect / iface flush in heal while SSH up | Drops live session |
 | JWM `pasystray` **and** `/etc/xdg/autostart/pasystray.desktop` both enabled | Two volume icons in tray (2026-12-16) |
 | JWM `nm-applet` **and** `/etc/xdg/autostart/nm-applet.desktop` both enabled (or bare `nm-applet` on every jwm restart) | Three+ Wi‑Fi icons in tray (2026-12-16) |
-| Expect built-in LAN on neocine `5.4.247` | PCI `00:14.1` Baikal Ethernet `[104d:90d8]` is **visible but unbound** — no `eth*` netdev; needs MTS/`ps4_gbe` (see `docs/PS4-BAIKAL-LAN.md`), not sky2/userspace |
+| Expect built-in LAN on stock neocine `5.4.247` (no `-mts`) | PCI `104d:90d8` unbound — no `eth*`. Use **`neocine-1.1-mts`** bzImage (`CONFIG_PS4_GBE`); not sky2/userspace |
+| `mount … onerror=panic` remount on dirty UFS | Next write can **kernel panic** — use remount `rw` only; prefer overwrite existing files |
 | **Auto HDMI HPD guard / debugfs `force` off→on loop** | Feedback loop → `amdgpu … clock recovery failed` → TV no signal until **physical HDMI unplug ~5s**. Guard + hotplug **masked** (2026-12-16) |
 | Leave DRM `HDMI-A-1/force=on` | Lies about sink; breaks real detect — keep `unspecified` (`echo -n`) |
 | `xrandr --output … --off` | Can brick link / wrong mode (never) |
@@ -86,7 +91,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 ## Notes
 
 - Kernel USB driver name is still `xhci_aeolia` on **Baikal Pro** (southbridge xHCI). Hardware is Baikal; do not “fix” by chasing a different driver name.
-- **LAN while on Wi‑Fi:** dual-net keeps Wi‑Fi up and only brings Ethernet when a real ethernet netdev exists. Failsafe correctly skips live `nmcli` when already online (SSH-safe). Built-in copper needs a newer/other kernel driver — not an Arch userspace fix.
+- **LAN:** `neocine-1.1-mts` provides `eth0` via `ps4_gbe`. Dual-net prefers cable when present; failsafe skips live `nmcli` when already online (SSH-safe). Stock (non-mts) neocine still has no copper driver.
 - After USB host death: software reboot often fails → **power-hold ~15s → Orbis → Boot**.
 - After Bravia Sync / TV input no-signal with `clock recovery failed`: **unplug HDMI ~5s** (or power-cycle TV). Do not re-enable auto HPD guard until a non-looping design exists.
 - Verify UI with Lightshot + read the PNG before claiming success (`.cursor/rules/ps4-lightshot-verify.mdc`, `.cursor/rules/ps4-ui-screenshot-validate.mdc` — positions/quantity/quality/items).

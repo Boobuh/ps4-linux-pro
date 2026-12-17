@@ -149,8 +149,8 @@ bind_vtcon() {
 
 unbind_vtcon() {
 	ensure_fs
-	sysw /proc/sys/kernel/printk "0 4 1 7"
-	dmesg -n 1 2>/dev/null || true
+	sysw /proc/sys/kernel/printk "0 0 0 0"
+	dmesg -n 0 2>/dev/null || true
 	if [ -d /sys/class/vtconsole ]; then
 		for v in /sys/class/vtconsole/vtcon[0-9] /sys/class/vtconsole/vtcon[0-9][0-9]; do
 			[ -e "$v/bind" ] || continue
@@ -232,10 +232,11 @@ fb_geom() {
 	FB_NEED=$need
 }
 
-# Prefer tmpfs preload (/run) — never re-hit HDD/cpio decompress per frame.
-DIRS="/run/ps4-splash-ram /etc/ps4-splash /ps4hdd/system/boot /data/linux/boot /etc"
+# Paint sources: tmpfs first, then initramfs /etc ONLY during anim.
+# NEVER read /ps4hdd|/data during spin — that freezes the spinner on "waiting for disk".
+DIRS="/run/ps4-splash-ram /etc/ps4-splash /etc"
 
-# One-shot: copy matching-resolution frames into /run (tmpfs). Paint only from RAM.
+# Background: copy frames /etc → /run (tmpfs). Animator must NOT wait on this.
 # GIF is NOT decoded here (no busybox GIF) — Mac bake expands GIF → .fbraw.
 ps4_splash_preload_ram() {
 	_ram=/run/ps4-splash-ram
@@ -245,15 +246,14 @@ ps4_splash_preload_ram() {
 	_need=$FB_NEED
 	_w=$FB_W
 	_h=$FB_H
-	# Cap RAM: 12 full frames ≤ ~128 MiB (1080p≈95M; skip preload if larger / tight mem)
 	_avail=
 	[ -r /proc/meminfo ] && _avail=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null)
 	_need_mb=$((_need * 12 / 1048576))
 	[ "$_need_mb" -lt 1 ] && _need_mb=1
 	if [ -n "$_avail" ] && [ "$_avail" -gt 0 ] 2>/dev/null; then
-		# Keep ≥256 MiB free for e2fsck/mount
 		if [ "$_need_mb" -gt 128 ] || [ "$((_avail - _need_mb))" -lt 256 ]; then
-			slog "preload skip: need=${_need_mb}MiB avail=${_avail}MiB (use /etc)"
+			slog "preload skip: need=${_need_mb}MiB avail=${_avail}MiB (paint from /etc)"
+			: >"$_ram/.skip" 2>/dev/null || true
 			return 1
 		fi
 	fi
@@ -262,21 +262,18 @@ ps4_splash_preload_ram() {
 	while [ "$_i" -lt 12 ]; do
 		_idx=$(printf '%02d' "$_i")
 		_src=
-		for _d in /etc/ps4-splash /ps4hdd/system/boot /data/linux/boot; do
-			for _c in \
-				"$_d/ps4-arch-boot-splash-${_w}x${_h}-frame${_idx}.fbraw" \
-				"$_d/ps4-arch-boot-splash-frame${_idx}.fbraw"
-			do
-				[ -r "$_c" ] || continue
-				_sz=$(wc -c <"$_c" 2>/dev/null | tr -d ' ')
-				[ "$_sz" = "$_need" ] || [ "$_sz" = "8294400" ] || continue
-				_src=$_c
-				break
-			done
-			[ -n "$_src" ] && break
+		# /etc only — already in RAM from initramfs; never block on UFS/HDD
+		for _c in \
+			"/etc/ps4-splash/ps4-arch-boot-splash-${_w}x${_h}-frame${_idx}.fbraw" \
+			"/etc/ps4-splash/ps4-arch-boot-splash-frame${_idx}.fbraw"
+		do
+			[ -r "$_c" ] || continue
+			_sz=$(wc -c <"$_c" 2>/dev/null | tr -d ' ')
+			[ "$_sz" = "$_need" ] || [ "$_sz" = "8294400" ] || continue
+			_src=$_c
+			break
 		done
 		if [ -n "$_src" ]; then
-			# cat→tmpfs: one decompress; later paints are pure RAM dd
 			cat "$_src" >"$_ram/ps4-arch-boot-splash-frame${_idx}.fbraw" 2>/dev/null || \
 				cp -f "$_src" "$_ram/ps4-arch-boot-splash-frame${_idx}.fbraw" 2>/dev/null || true
 			[ -s "$_ram/ps4-arch-boot-splash-frame${_idx}.fbraw" ] && _n=$((_n + 1))
@@ -290,6 +287,16 @@ ps4_splash_preload_ram() {
 	fi
 	slog "preload: no frames copied"
 	return 1
+}
+
+# Fire-and-forget preload so spinner starts immediately (never blocks animate).
+ps4_splash_preload_ram_bg() {
+	[ -f /run/ps4-splash-ram/.ready ] && return 0
+	[ -f /run/ps4-splash-ram/.skip ] && return 0
+	# Idle priority vs animator (renice/ionice on animate PID)
+	( ps4_splash_preload_ram || true ) &
+	echo $! >/run/ps4-splash-preload.pid 2>/dev/null || true
+	return 0
 }
 
 print_error_banner() {
@@ -687,10 +694,11 @@ if [ "$MODE" = animate ]; then
 	paint_status
 	ps4_status_worker_start
 
-	# Uncompressed frames in tmpfs — independent of HDD e2fsck/mount hitching
-	ps4_splash_preload_ram || true
+	# NEVER block the spinner on preload — start spinning from /etc NOW,
+	# copy into /run in background (idle ionice). Not a GIF decode issue.
+	ps4_splash_preload_ram_bg || true
 
-	# Cache 12 frame paths once — per-frame pick/wc made speed "dynamic"
+	# Cache 12 frame paths once — prefer /run then /etc (never HDD)
 	fb_geom
 	nframes=0
 	i=0
@@ -714,12 +722,21 @@ if [ "$MODE" = animate ]; then
 		PERIOD_US=$((1000000 / nframes))
 		[ "$PERIOD_US" -lt 50000 ] && PERIOD_US=50000
 	fi
-	slog "animate: nframes=$nframes period_us=$PERIOD_US (target 1 spin/sec)"
+	slog "animate: nframes=$nframes period_us=$PERIOD_US (target 1 spin/sec, bg preload)"
+
+	# Highest priority for animator vs disk/e2fsck workers
+	if command -v renice >/dev/null 2>&1; then
+		renice -n -15 -p $$ >/dev/null 2>&1 || true
+	fi
+	if command -v ionice >/dev/null 2>&1; then
+		ionice -c1 -n0 -p $$ >/dev/null 2>&1 || ionice -c2 -n0 -p $$ >/dev/null 2>&1 || true
+	fi
 
 	ANIM_PAINT=1
 	export ANIM_PAINT
 	start_us=$(now_us)
 	frame_i=0
+	_refresh_paths=0
 	while [ ! -f "$STOP" ] && [ ! -f /run/ps4-splash-frozen ]; do
 		# Re-check stop immediately before paint — stop mid-sleep still wiped text
 		[ -f "$STOP" ] && break
@@ -732,6 +749,17 @@ if [ "$MODE" = animate ]; then
 		if [ "$target_i" -gt "$frame_i" ]; then
 			frame_i=$target_i
 		fi
+		# Once tmpfs preload finishes, refresh paths (still never touch HDD)
+		if [ "$_refresh_paths" = 0 ] && [ -f /run/ps4-splash-ram/.ready ]; then
+			_refresh_paths=1
+			_j=0
+			while [ "$_j" -lt 12 ]; do
+				_ix=$(printf '%02d' "$_j")
+				_nf=$(pick_frame "$_ix" 2>/dev/null)
+				[ -n "$_nf" ] && eval "F_$_j=\"\$_nf\""
+				_j=$((_j + 1))
+			done
+		fi
 		idx=$((frame_i % nframes))
 		eval "f=\$F_$idx"
 		if [ -n "$f" ]; then
@@ -740,6 +768,10 @@ if [ "$MODE" = animate ]; then
 		else
 			fill_blue || true
 			paint_status
+		fi
+		# Re-hush occasionally — e2fsck/mount paths used to rebind vtcon mid-spin
+		if [ $((frame_i % 24)) -eq 0 ]; then
+			hush
 		fi
 		frame_i=$((frame_i + 1))
 		# Sleep until next deadline (wake early if stop/frozen)

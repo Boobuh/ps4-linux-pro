@@ -141,7 +141,6 @@ _pick_from_logs() {
 
 _pick_latest_msg() {
 	# Prefer live STATUS from ps4_blog/ps4_status (drives HDMI immediately).
-	# Logs are fallback when STATUS is empty/placeholder.
 	if [ -s "$STATUS" ]; then
 		_s=$(tr -d '\r\n' <"$STATUS" 2>/dev/null)
 		case "$_s" in
@@ -153,6 +152,16 @@ _pick_latest_msg() {
 			;;
 		esac
 	fi
+	# Animation product: NEVER pull console log tails onto the status strip
+	# (that looked like "logs during boot animation"). Phases only.
+	_anim=1
+	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && _anim=0
+	[ -f /run/ps4-console-live ] && _anim=0
+	if [ "$_anim" = 1 ]; then
+		printf '%s' "waiting for disk..."
+		return 0
+	fi
+	# Logs product only — fallback to last console line
 	if _pick_from_logs \
 		/ps4hdd/system/boot/ps4-initramfs-console.log \
 		/data/linux/boot/ps4-initramfs-console.log \

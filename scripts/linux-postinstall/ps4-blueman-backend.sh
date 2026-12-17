@@ -14,6 +14,8 @@ done
 # Avoid blueman "Failed to apply network settings" (dnsmasq/NAP + broken resolv.conf)
 if command -v gsettings >/dev/null 2>&1; then
   gsettings set org.blueman.network nap-enable false >/dev/null 2>&1 || true
+  # JWM Dock: GtkStatusIcon (XEmbed) — AppIndicator crashes on tray reorder DestroyWindow
+  gsettings set org.blueman.general plugin-list "['!AppIndicator']" >/dev/null 2>&1 || true
 fi
 
 skip_applet_taskbar() {

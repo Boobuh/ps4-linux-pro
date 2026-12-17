@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""Dock language indicator — single EN/UA glyph, live update, no jwm restart."""
-import fcntl
+"""Language (EN/UA) tray glyph — StatusIcon only, live update, never touches JWM.
+
+JWM TrayButtons cannot refresh one icon without reloading the whole tray/Start
+bar. This applet owns the language slot in <Dock/> and swaps the PNG in place.
+"""
+from __future__ import annotations
+
 import os
 import subprocess
 import sys
@@ -12,8 +17,22 @@ from gi.repository import Gtk, GLib
 
 LAYOUT_SH = "/usr/local/bin/ps4-kb-layout.sh"
 UID = os.getuid() or 1000
+HOME = os.path.expanduser("~")
 STATE = f"/run/user/{UID}/ps4-kb-layout"
-ICON_PATH = f"/run/user/{UID}/ps4-kb-tray-live.png"
+STAMP = f"/run/user/{UID}/ps4-kb-layout.stamp"
+ICON_EN = [
+    f"{HOME}/.icons/jwm/ps4-kb-tray-en.png",
+    "/usr/local/share/icons/ps4-kb-tray-en.png",
+]
+ICON_UA = [
+    f"{HOME}/.icons/jwm/ps4-kb-tray-ua.png",
+    "/usr/local/share/icons/ps4-kb-tray-ua.png",
+]
+# After layout.sh copies current glyph here
+ICON_LIVE = [
+    f"{HOME}/.icons/jwm/ps4-lang-tray.png",
+    f"{HOME}/.icons/jwm/ps4-kb-tray.png",
+]
 
 
 def current_label() -> str:
@@ -39,67 +58,52 @@ def current_label() -> str:
     return "EN"
 
 
-def icon_pixel_size() -> int:
-    """Read scale from tray SoT (runtime hint, then ps4-tray.conf)."""
-    try:
-        with open(f"/run/user/{UID}/ps4-tray-icon-size", encoding="utf-8") as f:
-            return max(16, min(128, int(f.read().strip())))
-    except (OSError, ValueError):
-        pass
-    height = None
-    try:
-        with open("/usr/local/share/ps4/ps4-tray.conf", encoding="utf-8") as f:
-            for line in f:
-                line = line.split("#", 1)[0].strip()
-                if line.startswith("icon_size="):
-                    return max(16, min(128, int(line.split("=", 1)[1].strip())))
-                if line.startswith("height="):
-                    height = int(line.split("=", 1)[1].strip())
-    except (OSError, ValueError):
-        pass
-    if height is not None:
-        return max(16, min(128, height))
-    return 48
-
-
-def render_label(lab: str) -> str:
-    import cairo
-
-    size = icon_pixel_size()
-    img = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
-    ctx = cairo.Context(img)
-    ctx.set_operator(cairo.OPERATOR_CLEAR)
-    ctx.paint()
-    ctx.set_operator(cairo.OPERATOR_OVER)
-    ctx.set_source_rgba(1, 1, 1, 1)
-    ctx.select_font_face("DejaVu Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-    ctx.set_font_size(20)
-    xb, yb, w, h, _xa, _ya = ctx.text_extents(lab)
-    ctx.move_to((size - w) / 2 - xb, (size - h) / 2 - yb)
-    ctx.show_text(lab)
-    img.write_to_png(ICON_PATH)
-    return ICON_PATH
+def resolve_icon(lab: str) -> str | None:
+    # Prefer dedicated EN/UA asset (stable path); live copy as fallback
+    cands = (ICON_UA if lab == "UA" else ICON_EN) + ICON_LIVE
+    for p in cands:
+        if os.path.isfile(p):
+            return p
+    return None
 
 
 class KbTray(Gtk.StatusIcon):
     def __init__(self) -> None:
         super().__init__()
         self.set_title("Keyboard layout")
+        self.set_visible(True)
         self.connect("activate", self.on_left)
         self.connect("popup-menu", self.on_right)
         self._label = ""
-        self.refresh()
-        GLib.timeout_add(350, self.poll)
+        self._stamp = 0.0
+        self.refresh(force=True)
+        GLib.timeout_add(250, self.poll)
 
-    def refresh(self) -> bool:
-        lab = current_label()
-        if lab != self._label:
-            self._label = lab
+    def _stamp_mtime(self) -> float:
+        try:
+            return os.path.getmtime(STAMP)
+        except OSError:
             try:
-                self.set_from_file(render_label(lab))
-            except Exception:
+                return os.path.getmtime(STATE)
+            except OSError:
+                return 0.0
+
+    def refresh(self, force: bool = False) -> bool:
+        lab = current_label()
+        stamp = self._stamp_mtime()
+        if not force and lab == self._label and stamp == self._stamp:
+            return True
+        self._label = lab
+        self._stamp = stamp
+        path = resolve_icon(lab)
+        try:
+            if path:
+                self.set_from_file(path)
+            else:
                 self.set_from_icon_name("preferences-desktop-keyboard")
-            self.set_tooltip_text(f"Keyboard: {lab} — click or Ctrl+Space to toggle")
+        except Exception:
+            self.set_from_icon_name("preferences-desktop-keyboard")
+        self.set_tooltip_text(f"Keyboard: {lab} — click or Ctrl+Space to toggle")
         return True
 
     def poll(self):
@@ -108,7 +112,7 @@ class KbTray(Gtk.StatusIcon):
 
     def on_left(self, *_a):
         subprocess.Popen([LAYOUT_SH, "toggle-quiet"], start_new_session=True)
-        GLib.timeout_add(150, self.refresh)
+        GLib.timeout_add(80, lambda: self.refresh(force=True) or False)
         return True
 
     def on_right(self, _icon, button, time):
@@ -125,9 +129,6 @@ class KbTray(Gtk.StatusIcon):
 
 
 def already_running() -> bool:
-    """Same idea as ps4-pasystray: one live EN/UA icon only.
-    Only count python interpreters running this script — never shell/ssh/strace parents.
-    Flock lives in ps4-kb-tray.sh (do NOT flock here after exec — would EWOULDBLOCK)."""
     me = os.getpid()
     needle = b"ps4-kb-tray-applet.py"
     for name in os.listdir("/proc"):

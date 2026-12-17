@@ -213,11 +213,17 @@ start_session_helpers() {
   elif ! pgrep -u "$UID_U" -f 'pcmanfm --desktop' >/dev/null 2>&1; then
     run_as_user pcmanfm --desktop >/tmp/ps4-pcmanfm-desktop.log 2>&1 &
   fi
-  # Tray icons: SoT is ps4-tray.conf + jwm StartupCommand → tray-order-lock.
-  # Only re-run the lock when JWM is already up (never race first dock).
+  # Tray: ONLY order-lock (never start pasystray/nm-applet here — that docks
+  # "sound" early and forces 3–4 visible reorder storms).
   if pgrep -u "$UID_U" -x jwm >/dev/null 2>&1 \
     && [ -x /usr/local/sbin/ps4-tray-order-lock.sh ]; then
     run_as_user /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once.log 2>&1 &
+  fi
+  # Blueman backend only (no Dock tray) — lock embeds blueman-tray in order
+  if ! pgrep -u "$UID_U" -f '/usr/bin/blueman-applet' >/dev/null 2>&1; then
+    if [ -x /usr/local/sbin/ps4-blueman-backend.sh ]; then
+      run_as_user /usr/local/sbin/ps4-blueman-backend.sh >/tmp/ps4-blueman-backend.log 2>&1 &
+    fi
   fi
   # HDMI: DPMS stay-on only — never start HPD guard/hotplug (bricks link)
   systemctl start ps4-display-stay-on.service 2>/dev/null || true

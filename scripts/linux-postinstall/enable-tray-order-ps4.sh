@@ -57,12 +57,16 @@ t = re.sub(
     flags=re.S,
 )
 # Keep Print bindings
-# Startup: order lock watchdog (re-embeds locked five)
+# Startup: ONLY order-lock once — never pre-start lightshot/kb/lan/wifi/pasystray
+# (early Dock plugs race the lock → 3–4 visible reorder attempts).
 t = re.sub(r"\s*/usr/local/sbin/ps4-tray-order-lock\.sh[^<\n]*&amp;\s*", "\n", t)
 t = re.sub(r"\s*/usr/local/bin/ps4-lightshot-tray-applet\.py &amp;\s*", "\n", t)
-# Drop early pasystray/nm/kb/lightshot from Startup — lock script owns final embed order
-# (keep blueman backend + apply-default)
-# Always normalize to one-shot (never a 15s watch loop)
+t = re.sub(r"\s*/usr/local/bin/ps4-lightshot-tray(&amp;|&)?\s*", "\n", t)
+t = re.sub(r"\s*/usr/local/bin/ps4-kb-tray(-applet\.py)?(&amp;|&)?\s*", "\n", t)
+t = re.sub(r"\s*/usr/local/bin/ps4-lan-tray(-applet\.py)?(&amp;|&)?\s*", "\n", t)
+t = re.sub(r"\s*/usr/local/bin/ps4-wifi-tray(-applet\.py)?(&amp;|&)?\s*", "\n", t)
+t = re.sub(r"\s*/usr/local/bin/ps4-pasystray(&amp;|&)?\s*", "\n", t)
+t = re.sub(r"\s*(/usr/bin/)?nm-applet(&amp;|&)?\s*", "\n", t)
 t = re.sub(
     r"[^\n]*/usr/local/sbin/ps4-tray-order-lock\.sh[^\n]*&amp;",
     "       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;",
@@ -70,20 +74,7 @@ t = re.sub(
 )
 if "ps4-tray-order-lock.sh once" not in t and "<StartupCommand>" in t:
     line = "       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;"
-    if "ps4-blueman-backend.sh" in t:
-        t = t.replace(
-            "/usr/local/sbin/ps4-blueman-backend.sh &amp;",
-            "/usr/local/sbin/ps4-blueman-backend.sh &amp;\n" + line,
-            1,
-        )
-    else:
-        t = t.replace("</StartupCommand>", line + "\n    </StartupCommand>", 1)
-if "ps4-lightshot-tray-applet.py &amp;" not in t and "ps4-tray-order-lock.sh once" in t:
-    t = t.replace(
-        "/usr/local/sbin/ps4-tray-order-lock.sh once &amp;",
-        "/usr/local/bin/ps4-lightshot-tray-applet.py &amp;\n       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;",
-        1,
-    )
+    t = t.replace("</StartupCommand>", line + "\n    </StartupCommand>", 1)
 p.write_text(t, encoding="utf-8")
 print("patched", p)
 PY
@@ -103,26 +94,16 @@ REPO_ASSET=/home/psxita/dev/ps4-linux-pro/scripts/linux-postinstall/assets/psxit
 [[ -f "$REPO_ASSET" ]] && cp -a "$H/.jwmrc" "$REPO_ASSET" || true
 chown -R "$U:$U" "$H/.jwmrc" "$H"/.jwmrc-* "$SAFE" 2>/dev/null || true
 
-# Live apply
+# Live apply — NO jwm -restart (that races tray). One ordered embed only.
 export DISPLAY=:0
 AUTH=
 for a in "$H/.Xauthority" /tmp/serverauth.*; do [[ -f $a ]] && AUTH=$a && break; done
 [[ -n "$AUTH" ]] && export XAUTHORITY="$AUTH"
-pkill -u "$(id -u "$U")" -f ps4-tray-order-lock 2>/dev/null || true
-pkill -u "$(id -u "$U")" -f ps4-lightshot-tray-applet 2>/dev/null || true
+pkill -u "$(id -u "$U")" -f 'ps4-tray-order-lock.sh' 2>/dev/null || true
+sleep 0.3
 runuser -u "$U" -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} \
   XDG_RUNTIME_DIR=/run/user/"$(id -u "$U")" \
   DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/"$(id -u "$U")"/bus \
-  bash -c 'nohup /usr/local/sbin/ps4-tray-order-lock.sh >/tmp/ps4-tray-order-lock.log 2>&1 &'
+  bash -c 'nohup /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once.log 2>&1 &'
 
-if pgrep -u "$U" -x jwm >/dev/null 2>&1; then
-  runuser -u "$U" -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} jwm -restart >/dev/null 2>&1 || true
-fi
-sleep 1
-# After jwm restart, kick lock again (StartupCommand also starts it)
-runuser -u "$U" -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} \
-  XDG_RUNTIME_DIR=/run/user/"$(id -u "$U")" \
-  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/"$(id -u "$U")"/bus \
-  bash -c 'sleep 2; nohup /usr/local/sbin/ps4-tray-order-lock.sh >/tmp/ps4-tray-order-lock.log 2>&1 &'
-
-echo "OK — tray order locked R→L: sound, bluetooth, wifi, lightshot, language"
+echo "OK — tray order via lock only (L→R language|lightshot|wifi|lan|bluetooth|sound)"

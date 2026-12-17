@@ -391,7 +391,14 @@ ps4_splash_start_animate() {
 	else
 		printf '%s\n' "waiting for disk..." >/run/ps4-boot-status 2>/dev/null || true
 	fi
-	/bin/ps4-init-splash.sh animate >/dev/null 2>&1 &
+	# Highest scheduling class for splash worker (disk wait must not freeze frames)
+	if command -v ionice >/dev/null 2>&1 && command -v nice >/dev/null 2>&1; then
+		ionice -c1 -n0 nice -n -15 /bin/ps4-init-splash.sh animate >/dev/null 2>&1 &
+	elif command -v nice >/dev/null 2>&1; then
+		nice -n -15 /bin/ps4-init-splash.sh animate >/dev/null 2>&1 &
+	else
+		/bin/ps4-init-splash.sh animate >/dev/null 2>&1 &
+	fi
 	echo $! >/run/ps4-splash.pid 2>/dev/null || true
 	ps4_lock_release splash_start
 	return 0

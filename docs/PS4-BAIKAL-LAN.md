@@ -4,10 +4,10 @@
 
 | Item | State |
 |------|--------|
-| Live kernel | `5.4.247-neocine-1.1` — Baikal GBE **unbound** (no `eth*`) |
-| Wi‑Fi SSH | Works (`mlan0`, e.g. `10.0.1.11`) |
-| Userspace | Ready: NM `ps4-ethernet`, `ps4-dual-net.service`, LAN tray |
-| Built | `5.4.247-neocine-1.1-mts` bzImage **ready** (~8.8 MB) at `~/build/neocine-mts-out/bzImage` + Mac `downloads/ps4-linux-baikal/bzImage-neocine-1.1-mts` (`CONFIG_PS4_GBE=y`, `gbe_probe` in System.map). **Not booted yet** — still need activate + reboot to get `eth0`. |
+| Live kernel | **`5.4.247-neocine-1.1-mts`** — `ps4_gbe` bound, **`eth0` UP** (proven 2026-12-17, e.g. `10.0.1.7`) |
+| Wi‑Fi SSH | Works when `mlan0` up (e.g. `10.0.1.11`); may stay down while cable owns the route |
+| Userspace | NM `ps4-ethernet`, `ps4-dual-net.service`, LAN tray |
+| Built / activated | Mac `downloads/ps4-linux-baikal/bzImage-neocine-1.1-mts` (~8.8 MB) on both boot slots; activate helpers: `scripts/ftp-activate-neocine-mts.sh`, `scripts/activate-neocine-mts-bzimage.sh` |
 
 Probe anytime:
 

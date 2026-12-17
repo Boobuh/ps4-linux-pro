@@ -1,69 +1,63 @@
 # PS4 tray — source of truth
 
+## Model (2026-12-17): shortcuts + live language
+
+Locked tray icons are **JWM `<TrayButton>` shortcuts**, except **language**:
+
+| Slot | How | Click |
+|------|-----|-------|
+| lightshot, wifi, lan, bluetooth, sound | TrayButton (instant with bar) | `ps4-tray-shortcut.sh <id>` |
+| **language** | `ps4-kb-tray` StatusIcon in `<Dock/>` | toggles layout; glyph updates in place |
+
+**Why language is special:** JWM cannot refresh one TrayButton icon without `jwm -reload`, which flashes the whole Start/tray bar. Language therefore uses a StatusIcon that swaps EN/UA PNGs only.
+
+`ps4-kb-layout.sh` must **never** call `jwm -reload` / `jwm -restart`.
+
+`ps4-tray-order-lock.sh` kills leftover Dock applets **except** `ps4-kb-tray-applet.py`, restores the shortcut block, and ensures the language StatusIcon is running.
+
 ## One file
 
 Edit **`scripts/linux-postinstall/ps4-tray.conf`** (live: `/usr/local/share/ps4/ps4-tray.conf`).
 
 ```bash
-# geometry / scale
-height=48
-icon_size=48
-x=0
-y=0
-autohide=off
-
-# then locked icon lines (RIGHT → LEFT) …
-```
-
-Apply:
-
-```bash
 sudo /usr/local/sbin/ps4-tray-apply.sh
-# or just order:
-/usr/local/sbin/ps4-tray-order-lock.sh once
 /usr/local/sbin/ps4-tray-order-lock.sh status
 ```
 
-| Setting | Effect |
-|---------|--------|
-| `height` | JWM `<Tray height="…">` |
-| `icon_size` | GTK panel / StatusNotifier size + language glyph |
-| (auto) | `ps4-tray-scale-panel-icons.py` zooms Papirus **wifi + volume** glyphs to match LAN/EN fill |
-| `x` `y` `autohide` | JWM tray placement |
-| `gtk_*` | GTK theme hints for Dock applets |
-| `id\|match\|cmd` lines | Locked icon set + embed order |
+## Desired order (L→R)
 
-## Desired order
+lightshot | wifi | lan | bluetooth | sound | **language**
 
-**L→R:** language | lightshot | wifi | lan | bluetooth | sound  
-**Toggle:** `ps4-tray-sot enable|disable|toggle <id>` (or LAN tray → *Tray icons*) — single SoT `ps4-tray.conf` `|enabled` field  
-(conf lists them **right → left**)
-
-## Reorder
-
-Before every reorder, `ps4-tray-order-lock.sh` **fully clears** the tray icon strip (kill locked applets + `DestroyWindow` on all dock plugs), waits until empty, then embeds in conf order.
-
-## Boot failsafe (no empty Dock)
-
-`once` **waits for X + JWM tray** (up to ~90s) before embedding, retries reorder up to **5** times, then starts **`watch`**.  
-`watch` only full-reorders when the Dock is **empty / wrong / applets dead** (cooldown ~15s) — not on every tick — so a boot race cannot leave the strip blank permanently.
-
-## Failsafe / safe default
-
-Start menu **and** tray are one restore point. Current frozen SoT (2026-12-16):
-
-**L→R:** language | lightshot | wifi (`ps4-wifi-tray`) | lan | bluetooth | sound  
-**height/icon_size:** 48
-
-```bash
-sudo /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh    # install + freeze THIS state
-sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh snapshot   # freeze current good state
-sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh            # check; restore if broken
-```
-
-Saved under `~/.ps4-linux-pro-ui-safe/` + `/ps4hdd/system/boot/jwmrc-safe-default.xml` + `ps4-tray.conf`.  
-Repo mirror: `scripts/linux-postinstall/assets/psxitarch-safe-default/`. Boot units re-run the failsafe automatically.
+Language is last because JWM `<Dock/>` packs StatusIcons at the tray end — that is what lets EN↔UA update without reloading the bar. Conf still lists items **right → left**; `|enabled=0` hides a shortcut.
 
 ## Rule
 
-Do **not** start locked tray icons from `.jwmrc` / `desktop-launch` except via `ps4-tray-order-lock.sh once`.
+Do **not** start `pasystray` / `nm-applet` / `blueman-tray` / lightshot/lan/wifi `*-tray-applet.py` for the panel.  
+Do start **`ps4-kb-tray`** for the language glyph.  
+Shortcut buttons — **never** `label=` (no LS/WF/LAN/BT/VOL text).
+
+## Uniform icon scale
+
+All shortcut PNGs + EN/UA language assets: **48×48**, content max-edge **~82%** of canvas. Run:
+
+`python3 scripts/linux-postinstall/ps4-tray-normalize-shortcut-icons.py`
+
+(`ps4-tray-apply.sh` runs this automatically.)
+
+## Layout
+
+`… TaskList → Spacer → Clock → Spacer → shortcuts → Dock(language)` so the clock sits in the middle; language StatusIcon is rightmost.
+
+## Golden restore (when Start/tray breaks)
+
+```bash
+sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh          # auto-check + restore
+sudo /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh  # re-freeze after proven good
+```
+
+Saved default: `~/.ps4-linux-pro-ui-safe/`, `/ps4hdd/system/boot/jwmrc-safe-default.xml`,
+`scripts/linux-postinstall/assets/psxitarch-safe-default/jwmrc-default.xml`.
+
+## Visual restore reference
+
+Known-good tray bar crops (golden 2026-12-17): `assets/tray/reference/ps4-tray-full-bar.png`, `assets/tray/reference/ps4-tray-icons-right.png`.

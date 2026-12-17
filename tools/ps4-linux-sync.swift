@@ -692,6 +692,7 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
                 """
         )
     }
+    // Keep: hush printk = quiet only. Snippet mid-boot must use anim|logs, never printk→logs.
     // After REAL `emount /dev` line only — NEVER match comments like
     // "blue fill after emount /dev" (that deleted Nazky head → unbootable).
     // Do NOT inject multi-line if/else/fi here; sanitize adds one-liners.
@@ -898,8 +899,11 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
     let needsSnippet = !initText.contains("ps4-linux: never-again Xorg/home heal")
     if needsSnippet {
         // Anchor on Nazky UFS mount (exact line, or first mount -t ufs … /ps4hdd).
-        let markerExact = "mount -t ufs -o ufstype=ufs2 /dev/mapper/ps4hdd /ps4hdd\n"
+        // NEVER-AGAIN: always explicit rw — default/ro/onerror=lock bricks HDD writes mid-session.
+        let markerExact = "mount -t ufs -o rw,ufstype=ufs2 /dev/mapper/ps4hdd /ps4hdd\n"
+        let markerLegacy = "mount -t ufs -o ufstype=ufs2 /dev/mapper/ps4hdd /ps4hdd\n"
         var mountRange: Range<String.Index>? = initText.range(of: markerExact)
+            ?? initText.range(of: markerLegacy)
         if mountRange == nil {
             let lines = initText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             var offset = initText.startIndex
@@ -967,11 +971,12 @@ cryptsetup -d /key/eap_hdd_key.bin --cipher aes-xts-plain64 -s 256 --offset 0 --
 	|| cryptsetup -d /key/eap_hdd_key.bin --cipher=aes-xts-plain64 -s 256 --offset=0 --skip=111669149696 create ps4hdd "$PS4_EAP_DEV" \
 	|| true
 [ -e /ps4hdd ] || [ -d /ps4hdd ] || mkdir -p /ps4hdd >/dev/null 2>&1 || true
-echo "ps4-linux: mounting UFS /ps4hdd…"
-mount -t ufs -o ufstype=ufs2 /dev/mapper/ps4hdd /ps4hdd 2>/dev/null \
-	|| mount -t ufs -o ufstype=ufs2 /dev/mapper/ps4hdd /ps4hdd || true
+echo "ps4-linux: mounting UFS /ps4hdd (full RW)…"
+mount -t ufs -o rw,ufstype=ufs2 /dev/mapper/ps4hdd /ps4hdd 2>/dev/null \
+	|| mount -t ufs -o rw,ufstype=ufs2 /dev/mapper/ps4hdd /ps4hdd || true
+mount -o remount,rw /ps4hdd 2>/dev/null || true
 if mountpoint -q /ps4hdd 2>/dev/null || [ -d /ps4hdd/system ] || [ -d /ps4hdd/home ]; then
-	echo "ps4-linux: /ps4hdd OK"
+	echo "ps4-linux: /ps4hdd OK (rw)"
 else
 	echo "ps4-linux: WARNING /ps4hdd mount may have failed — continuing"
 fi

@@ -1,0 +1,23 @@
+# PS4 HDD / Arch root — always full read-write
+
+## Forever rule
+
+Mount **`/ps4hdd`** (UFS) and the Arch root (**`/`** / `Arch.img`) **read-write** always — never leave them RO in normal ops.
+
+## Required
+
+- UFS: `mount -t ufs -o rw,ufstype=ufs2 … /ps4hdd` (explicit **`rw`**). Initramfs + fstab + sync patches included.
+- Live: run `ensure-ps4hdd-rw.sh` / `mount -o remount,rw /ps4hdd` and `mount -o remount,rw,errors=continue /`.
+- Arch fstab: **`errors=continue`**, never `errors=remount-ro`.
+- Prefer **overwrite existing files** on UFS — `ufs_new_inode` often I/O-errors when CG0 bitmap is dirty even after remount RW.
+
+## Forbidden
+
+- Mount `/ps4hdd` without explicit **`rw`** when we control the options
+- `mount -o remount,…,onerror=panic` (kernel panic on next UFS error — bricks SSH)
+- Remount-ro on `/` or `/ps4hdd` except a logged emergency
+- Assuming RW — **check** `findmnt -no OPTIONS` and remount if `ro` appears
+
+## Agent ops
+
+On every live console session that writes to HDD or Arch: remount RW first in the same turn (`bash scripts/linux-postinstall/ensure-ps4hdd-rw.sh`).

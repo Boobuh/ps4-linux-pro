@@ -1,0 +1,45 @@
+---
+description: Tray shortcuts + live language glyph — uniform icon canvas
+alwaysApply: true
+---
+
+# Tray icons — uniform render (hard)
+
+Tray status items are **JWM `<TrayButton>` shortcuts** (click → `ps4-tray-shortcut.sh`), **except language**:
+
+| Id | Mechanism | Why |
+|----|-----------|-----|
+| lightshot / wifi / lan / bluetooth / sound | TrayButton shortcut | Instant, no Dock race |
+| **language** | `ps4-kb-tray` StatusIcon in `<Dock/>` | EN↔UA must update **without** `jwm -reload` (reload flashes Start + whole tray) |
+
+Never `label=` on shortcut TrayButtons. Never Dock applets for lightshot / wifi / lan / bluetooth / sound.
+
+## Language toggle — never reload tray
+
+`ps4-kb-layout.sh` must **not** call `jwm -reload` / `jwm -restart`. It only `setxkbmap` + swaps PNGs + stamps state; the StatusIcon refreshes itself.
+
+## Uniform size / scale
+
+Every shortcut PNG (and language EN/UA assets) must be:
+
+| Property | Value |
+|----------|--------|
+| Canvas | **48×48** RGBA |
+| Content | Same max edge — **`FILL=0.82`** (~39px), centered, **aspect preserved** |
+| Style | Icons only (language glyph is an icon, not a TrayButton label) |
+
+Normalize with:
+
+```bash
+python3 scripts/linux-postinstall/ps4-tray-normalize-shortcut-icons.py
+# live: also via ps4-tray-apply.sh
+```
+
+After regenerating any tray PNG (EN/UA, wifi, sound, BT, …), run that normalizer before claiming the tray looks even. Lightshot before/after (`ps4-lightshot-before-after.mdc`).
+
+## Forbidden
+
+- Mixing labeled TrayButtons (`LS`/`WF`/`LAN`/`BT`/`VOL`) with icon shortcuts
+- Shipping one icon at full-bleed 48 and another with tiny padded glyphs
+- Stretching glyphs non-uniformly (width≠height scale) to “fill” the cell
+- Calling `jwm -reload` from language / kb-layout toggle paths

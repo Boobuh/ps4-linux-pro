@@ -58,6 +58,15 @@ else
 fi
 
 mount -o remount,rw,errors=continue / 2>/dev/null || mount -o remount,rw / || true
+# NEVER-AGAIN: UFS often lands RO (onerror=lock) — force full RW every run.
+if findmnt -n /ps4hdd >/dev/null 2>&1 || [[ -d /ps4hdd/system ]]; then
+  mount -o remount,rw /ps4hdd 2>/dev/null || true
+fi
+if [[ -x /usr/local/sbin/ps4-ensure-ps4hdd-rw.sh ]]; then
+  /usr/local/sbin/ps4-ensure-ps4hdd-rw.sh || true
+elif [[ -x "$(dirname "$0")/ensure-ps4hdd-rw.sh" ]]; then
+  bash "$(dirname "$0")/ensure-ps4hdd-rw.sh" || true
+fi
 
 systemctl reset-failed systemd-remount-fs.service 2>/dev/null || true
 if systemctl start systemd-remount-fs.service; then

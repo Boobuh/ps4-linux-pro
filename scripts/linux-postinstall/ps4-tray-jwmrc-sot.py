@@ -1,42 +1,178 @@
 #!/usr/bin/env python3
-"""Make .jwmrc use tray SoT: only ps4-tray-order-lock.sh starts locked icons."""
+"""Inject tray icons from ps4-tray.conf.
+
+Most icons = instant JWM <TrayButton> shortcuts (no Dock race).
+Language = live StatusIcon in <Dock/> so EN↔UA updates without jwm -reload
+(which otherwise flashes the whole Start/tray bar).
+"""
 from __future__ import annotations
 
 import re
 import sys
 from pathlib import Path
 
-# Individual tray starters — owned by ps4-tray-order-lock.sh now.
+CONF_CANDIDATES = [
+    Path("/usr/local/share/ps4/ps4-tray.conf"),
+    Path("/ps4hdd/system/boot/ps4-tray.conf"),
+]
+
+# L→R visual order (conf stores R→L). language is Dock applet, not TrayButton.
+DEFAULT_LR = [
+    ("language", "ps4-lang-tray.png", "language"),
+    ("lightshot", "ps4-lightshot.png", "lightshot"),
+    ("wifi", "ps4-wifi-tray.png", "wifi"),
+    ("lan", "ps4-lan-tray.png", "lan"),
+    ("bluetooth", "bluetooth-tray-white.png", "bluetooth"),
+    ("sound", "ps4-sound-tray.png", "sound"),
+]
+
+# ids that must NOT be TrayButtons (live StatusIcon instead)
+DOCK_LIVE = frozenset({"language"})
+
+ICON_FALLBACK = {
+    "sound": "audio-volume-high.png",
+    "bluetooth": "blueman.png",
+}
+
+# Strip non-language Dock applets from StartupCommand — keep ps4-kb-tray
 DROP_STARTUP = re.compile(
     r"^[ \t]*/(?:usr/local/bin/ps4-pasystray|usr/bin/pasystray|"
     r"usr/local/bin/ps4-nm-applet|usr/bin/nm-applet|"
     r"usr/local/sbin/ps4-blueman-backend\.sh|usr/bin/blueman-tray|usr/bin/blueman-applet|"
     r"usr/local/bin/ps4-lightshot-tray(?:-applet\.py)?|"
-    r"usr/local/bin/ps4-kb-tray(?:-applet\.py)?)"
+    r"usr/local/bin/ps4-lan-tray(?:-applet\.py)?|"
+    r"usr/local/bin/ps4-wifi-tray(?:-applet\.py)?|"
+    r"usr/local/bin/ps4-blueman-tray)"
     r"[ \t]*&amp;[ \t]*\n",
     re.M,
 )
 
+BUTTONS_BEGIN = "<!-- PS4-TRAY-SHORTCUTS-BEGIN -->"
+BUTTONS_END = "<!-- PS4-TRAY-SHORTCUTS-END -->"
 LOCK_LINE = "       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;\n"
-LOCK_MARK = "ps4-tray-order-lock.sh"
+KB_TRAY_LINE = "       /usr/local/bin/ps4-kb-tray &amp;\n"
+
+
+def load_enabled_lr() -> list[tuple[str, str, str]]:
+    conf = next((c for c in CONF_CANDIDATES if c.is_file()), None)
+    by_id = {i: (ic, sid) for i, ic, sid in DEFAULT_LR}
+    order_rl: list[str] = []
+    enabled: dict[str, bool] = {i: True for i, _, _ in DEFAULT_LR}
+    if conf:
+        for line in conf.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.split("#", 1)[0].strip()
+            if not line or "|" not in line or line.count("|") < 2:
+                continue
+            parts = line.split("|")
+            tid = parts[0].strip()
+            en = True
+            if len(parts) >= 4:
+                en = parts[3].strip().lower() not in ("0", "false", "off", "no", "disabled")
+            if tid in by_id:
+                order_rl.append(tid)
+                enabled[tid] = en
+    if not order_rl:
+        order_rl = [i for i, _, _ in DEFAULT_LR]
+    out: list[tuple[str, str, str]] = []
+    for tid in reversed(order_rl):
+        if not enabled.get(tid, True):
+            continue
+        ic, sid = by_id.get(tid, (f"{tid}.png", tid))
+        out.append((tid, ic, sid))
+    return out
+
+
+def buttons_xml(items: list[tuple[str, str, str]]) -> str:
+    """TrayButtons only (no language). Dock for language is injected separately."""
+    lines = ["        " + BUTTONS_BEGIN]
+    for tid, icon, sid in items:
+        if tid in DOCK_LIVE:
+            continue
+        lines.append(
+            f'        <TrayButton icon="{icon}">'
+            f"exec:/usr/local/bin/ps4-tray-shortcut.sh {sid}</TrayButton>"
+        )
+    lines.append("        " + BUTTONS_END)
+    return "\n".join(lines) + "\n"
+
+
+def language_enabled(items: list[tuple[str, str, str]]) -> bool:
+    return any(tid == "language" for tid, _, _ in items)
 
 
 def patch(text: str) -> str:
     t = DROP_STARTUP.sub("", text)
-    # Keep layout apply (not a tray icon)
-    if "ps4-kb-layout.sh apply-default" not in t and "<StartupCommand>" in t:
-        t = t.replace(
-            "</StartupCommand>",
-            "       /usr/local/bin/ps4-kb-layout.sh apply-default &amp;\n    </StartupCommand>",
-            1,
-        )
-    if LOCK_MARK not in t and "<StartupCommand>" in t:
-        t = t.replace("</StartupCommand>", LOCK_LINE + "    </StartupCommand>", 1)
-    # Normalize any bare lock without once
-    t = t.replace(
-        "/usr/local/sbin/ps4-tray-order-lock.sh &amp;",
-        "/usr/local/sbin/ps4-tray-order-lock.sh once &amp;",
+    t = re.sub(
+        r"<!-- PS4-KB-BEGIN -->.*?<!-- PS4-KB-END -->\s*",
+        "",
+        t,
+        flags=re.S,
     )
+    t = re.sub(
+        r"<!-- PS4-LIGHTSHOT-BEGIN -->.*?<!-- PS4-LIGHTSHOT-END -->\s*",
+        "",
+        t,
+        flags=re.S,
+    )
+    t = re.sub(
+        re.escape(BUTTONS_BEGIN) + r".*?" + re.escape(BUTTONS_END) + r"\s*",
+        "",
+        t,
+        flags=re.S,
+    )
+    # Drop standalone language TrayButtons left over from older SoT
+    t = re.sub(
+        r"[ \t]*<TrayButton[^>]*icon=\"ps4-(?:lang|kb)-tray[^\"]*\"[^>]*>.*?</TrayButton>\s*",
+        "",
+        t,
+        flags=re.S,
+    )
+
+    items = load_enabled_lr()
+    block = buttons_xml(items)
+    # JWM packs <Dock/> toward the tray end; put shortcuts then Dock so the
+    # live language StatusIcon sits immediately after the shortcut cluster
+    # (rightmost). Reloading only that glyph — never the whole tray — is why
+    # language is a StatusIcon instead of a TrayButton.
+    shortcuts_then_dock = block + "        <Dock/>\n"
+    t = re.sub(r"[ \t]*<Dock\s*/>\s*", "", t)
+    t = re.sub(r"[ \t]*<Dock\b[^>]*>\s*</Dock>\s*", "", t)
+
+    if re.search(r"</Clock>", t):
+        if re.search(r"</Clock>\s*<Spacer\s*/>", t):
+            t = re.sub(
+                r"(</Clock>\s*<Spacer\s*/>)",
+                r"\1\n" + shortcuts_then_dock.rstrip("\n"),
+                t,
+                count=1,
+            )
+        else:
+            t = re.sub(
+                r"(</Clock>)",
+                r"\1\n" + shortcuts_then_dock.rstrip("\n"),
+                t,
+                count=1,
+            )
+    else:
+        t = t + "\n" + shortcuts_then_dock
+
+    # Startup: order-lock + language StatusIcon
+    if "ps4-tray-order-lock.sh" not in t and "<StartupCommand>" in t:
+        t = t.replace("</StartupCommand>", LOCK_LINE + "    </StartupCommand>", 1)
+    t = re.sub(
+        r"[^\n]*/usr/local/sbin/ps4-tray-order-lock\.sh[^\n]*&amp;",
+        "       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;",
+        t,
+    )
+    # Ensure kb-tray launcher (not applet.py directly)
+    t = re.sub(
+        r"[ \t]*/usr/local/bin/ps4-kb-tray(?:-applet\.py)?[ \t]*&amp;[ \t]*\n",
+        "",
+        t,
+    )
+    if language_enabled(items) and "<StartupCommand>" in t and "ps4-kb-tray &amp;" not in t:
+        t = t.replace("</StartupCommand>", KB_TRAY_LINE + "    </StartupCommand>", 1)
+
     return t
 
 

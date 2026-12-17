@@ -193,8 +193,14 @@ if [ -x /bin/ps4-e2fsck-arch.sh ]; then
 	/bin/ps4-e2fsck-arch.sh >>"$INIT_LOG" 2>&1 && ps4_blog "e2fsck done" || ps4_blog "e2fsck finished (non-fatal)"
 fi
 # Splash-first: keep hush through e2fsck/mount; P5 raises console for logs mode.
-[ -e /proc/sys/kernel/printk ] && printf '0 4 1 7' >/proc/sys/kernel/printk || true
-[ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh printk || true
+# NEVER pass `printk` to hush — that used to force MODE=logs (vtcon rebind mid-anim).
+if [ "${PS4_BOOT_DISPLAY:-animation}" = "logs" ]; then
+	[ -e /proc/sys/kernel/printk ] && printf '6 4 1 7' >/proc/sys/kernel/printk || true
+	[ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh logs || true
+else
+	[ -e /proc/sys/kernel/printk ] && printf '0 0 0 0' >/proc/sys/kernel/printk || true
+	[ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh anim || true
+fi
 
 # Mount active slot image RW — on failure STOP (do not keep animating / fall through)
 ps4_blog "mounting ${PS4_ROOT_IMG}..."

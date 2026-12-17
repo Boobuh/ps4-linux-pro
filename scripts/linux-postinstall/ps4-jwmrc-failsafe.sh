@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Failsafe: validate start menu + tray SoT; restore saved default when anything is wrong.
 #
-# Safe default covers:
-#   - Start menu (RootMenu 8, favorites, Applications include, tray start button)
-#   - Tray SoT (ps4-tray-order-lock once, no per-icon StartupCommand / TrayButtons)
-#   - ps4-tray.conf (order, height, icon_size)
+# Golden standard (2026-12-17 Lightshot-proven):
+#   - Start menu (RootMenu 8, favorites, Applications include, mushroom → root:8)
+#   - Tray: height 48, clock mid (Spacers), shortcuts (lightshot…sound), Dock(language)
+#   - Language = ps4-kb-tray StatusIcon (live EN/UA, never jwm -reload on toggle)
+#   - Clock font Yeseva One-21 + LC_TIME=uk_UA (Ukrainian mid-clock)
+#   - ps4-tray.conf (order, height, icon_size; language|applet)
 #
-# Restores from ~/.ps4-linux-pro-ui-safe / HDD /usr share when bad, then
-# re-applies tray order. Soft-restarts jwm when X is up.
+# Restores from ~/.ps4-linux-pro-ui-safe / HDD /usr share / repo asset when bad,
+# then re-applies tray order + kb-tray. Soft-restarts jwm when X is up.
 #
 # Usage:
 #   sudo ps4-jwmrc-failsafe.sh [user]          # check + restore if needed
@@ -69,13 +71,27 @@ need = [
     "PS4-START-FAVORITES-BEGIN",
     "PS4-START-FAVORITES-END",
     'label="Applications"',  # xdg categories must be nested, not flat
-    # Tray SoT — only order-lock starts locked icons
+    # Tray SoT
     "ps4-tray-order-lock.sh",
     'Tray height="',
+    "PS4-TRAY-SHORTCUTS-BEGIN",
+    "PS4-TRAY-SHORTCUTS-END",
+    "ps4-tray-shortcut.sh",
+    "<Dock",
+    "<Clock",
+    "ps4-kb-tray",  # live language StatusIcon launcher
 ]
 for n in need:
     if n not in t:
         sys.exit(1)
+# Language must NOT be a TrayButton (that forced full-tray jwm -reload)
+if re.search(r'<TrayButton[^>]*icon="ps4-lang-tray', t):
+    sys.exit(1)
+# Clock between Spacers (mid-tray)
+if not re.search(r"<Spacer\s*/>\s*<Clock\b", t):
+    sys.exit(1)
+if not re.search(r"</Clock>\s*<Spacer\s*/>", t):
+    sys.exit(1)
 # Flat dump of categories into RootMenu = the tall broken menu
 if 'label="Accessories"' in t and 'label="Applications"' in t:
     root = re.search(r'<RootMenu onroot="8">(.*?)</RootMenu>', t, re.S)
@@ -95,23 +111,25 @@ for m in re.finditer(r"<!-- (PS4-[A-Z0-9-]+)-BEGIN -->", t):
     if end not in t[m.start():]:
         sys.exit(1)
 # Reject per-icon tray starters (race / order drift) — SoT owns these
+# Allowed: order-lock, kb-layout apply-default, ps4-kb-tray (language StatusIcon)
 startup = re.search(r"<StartupCommand>(.*?)</StartupCommand>", t, re.S)
 if startup:
     banned = re.compile(
         r"(ps4-pasystray|ps4-nm-applet|ps4-lan-tray|ps4-lightshot-tray|ps4-kb-tray-applet|"
-        r"ps4-lan-tray-applet|ps4-lightshot-tray-applet|ps4-blueman-backend|/usr/bin/pasystray|"
-        r"/usr/bin/nm-applet|/usr/bin/blueman-tray)"
+        r"ps4-lan-tray-applet|ps4-lightshot-tray-applet|ps4-wifi-tray-applet|"
+        r"ps4-blueman-backend|/usr/bin/pasystray|/usr/bin/nm-applet|/usr/bin/blueman-tray)"
     )
     for line in startup.group(1).splitlines():
         if "ps4-tray-order-lock" in line:
             continue
         if "ps4-kb-layout" in line:
             continue
-        # bare ps4-kb-tray / ps4-lan-tray wrappers (not applet name already covered)
-        if re.search(r"ps4-kb-tray(\s|&)", line) or banned.search(line):
+        if re.search(r"/usr/local/bin/ps4-kb-tray(\s|&)", line):
+            continue  # golden: live language glyph
+        if banned.search(line) or re.search(r"ps4-lan-tray(\s|&)", line):
             sys.exit(1)
-# No live TrayButton for lightshot/language (stubs only)
-if re.search(r"<TrayButton[^>]*(lightshot|ps4-kb-tray|kb-tray)", t, re.I):
+# Must have ≥4 shortcut TrayButtons (lightshot/wifi/lan/bt/sound — language is Dock)
+if t.count("ps4-tray-shortcut.sh") < 4:
     sys.exit(1)
 sys.exit(0)
 PY
@@ -123,8 +141,11 @@ is_good_tray_conf() {
   grep -qE '^height=' "$f" || return 1
   grep -qE '^icon_size=' "$f" || return 1
   grep -qE '^sound\|' "$f" || return 1
-  grep -qE '^language\|' "$f" || return 1
   grep -qE '^lightshot\|' "$f" || return 1
+  grep -qE '^wifi\|' "$f" || return 1
+  grep -qE '^bluetooth\|' "$f" || return 1
+  # language = applet (StatusIcon), not shortcut TrayButton
+  grep -qE '^language\|applet\|' "$f" || return 1
   # lan is optional so older safe snapshots still validate
   return 0
 }
@@ -221,7 +242,9 @@ pick_source() {
 
 snapshot_good() {
   local f=$H/.jwmrc
+  local repo_asset=/home/psxita/dev/ps4-linux-pro/scripts/linux-postinstall/assets/psxitarch-safe-default
   is_good_jwmrc "$f" || { log "snapshot SKIP — current jwmrc not good"; return 1; }
+  is_good_tray_conf || { log "snapshot SKIP — tray.conf not golden"; return 1; }
   mkdir -p "$SAFE_HOME" /usr/local/share/ps4-linux-pro /usr/local/share/ps4
   cp -a "$f" "$SAFE_HOME/.jwmrc"
   cp -a "$f" "$SAFE_HOME/.jwmrc-en_US" 2>/dev/null || true
@@ -229,28 +252,31 @@ snapshot_good() {
   cp -a "$f" "$HDD/jwmrc-safe-default.xml" 2>/dev/null || true
   cp -a "$f" /usr/local/share/ps4-linux-pro/jwmrc-safe-default.xml 2>/dev/null || true
   # Tray SoT conf
-  if is_good_tray_conf "$TRAY_CONF_LIVE"; then
-    cp -a "$TRAY_CONF_LIVE" "$TRAY_CONF_SAFE"
-    cp -a "$TRAY_CONF_LIVE" "$TRAY_CONF_HDD" 2>/dev/null || true
-    cp -a "$TRAY_CONF_LIVE" /usr/local/share/ps4-linux-pro/ps4-tray.conf 2>/dev/null || true
-  elif is_good_tray_conf "$TRAY_CONF_HDD"; then
-    cp -a "$TRAY_CONF_HDD" "$TRAY_CONF_SAFE"
-    install -m644 "$TRAY_CONF_HDD" "$TRAY_CONF_LIVE"
-  else
-    log "snapshot WARN — no good ps4-tray.conf"
+  cp -a "$TRAY_CONF_LIVE" "$TRAY_CONF_SAFE"
+  cp -a "$TRAY_CONF_LIVE" "$TRAY_CONF_HDD" 2>/dev/null || true
+  cp -a "$TRAY_CONF_LIVE" /usr/local/share/ps4-linux-pro/ps4-tray.conf 2>/dev/null || true
+  # Repo asset (when Mac/shared tree is mounted on console)
+  if [[ -d "$repo_asset" ]]; then
+    cp -a "$f" "$repo_asset/jwmrc-default.xml"
+    cp -a "$TRAY_CONF_LIVE" "$repo_asset/ps4-tray.conf"
   fi
   {
     echo "snapshot=$(date -Is 2>/dev/null || date)"
-    echo "covers=start-menu,tray-sot"
+    echo "covers=start-menu,tray-sot,lang-statusicon,uk-gothic-clock"
+    echo "golden=2026-12-17"
     echo -n "tray_order_rtl="
     awk -F'|' '/^(sound|bluetooth|wifi|lan|lightshot|language)\|/{printf "%s%s", (n++?",":""), $1}' "$TRAY_CONF_LIVE" 2>/dev/null || true
     echo
     echo "height=$(awk -F= '/^height=/{print $2; exit}' "$TRAY_CONF_LIVE" 2>/dev/null || echo 48)"
+    echo "language=ps4-kb-tray StatusIcon (Dock) — no jwm -reload on toggle"
+    echo "clock=Yeseva One-21 LC_TIME=uk_UA mid-tray"
     echo "restore=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh"
-    echo "resnapshot=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh snapshot"
-  } >"$SAFE_HOME/TRAY-SAFE-MANIFEST.txt"
+    echo "resnapshot=sudo /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh"
+  } | tee "$SAFE_HOME/TRAY-SAFE-MANIFEST.txt" >"$HDD/TRAY-SAFE-MANIFEST.txt" 2>/dev/null || \
+    cat >"$SAFE_HOME/TRAY-SAFE-MANIFEST.txt"
+  [[ -d "$repo_asset" ]] && cp -f "$SAFE_HOME/TRAY-SAFE-MANIFEST.txt" "$repo_asset/TRAY-SAFE-MANIFEST.txt" 2>/dev/null || true
   chown -R "$U:$U" "$SAFE_HOME" 2>/dev/null || true
-  log "SNAPSHOT saved start-menu+tray default ($(wc -c <"$f" | tr -d ' ')B)"
+  log "SNAPSHOT golden start-menu+tray ($(wc -c <"$f" | tr -d ' ')B)"
 }
 
 restart_jwm_if_up() {
@@ -262,11 +288,21 @@ restart_jwm_if_up() {
     break
   done
   if pgrep -u "$U" -x jwm >/dev/null 2>&1; then
-    runuser -u "$U" -- env DISPLAY=:0 ${auth:+XAUTHORITY="$auth"} HOME="$H" \
-      jwm -restart >/tmp/ps4-jwm-failsafe-restart.log 2>&1 || true
-    log "jwm -restart after restore"
+    # Prefer -reload; if tray still wrong, exit+respawn (never leave desktop without jwm)
+    if ! runuser -u "$U" -- env DISPLAY=:0 ${auth:+XAUTHORITY="$auth"} HOME="$H" \
+         jwm -reload >/tmp/ps4-jwm-failsafe-restart.log 2>&1; then
+      runuser -u "$U" -- env DISPLAY=:0 ${auth:+XAUTHORITY="$auth"} HOME="$H" \
+        jwm -exit >/dev/null 2>&1 || true
+      sleep 1
+      pgrep -u "$U" -x jwm >/dev/null 2>&1 && kill -9 $(pgrep -u "$U" -x jwm) || true
+      sleep 0.3
+      runuser -u "$U" -- env DISPLAY=:0 ${auth:+XAUTHORITY="$auth"} HOME="$H" \
+        LANG="${LANG:-en_US.UTF-8}" LC_TIME=uk_UA.UTF-8 \
+        /usr/bin/jwm >/tmp/ps4-jwm-failsafe-restart.log 2>&1 &
+      sleep 1
+    fi
+    log "jwm reload/respawn after restore"
   else
-    # X up but no WM — leave to desktop-ensure
     log "X up but jwm missing — desktop-ensure should relaunch"
   fi
 }
@@ -298,6 +334,16 @@ reapply_tray_after_restore() {
     runuser -u "$U" -- env DISPLAY=:0 ${auth:+XAUTHORITY="$auth"} HOME="$H" \
       XDG_RUNTIME_DIR=/run/user/"$(id -u "$U")" \
       /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once.log 2>&1 || true
+  fi
+  # Golden: language StatusIcon must be alive after restore
+  if [[ -x /usr/local/bin/ps4-kb-layout.sh ]]; then
+    runuser -u "$U" -- env DISPLAY=:0 ${auth:+XAUTHORITY="$auth"} HOME="$H" \
+      XDG_RUNTIME_DIR=/run/user/"$(id -u "$U")" \
+      /usr/local/bin/ps4-kb-layout.sh apply-default >/tmp/ps4-kb-layout-failsafe.log 2>&1 || true
+  elif [[ -x /usr/local/bin/ps4-kb-tray ]]; then
+    runuser -u "$U" -- env DISPLAY=:0 ${auth:+XAUTHORITY="$auth"} HOME="$H" \
+      XDG_RUNTIME_DIR=/run/user/"$(id -u "$U")" \
+      /usr/local/bin/ps4-kb-tray >/tmp/ps4-kb-tray.log 2>&1 &
   fi
 }
 
