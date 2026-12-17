@@ -40,6 +40,8 @@ static constexpr uint16_t kHidRight = 79;
 static constexpr uint16_t kHidLeft = 80;
 static constexpr uint16_t kHidDown = 81;
 static constexpr uint16_t kHidUp = 82;
+static constexpr uint16_t kHidDigit1 = 30; // top-row 1..0 = 30..39
+static constexpr uint16_t kHidDigit0 = 39;
 static constexpr uint16_t kHidNumpadEnter = 88;
 static constexpr uint16_t kHidNumpad1 = 89;
 static constexpr uint16_t kHidNumpad2 = 90;
@@ -49,6 +51,28 @@ static constexpr uint16_t kHidNumpad6 = 94;
 static constexpr uint16_t kHidNumpad7 = 95;
 static constexpr uint16_t kHidNumpad8 = 96;
 static constexpr uint16_t kHidNumpad9 = 97;
+static constexpr uint16_t kHidNumpad0 = 98;
+
+/// HID usage → ASCII digit, or 0 if not a digit key.
+static char hidUsageToDigit(uint16_t usage) {
+  if (usage >= kHidDigit1 && usage <= kHidDigit0) {
+    return usage == kHidDigit0 ? '0' : static_cast<char>('1' + (usage - kHidDigit1));
+  }
+  if (usage >= kHidNumpad1 && usage <= kHidNumpad9) {
+    return static_cast<char>('1' + (usage - kHidNumpad1));
+  }
+  if (usage == kHidNumpad0 || usage == ORBIS_KEYBOARD_KEY_NUMPAD_0) {
+    return '0';
+  }
+  return 0;
+}
+
+static bool isTextEntryExclusiveUsage(uint16_t usage) {
+  if (hidUsageToDigit(usage) != 0) {
+    return true;
+  }
+  return usage == ORBIS_KEYBOARD_KEY_BACKSPACE || usage == ORBIS_KEYBOARD_KEY_DELETE;
+}
 
 static constexpr uint16_t kKeyRepeatDelayFrames = 22;  // ~first repeat
 static constexpr uint16_t kKeyRepeatPeriodFrames = 5;  // ~repeat rate
@@ -142,10 +166,22 @@ static int repeatSlotForPad(unsigned int pad) {
   return -1;
 }
 
+void Controller::SetTextEntryMode(bool enabled) {
+  m_TextEntryMode = enabled;
+  m_TextCharPressed = 0;
+}
+
+char Controller::TakeTextChar() {
+  const char c = m_TextCharPressed;
+  m_TextCharPressed = 0;
+  return c;
+}
+
 Controller::Controller()
     : m_UserId(-1), m_PadId(-1), m_SystemStdPadId(-1), m_TvRemotePadId(-1),
       m_TvRemotePadOwned(false),
-      m_KeyboardHandle(-1), m_LastStandardButtons(0), m_LastSystemStdButtons(0), m_LastTvRemoteButtons(0),
+      m_KeyboardHandle(-1), m_TextEntryMode(false), m_TextCharPressed(0),
+      m_LastStandardButtons(0), m_LastSystemStdButtons(0), m_LastTvRemoteButtons(0),
       m_ButtonsPressed(0), m_ButtonsReleased(0),
       m_CurrentButtons(0), m_ButtonsHold(0), m_EnterIsCross(true), m_MenuConfirmLatchFrames(0),
       m_TvRemoteDownHoldFrames(0), m_TvRemoteDownConfirmFired(false) {
@@ -511,6 +547,9 @@ void Controller::ReadKeyboardIntoState() {
       continue;
     }
     downNow[usage] = true;
+    if (m_TextEntryMode && isTextEntryExclusiveUsage(usage)) {
+      continue;
+    }
     const unsigned int mapped = keycodeToPadButton(usage);
     if (mapped != 0) {
       m_CurrentButtons |= mapped;
@@ -520,7 +559,19 @@ void Controller::ReadKeyboardIntoState() {
 
   static bool s_LoggedFirstKey = false;
   for (unsigned usage = 0; usage < 256; usage++) {
-    const unsigned int mapped = keycodeToPadButton(static_cast<uint16_t>(usage));
+    const uint16_t u = static_cast<uint16_t>(usage);
+    if (m_TextEntryMode && isTextEntryExclusiveUsage(u)) {
+      if (downNow[usage] && !m_KeyboardKeyDown[usage]) {
+        const char digit = hidUsageToDigit(u);
+        if (digit != 0) {
+          m_TextCharPressed = digit;
+        } else if (u == ORBIS_KEYBOARD_KEY_BACKSPACE || u == ORBIS_KEYBOARD_KEY_DELETE) {
+          m_TextCharPressed = '\b';
+        }
+      }
+      continue;
+    }
+    const unsigned int mapped = keycodeToPadButton(u);
     if (mapped == 0) {
       continue;
     }

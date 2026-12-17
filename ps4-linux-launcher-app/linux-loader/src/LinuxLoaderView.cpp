@@ -173,10 +173,47 @@ static constexpr int kArchPickerCount = kArchPresetCount + 1;
 static constexpr int kVramOptions[] = {512, 1024, 2048, 4096};
 static constexpr int kVramOptionCount = static_cast<int>(sizeof(kVramOptions) / sizeof(kVramOptions[0]));
 
+void LinuxLoaderView::LeaveSubScreen() {
+  m_App->Ctrl->SetTextEntryMode(false);
+  m_SubScreen = SubScreen::None;
+  ResetSelectionHighlight();
+}
+
+void LinuxLoaderView::SeedManualArchGbText(int gb) {
+  char buf[16];
+  std::snprintf(buf, sizeof(buf), "%d", LinuxBootConfig::ClampArchGb(gb));
+  m_ManualArchGbText = buf;
+  m_ManualArchGb = LinuxBootConfig::ClampArchGb(gb);
+  m_ManualArchGbFresh = true;
+}
+
+void LinuxLoaderView::SyncManualArchGbFromText() {
+  if (m_ManualArchGbText.empty()) {
+    m_ManualArchGb = 0;
+    return;
+  }
+  int v = 0;
+  for (char c : m_ManualArchGbText) {
+    if (c < '0' || c > '9') {
+      continue;
+    }
+    if (v > LinuxBootConfig::kArchGbMax) {
+      break;
+    }
+    v = v * 10 + (c - '0');
+  }
+  // Cap at max while typing; min clamp only on save so "1"→"150" does not jump to 50.
+  if (v > LinuxBootConfig::kArchGbMax) {
+    v = LinuxBootConfig::kArchGbMax;
+  }
+  m_ManualArchGb = v;
+}
+
 LinuxLoaderView::LinuxLoaderView(Application *p_App)
     : m_App(p_App), m_Launching(false), m_BootInProgress(false), m_LaunchBlockUi(false), m_LaunchFailed(false),
       m_LastLaunchTime(0), m_LaunchBlockStart(0), m_MenuIndex(0), m_SubScreen(SubScreen::None), m_PickerSelected(0),
-      m_ManualArchGb(LinuxBootConfig::kArchGbDefault), m_UiIntroT(0.f), m_SelectionHighlightY(-1.f) {
+      m_ManualArchGb(LinuxBootConfig::kArchGbDefault), m_ManualArchGbFresh(true), m_UiIntroT(0.f),
+      m_SelectionHighlightY(-1.f) {
   m_Config.Load();
   if (!pathReadable(LinuxBootConfig::kConfigPath)) {
     PlatformInfo info = DetectPlatform();
@@ -598,13 +635,11 @@ int LinuxLoaderView::UpdateSubScreen() {
 
   if (m_SubScreen == SubScreen::ConfirmReinstall) {
     if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_CIRCLE)) {
-      m_SubScreen = SubScreen::None;
-      ResetSelectionHighlight();
+      LeaveSubScreen();
       return 0;
     }
     if (m_App->Ctrl->GetMenuConfirmPressed()) {
-      m_SubScreen = SubScreen::None;
-      ResetSelectionHighlight();
+      LeaveSubScreen();
       m_App->Ctrl->ConsumeMenuConfirm();
       BeginLaunchBlockUi("Preparing internal HDD install…");
       m_Launching = true;
@@ -617,26 +652,54 @@ int LinuxLoaderView::UpdateSubScreen() {
   }
 
   if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_CIRCLE)) {
-    m_SubScreen = SubScreen::None;
-    ResetSelectionHighlight();
+    LeaveSubScreen();
     return 0;
   }
 
   if (m_SubScreen == SubScreen::AdjustInstallGb) {
+    // USB keyboard / numpad: type GB directly (Backspace deletes).
+    for (;;) {
+      const char ch = m_App->Ctrl->TakeTextChar();
+      if (ch == 0) {
+        break;
+      }
+      if (ch == '\b') {
+        if (!m_ManualArchGbText.empty()) {
+          m_ManualArchGbText.pop_back();
+        }
+        m_ManualArchGbFresh = false;
+        SyncManualArchGbFromText();
+        continue;
+      }
+      if (ch >= '0' && ch <= '9') {
+        if (m_ManualArchGbFresh) {
+          m_ManualArchGbText.clear();
+          m_ManualArchGbFresh = false;
+        }
+        if (m_ManualArchGbText.size() < 3) {
+          m_ManualArchGbText.push_back(ch);
+          SyncManualArchGbFromText();
+        }
+      }
+    }
     // DualShock: Left/Right. TV remote: Up/Down (Left/Right are OK/Back on Bravia).
     if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_LEFT) ||
         m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_DOWN)) {
       m_ManualArchGb = LinuxBootConfig::ClampArchGb(m_ManualArchGb - 10);
+      SeedManualArchGbText(m_ManualArchGb);
+      m_ManualArchGbFresh = true;
     }
     if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_RIGHT) ||
         m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_UP)) {
       m_ManualArchGb = LinuxBootConfig::ClampArchGb(m_ManualArchGb + 10);
+      SeedManualArchGbText(m_ManualArchGb);
+      m_ManualArchGbFresh = true;
     }
     if (m_App->Ctrl->GetMenuConfirmPressed()) {
-      m_Config.archGb = m_ManualArchGb;
+      SyncManualArchGbFromText();
+      m_Config.archGb = LinuxBootConfig::ClampArchGb(m_ManualArchGb);
       PersistConfigChoice("Install size saved");
-      m_SubScreen = SubScreen::None;
-      ResetSelectionHighlight();
+      LeaveSubScreen();
       m_App->Ctrl->ConsumeMenuConfirm();
     }
     return 0;
@@ -704,15 +767,15 @@ int LinuxLoaderView::UpdateSubScreen() {
 
   if (m_SubScreen == SubScreen::PickInstallGb) {
     if (m_PickerSelected == kArchPickerCustomIndex) {
-      m_ManualArchGb = LinuxBootConfig::ClampArchGb(m_Config.archGb);
+      SeedManualArchGbText(m_Config.archGb);
       m_SubScreen = SubScreen::AdjustInstallGb;
+      m_App->Ctrl->SetTextEntryMode(true);
       ResetSelectionHighlight();
       return 0;
     }
     m_Config.archGb = kArchPresets[m_PickerSelected];
     PersistConfigChoice("Install size saved");
-    m_SubScreen = SubScreen::None;
-    ResetSelectionHighlight();
+    LeaveSubScreen();
     return 0;
   }
 
@@ -774,12 +837,14 @@ int LinuxLoaderView::RenderSubScreen() {
     drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 80, HEADER_FONT_SIZE, "Custom install size",
                             titleC);
     char line[96];
-    std::snprintf(line, sizeof(line), "Partition: %d GB  (min %d, default %d)", m_ManualArchGb,
-                  LinuxBootConfig::kArchGbMin, LinuxBootConfig::kArchGbDefault);
+    const char *shown = m_ManualArchGbText.empty() ? "_" : m_ManualArchGbText.c_str();
+    const int willSave = LinuxBootConfig::ClampArchGb(m_ManualArchGb);
+    std::snprintf(line, sizeof(line), "Partition: %s GB  → save %d (min %d–%d)", shown, willSave,
+                  LinuxBootConfig::kArchGbMin, LinuxBootConfig::kArchGbMax);
     drawMenuRow(m_App->Graph, m_App->Res, BORDER_X, 160, menuW, line, true, hi, dim);
-    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, 240, menuW, "Left/Right: ±10 GB", dim);
+    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, 240, menuW, "USB KB: type digits · Backspace delete", dim);
     drawHintRow(m_App->Graph, m_App->Res, BORDER_X, 240 + PS4LINUX_HINT_ROW_H + PS4LINUX_MENU_ROW_GAP, menuW,
-                "OK/Cross: save   Circle: cancel", dim);
+                "Pad Left/Right: ±10 GB   OK: save   Circle/Esc: cancel", dim);
     return 0;
   }
 
@@ -894,7 +959,7 @@ int LinuxLoaderView::RenderSubScreen() {
     } else if (m_SubScreen == SubScreen::PickInstallGb) {
       const int freeGb = m_Install.disk.FreeGbFloor();
       if (i == kArchPickerCustomIndex) {
-        std::snprintf(label, sizeof(label), "Custom (fine-tune, min %d GB)", LinuxBootConfig::kArchGbMin);
+        std::snprintf(label, sizeof(label), "Custom — type GB or ±10 (min %d)", LinuxBootConfig::kArchGbMin);
       } else if (freeGb >= 0 && kArchPresets[i] > freeGb) {
         std::snprintf(label, sizeof(label), "%d GB — needs more free (have %d)", kArchPresets[i], freeGb);
       } else {

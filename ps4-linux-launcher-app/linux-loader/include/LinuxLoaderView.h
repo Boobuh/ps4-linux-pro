@@ -75,10 +75,17 @@ private:
   SubScreen m_SubScreen;
   int m_PickerSelected;
   int m_ManualArchGb;
+  /// Digits typed on Custom GB screen (USB keyboard / numpad).
+  std::string m_ManualArchGbText;
+  /// First digit replaces the seeded value (calculator-style).
+  bool m_ManualArchGbFresh;
   /// `forceDiskRefresh` re-probes HDD free space + slot sizes and rewrites
   /// `/data/linux/boot/ps4-linux-disk-cache.txt`.
   void RefreshPaths(bool forceDiskRefresh = false);
   void PersistConfigChoice(const char *what);
+  void LeaveSubScreen();
+  void SyncManualArchGbFromText();
+  void SeedManualArchGbText(int gb);
   int UpdateSubScreen();
   int RenderSubScreen();
   void OpenInstallGbPicker();

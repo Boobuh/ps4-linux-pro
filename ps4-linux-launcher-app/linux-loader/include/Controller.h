@@ -53,6 +53,12 @@ public:
   bool GetMenuConfirmPressed() const;
   void ConsumeMenuConfirm();
 
+  /// When true, digit / numpad / Backspace feed TakeTextChar() instead of pad nav/cancel.
+  void SetTextEntryMode(bool enabled);
+  bool IsTextEntryMode() const { return m_TextEntryMode; }
+  /// Edge-triggered: '0'..'9', '\b' (Backspace/Delete), or 0 if none this frame.
+  char TakeTextChar();
+
 private:
   void EnsureUserServiceReady();
   void TryAttachInputDevices();
@@ -75,6 +81,8 @@ private:
   bool m_KeyboardKeyDown[256];
   /// Frames held for arrow-key auto-repeat.
   uint16_t m_KeyboardRepeatFrames[4]; // U D L R
+  bool m_TextEntryMode;
+  char m_TextCharPressed;
 
   unsigned int m_LastStandardButtons;
   unsigned int m_LastSystemStdButtons;
