@@ -50,8 +50,13 @@ public:
   unsigned int GetLastTvRemoteRawButtons() const { return m_LastTvRemoteButtons; }
 
   /// Enter / OK: Cross or Circle per system setting; TV remote OK maps to the same (Home excluded).
+  /// USB keyboard: Enter / Space / Numpad Enter.
   bool GetMenuConfirmPressed() const;
   void ConsumeMenuConfirm();
+
+  /// Back / cancel: opposite face of system Enter. USB keyboard: Esc (always); Backspace/Delete
+  /// outside text-entry mode.
+  bool GetMenuBackPressed() const;
 
   /// When true, digit / numpad / Backspace feed TakeTextChar() instead of pad nav/cancel.
   void SetTextEntryMode(bool enabled);
@@ -68,6 +73,10 @@ private:
   void MergePadRead(int handle, unsigned int &lastButtons, bool allowDisconnected, bool isTvRemote);
   void MergeStandardPadRead(int handle, unsigned int &lastButtons, OrbisPadData *outLatestState);
   unsigned int AdjustFaceButtonFilter(unsigned int filter) const;
+  /// Map USB HID usage → logical pad bit (Enter→confirm face, Esc/Back→cancel face).
+  unsigned int KeycodeToPadButton(uint16_t key) const;
+  unsigned int MenuConfirmButton() const;
+  unsigned int MenuBackButton() const;
   static unsigned int ButtonsWithStickAsDpad(const OrbisPadData &data);
 
   int m_UserId;

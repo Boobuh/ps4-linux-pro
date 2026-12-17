@@ -175,7 +175,7 @@ void SettingsView::SaveBootFiles() {
 
 int SettingsView::Update() {
   if (m_Screen == SettingsScreen::Picker) {
-    if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_CIRCLE)) {
+    if (m_App->Ctrl->GetMenuBackPressed()) {
       m_Screen = SettingsScreen::Main;
       return 0;
     }
@@ -186,13 +186,14 @@ int SettingsView::Update() {
         m_PickerSelected + 1 < static_cast<int>(m_PickerLabels.size())) {
       m_PickerSelected++;
     }
-    if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_CROSS)) {
+    if (m_App->Ctrl->GetMenuConfirmPressed()) {
+      m_App->Ctrl->ConsumeMenuConfirm();
       ApplyPickerChoice(m_PickerSelected);
     }
     return 0;
   }
 
-  if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_CIRCLE)) {
+  if (m_App->Ctrl->GetMenuBackPressed()) {
     m_App->ChangeView(m_ReturnView);
     return 0;
   }
@@ -204,9 +205,10 @@ int SettingsView::Update() {
     m_MainSelected++;
   }
 
-  if (!m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_CROSS)) {
+  if (!m_App->Ctrl->GetMenuConfirmPressed()) {
     return 0;
   }
+  m_App->Ctrl->ConsumeMenuConfirm();
 
   const MenuItem &item = m_MainItems[static_cast<size_t>(m_MainSelected)];
   if (!item.selectable || item.kind == SettingKind::Info) {

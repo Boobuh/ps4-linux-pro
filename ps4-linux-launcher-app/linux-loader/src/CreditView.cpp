@@ -43,7 +43,7 @@ CreditView::~CreditView() {
 }
 
 int CreditView::Update() {
-  if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_CIRCLE)) {
+  if (m_App->Ctrl->GetMenuBackPressed()) {
     LinuxLoaderView *s_ReturnView = new LinuxLoaderView(m_App);
     m_App->ChangeView(s_ReturnView);
     delete this;

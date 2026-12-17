@@ -237,22 +237,31 @@ final class LinuxInstallDetectLogicTests: XCTestCase {
 
 final class LinuxMenuLogicTests: XCTestCase {
     func testMenuCountAndActionsWhenInstalled() {
-        XCTAssertEqual(LinuxMenuLogic.mainMenuCount(installReady: true), 5)
+        XCTAssertEqual(LinuxMenuLogic.mainMenuCount(installReady: true), 6)
         XCTAssertEqual(LinuxMenuLogic.action(installReady: true, index: 0), .primaryLaunch)
         XCTAssertEqual(LinuxMenuLogic.action(installReady: true, index: 1), .newInstallWipe)
-        XCTAssertEqual(LinuxMenuLogic.action(installReady: true, index: 4), .refresh)
-        XCTAssertNil(LinuxMenuLogic.action(installReady: true, index: 5))
+        XCTAssertEqual(LinuxMenuLogic.action(installReady: true, index: 2), .distro)
+        XCTAssertEqual(LinuxMenuLogic.action(installReady: true, index: 3), .installGb)
+        XCTAssertEqual(LinuxMenuLogic.action(installReady: true, index: 4), .vram)
+        XCTAssertEqual(LinuxMenuLogic.action(installReady: true, index: 5), .advanced)
+        XCTAssertNil(LinuxMenuLogic.action(installReady: true, index: 6))
+        XCTAssertEqual(LinuxMenuLogic.mainMenuCount(installReady: true, hasBothSlots: true), 7)
+        XCTAssertEqual(LinuxMenuLogic.action(installReady: true, index: 3, hasBothSlots: true), .bootSlot)
+        XCTAssertEqual(LinuxMenuLogic.action(installReady: true, index: 6, hasBothSlots: true), .advanced)
     }
 
     func testMenuCountAndActionsWhenNotInstalled() {
-        XCTAssertEqual(LinuxMenuLogic.mainMenuCount(installReady: false), 4)
+        XCTAssertEqual(LinuxMenuLogic.mainMenuCount(installReady: false), 6)
         XCTAssertEqual(LinuxMenuLogic.action(installReady: false, index: 0), .primaryLaunch)
-        XCTAssertEqual(LinuxMenuLogic.action(installReady: false, index: 1), .installGb)
-        XCTAssertNil(LinuxMenuLogic.action(installReady: false, index: 4))
+        XCTAssertEqual(LinuxMenuLogic.action(installReady: false, index: 1), .distro)
+        XCTAssertEqual(LinuxMenuLogic.action(installReady: false, index: 2), .installMode)
+        XCTAssertEqual(LinuxMenuLogic.action(installReady: false, index: 3), .installGb)
+        XCTAssertEqual(LinuxMenuLogic.action(installReady: false, index: 5), .advanced)
+        XCTAssertNil(LinuxMenuLogic.action(installReady: false, index: 6))
     }
 
     func testPrimaryTitlesAndWipePartial() {
-        XCTAssertEqual(LinuxMenuLogic.primaryMenuTitle(level: LinuxInstallLevel.ready), "Boot installed Linux")
+        XCTAssertEqual(LinuxMenuLogic.primaryMenuTitle(level: LinuxInstallLevel.ready), "Boot Linux")
         XCTAssertEqual(LinuxMenuLogic.primaryMenuTitle(level: LinuxInstallLevel.none), "Install Linux on HDD")
         XCTAssertTrue(LinuxMenuLogic.primaryLaunchWipesArch(level: LinuxInstallLevel.partial))
         XCTAssertFalse(LinuxMenuLogic.primaryLaunchWipesArch(level: LinuxInstallLevel.ready))

@@ -57,7 +57,8 @@ private:
     PickInstallMode,
     PickBootSlot,
     AdjustInstallGb,
-    ConfirmReinstall
+    ConfirmReinstall,
+    AdvancedMenu
   };
   enum class MainMenuAction {
     PrimaryLaunch,
@@ -67,6 +68,7 @@ private:
     BootSlot,
     InstallGb,
     Vram,
+    Advanced,
     BootDisplay,
     Kernel,
     Initramfs,
@@ -102,6 +104,11 @@ private:
   int MainMenuCount() const;
   MainMenuAction ActionForMenuIndex(int index) const;
   void BuildMenuLine(int index, bool selected, std::string &outLine) const;
+  int AdvancedMenuCount() const;
+  MainMenuAction ActionForAdvancedIndex(int index) const;
+  void BuildAdvancedLine(int index, std::string &outLine) const;
+  void OpenAdvancedMenu();
+  void ApplyAdvancedAction(MainMenuAction action);
   void BeginLaunchBlockUi(const char *phaseLine);
   void EndLaunchBlockUiFailed(const char *detail);
   float LaunchProgress01() const;

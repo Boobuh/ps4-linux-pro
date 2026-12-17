@@ -102,8 +102,16 @@ static unsigned int mapTvRemoteButtons(unsigned int raw) {
 }
 #endif
 
+unsigned int Controller::MenuConfirmButton() const {
+  return m_EnterIsCross ? ORBIS_PAD_BUTTON_CROSS : ORBIS_PAD_BUTTON_CIRCLE;
+}
+
+unsigned int Controller::MenuBackButton() const {
+  return m_EnterIsCross ? ORBIS_PAD_BUTTON_CIRCLE : ORBIS_PAD_BUTTON_CROSS;
+}
+
 /// Map USB HID usage → pad button for menu navigation.
-static unsigned int keycodeToPadButton(uint16_t key) {
+unsigned int Controller::KeycodeToPadButton(uint16_t key) const {
   const uint16_t usage = static_cast<uint16_t>(key & 0xFF);
   if (usage == 0) {
     return 0;
@@ -112,11 +120,11 @@ static unsigned int keycodeToPadButton(uint16_t key) {
   case ORBIS_KEYBOARD_KEY_RETURN:
   case kHidSpace:
   case kHidNumpadEnter:
-    return ORBIS_PAD_BUTTON_CROSS;
+    return MenuConfirmButton();
   case ORBIS_KEYBOARD_KEY_ESCAPE:
   case ORBIS_KEYBOARD_KEY_BACKSPACE:
   case ORBIS_KEYBOARD_KEY_DELETE:
-    return ORBIS_PAD_BUTTON_CIRCLE;
+    return MenuBackButton();
   case kHidUp:
   case kHidW:
   case ORBIS_KEYBOARD_KEY_HOME:
@@ -362,7 +370,7 @@ void Controller::TryAttachInputDevices() {
 
 void Controller::PulseMenuConfirm() {
   m_MenuConfirmLatchFrames = 24;
-  m_ButtonsPressed |= ORBIS_PAD_BUTTON_CROSS;
+  m_ButtonsPressed |= MenuConfirmButton();
 }
 
 void Controller::ApplyPadSample(unsigned int actual, unsigned int &lastButtons, bool isTvRemote) {
@@ -508,12 +516,12 @@ bool Controller::GetMenuConfirmPressed() const {
   if (m_MenuConfirmLatchFrames > 0) {
     return true;
   }
-  const unsigned int enterBtn =
-      m_EnterIsCross ? ORBIS_PAD_BUTTON_CROSS : ORBIS_PAD_BUTTON_CIRCLE;
-  if ((m_ButtonsPressed & enterBtn) != 0) {
-    return true;
-  }
-  return (m_ButtonsPressed & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_CIRCLE)) != 0;
+  // Confirm only — never treat Esc/Back (cancel face) as OK.
+  return (m_ButtonsPressed & MenuConfirmButton()) != 0;
+}
+
+bool Controller::GetMenuBackPressed() const {
+  return (m_ButtonsPressed & MenuBackButton()) != 0;
 }
 
 void Controller::ConsumeMenuConfirm() { m_MenuConfirmLatchFrames = 0; }
@@ -550,7 +558,7 @@ void Controller::ReadKeyboardIntoState() {
     if (m_TextEntryMode && isTextEntryExclusiveUsage(usage)) {
       continue;
     }
-    const unsigned int mapped = keycodeToPadButton(usage);
+    const unsigned int mapped = KeycodeToPadButton(usage);
     if (mapped != 0) {
       m_CurrentButtons |= mapped;
       m_ButtonsHold |= mapped;
@@ -571,7 +579,7 @@ void Controller::ReadKeyboardIntoState() {
       }
       continue;
     }
-    const unsigned int mapped = keycodeToPadButton(u);
+    const unsigned int mapped = KeycodeToPadButton(u);
     if (mapped == 0) {
       continue;
     }
@@ -581,7 +589,7 @@ void Controller::ReadKeyboardIntoState() {
         APP_LOG_INFO("USB keyboard key usage=%u -> pad 0x%x", usage, mapped);
         s_LoggedFirstKey = true;
       }
-      if (mapped == ORBIS_PAD_BUTTON_CROSS) {
+      if (mapped == MenuConfirmButton()) {
         PulseMenuConfirm();
       }
       const int slot = repeatSlotForPad(mapped);
@@ -601,7 +609,7 @@ void Controller::ReadKeyboardIntoState() {
     const unsigned int pad = dirs[slot];
     bool held = false;
     for (unsigned usage = 0; usage < 256; usage++) {
-      if (downNow[usage] && keycodeToPadButton(static_cast<uint16_t>(usage)) == pad) {
+      if (downNow[usage] && KeycodeToPadButton(static_cast<uint16_t>(usage)) == pad) {
         held = true;
         break;
       }
