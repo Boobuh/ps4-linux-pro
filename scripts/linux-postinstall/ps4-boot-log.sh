@@ -153,16 +153,19 @@ ps4_blog_classify() {
 	echo info
 }
 
-# True when real HDMI framebuffer is usable (not dummy / 0-size).
+# True when real HDMI fbcon can paint text (not dummy / 0-size / unbound).
+# NEVER-AGAIN: fb0 sized early while vtcon still unbound → await returns,
+# dmesg replay goes nowhere, stamps stick → HDMI top line looks like ~11s
+# (first *live* printk after amdgpu bind) with empty space above.
 ps4_blog_video_ready() {
 	[ -r /sys/class/graphics/fb0/virtual_size ] || return 1
 	_w=$(cut -d, -f1 /sys/class/graphics/fb0/virtual_size 2>/dev/null)
 	_h=$(cut -d, -f2 /sys/class/graphics/fb0/virtual_size 2>/dev/null)
 	[ -n "$_w" ] && [ "$_w" -ge 640 ] 2>/dev/null || return 1
 	[ -n "$_h" ] && [ "$_h" -ge 480 ] 2>/dev/null || return 1
-	# Prefer bound "frame buffer device" vtcon (amdgpu); never require dummy
+	# Require a *bound* non-dummy frame-buffer vtcon (amdgpu). fb0 alone is
+	# not enough on Baikal — text is invisible until this binds (~10–12s).
 	if [ -d /sys/class/vtconsole ]; then
-		_got_fbcon=
 		for _v in /sys/class/vtconsole/vtcon[0-9] /sys/class/vtconsole/vtcon[0-9][0-9]; do
 			[ -r "$_v/name" ] || continue
 			case "$(cat "$_v/name" 2>/dev/null)" in
@@ -171,15 +174,23 @@ ps4_blog_video_ready() {
 				if [ -r "$_v/bind" ] && [ "$(cat "$_v/bind" 2>/dev/null)" = "1" ]; then
 					return 0
 				fi
-				_got_fbcon=1
 				;;
 			esac
 		done
-		# fb0 sized OK but vtcon not bound yet — still treat as ready enough to paint
-		[ "$_got_fbcon" = 1 ] && return 0
+		return 1
 	fi
-	# fb0 alone (some boots bind vtcon a moment later)
+	# No vtconsole sysfs — fall back to sized fb0 only
 	return 0
+}
+
+# Home + clear tty so replay owns the top of the screen (first line ≈ t=0 / ~1s).
+ps4_blog_clear_screen() {
+	_out=/dev/tty0
+	[ -c "$_out" ] || _out=/dev/console
+	[ -c "$_out" ] || return 0
+	# ESC[H home, ESC[2J clear, ESC[3J clear scrollback when supported
+	printf '\033[H\033[2J\033[3J' >"$_out" 2>/dev/null || \
+		printf '\033[H\033[2J' >"$_out" 2>/dev/null || true
 }
 
 ps4_blog_console_loud() {
@@ -189,13 +200,17 @@ ps4_blog_console_loud() {
 }
 
 # Wait until HDMI/fbcon can show text. Does NOT mute (Nazky never muted).
+# Wall-clock until paint is still ~10–12s on Baikal (amdgpu); we cannot
+# invent earlier pixels — only buffer + replay so top lines are ~t=0 / ~1s.
 ps4_blog_await_video() {
 	ps4_blog_is_logs || return 0
-	[ -f /run/ps4-video-ready ] && return 0
+	# Only skip await if we already painted a real bound fbcon
+	if [ -f /run/ps4-video-ready ] && ps4_blog_video_ready; then
+		return 0
+	fi
+	rm -f /run/ps4-video-ready 2>/dev/null || true
 	[ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
 	ps4_blog_console_loud
-	_out=/dev/tty0
-	[ -c "$_out" ] || _out=/dev/console
 	_max=${PS4_BLOG_WAIT_SEC:-45}
 	_t=0
 	while ! ps4_blog_video_ready; do
@@ -213,35 +228,38 @@ ps4_blog_await_video() {
 			done
 		fi
 		[ -e /sys/class/graphics/fb0/blank ] && printf '0' >/sys/class/graphics/fb0/blank 2>/dev/null || true
-		# Heartbeat — Nazky >>> format
+		# Heartbeat → kmsg only until paint works (tty emit is invisible pre-fbcon)
 		if [ $((_t % 5)) -eq 0 ] 2>/dev/null; then
-			ps4_blog_info "waiting for HDMI/fbcon (${_t}s)"
 			printf 'ps4-linux: waiting for HDMI/fbcon (%s)\n' "$_t" >/dev/kmsg 2>/dev/null || true
 		fi
 		sleep 1 2>/dev/null || busybox sleep 1 2>/dev/null || true
 	done
-	touch /run/ps4-video-ready 2>/dev/null || true
 	ps4_blog_console_loud
 	ps4_blog_geom
 	if ps4_blog_video_ready; then
+		touch /run/ps4-video-ready 2>/dev/null || true
 		_vs=$(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null)
-		ps4_blog_ok "HDMI/fbcon ready (fb ${_vs:-?}, waited ${_t}s) — buffered replay next"
+		# Banner after clear+replay (start_logs), not here — avoid orphan mid-screen lines
+		printf 'ps4-linux: HDMI/fbcon ready (fb %s, waited %ss)\n' "${_vs:-?}" "$_t" >/dev/kmsg 2>/dev/null || true
 	else
-		ps4_blog_warn "HDMI/fbcon not confirmed after ${_max}s — printk 8 + buffered log anyway"
+		# Timed out — still try replay; do not stamp video-ready as proven
+		printf 'ps4-linux: HDMI/fbcon not confirmed after %ss — replay anyway\n' "$_max" >/dev/kmsg 2>/dev/null || true
 	fi
 	return 0
 }
 
-# Full logs product entry: await video → dump early dmesg → live printk continues.
+# Full logs product entry: await video → clear → dump early dmesg → live printk.
 ps4_blog_start_logs() {
 	ps4_blog_is_logs || return 0
-	[ -f /run/ps4-logs-started ] && return 0
+	# Re-enter if prior start ran before real fbcon (stamp without paint)
+	if [ -f /run/ps4-logs-started ] && [ -f /run/ps4-dmesg-replayed ] && ps4_blog_video_ready; then
+		return 0
+	fi
 	ps4_blog_await_video
-	# Allow re-replay if await just ran (stamp cleared only when we own start)
-	rm -f /run/ps4-dmesg-replayed 2>/dev/null || true
+	# Force visible replay after real paint path
+	rm -f /run/ps4-dmesg-replayed /run/ps4-logs-started 2>/dev/null || true
 	ps4_blog_replay_dmesg
 	touch /run/ps4-logs-started 2>/dev/null || true
-	ps4_blog_ok "live Boot logs continuing (everything above was buffered until video)"
 	return 0
 }
 
@@ -250,30 +268,33 @@ ps4_blog_replay_dmesg() {
 	[ -f /run/ps4-dmesg-replayed ] && return 0
 	ps4_blog_geom
 	[ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
-	touch /run/ps4-dmesg-replayed 2>/dev/null || true
-	ps4_blog_info "kernel log from t=0 (buffered until HDMI ready)"
+	# Clear first so TOP of HDMI is early kernel time (~0–1s), not blank + [11.x]
+	ps4_blog_clear_screen
+	ps4_blog_info "kernel log from t=0 (HDMI paint ~10-12s wall; timestamps are real boot time)"
 	# Cap so we do not flood forever; head of buffer = earliest (cutoff fix)
-	if ! command -v dmesg >/dev/null 2>&1; then
+	if ! command -v dmesg >/dev/null 2>/dev/null; then
 		ps4_blog_warn "dmesg missing — cannot replay early log"
+		touch /run/ps4-dmesg-replayed 2>/dev/null || true
 		return 0
 	fi
 	# Prefer chronological full buffer; raise cap so pre-fbcon (~12s) is included
-	dmesg 2>/dev/null | {
-		_n=0
-		_max=800
-		while IFS= read -r _line || [ -n "$_line" ]; do
-			_n=$(expr "$_n" + 1 2>/dev/null || echo "$_n")
-			[ "$_n" -gt "$_max" ] 2>/dev/null && break
-			_cls=$(ps4_blog_classify "$_line")
-			case "$_cls" in
-			ok) ps4_blog_emit info "$_line" ;;
-			warn) ps4_blog_emit warn "$_line" ;;
-			err) ps4_blog_emit err "$_line" ;;
-			*) ps4_blog_emit info "$_line" ;;
-			esac
-		done
-	}
+	_n=0
+	_max=800
+	# shellcheck disable=SC2162
+	dmesg 2>/dev/null | while IFS= read -r _line || [ -n "$_line" ]; do
+		_n=$(expr "$_n" + 1 2>/dev/null || echo "$_n")
+		[ "$_n" -gt "$_max" ] 2>/dev/null && break
+		_cls=$(ps4_blog_classify "$_line")
+		case "$_cls" in
+		ok) ps4_blog_emit info "$_line" ;;
+		warn) ps4_blog_emit warn "$_line" ;;
+		err) ps4_blog_emit err "$_line" ;;
+		*) ps4_blog_emit info "$_line" ;;
+		esac
+	done
 	ps4_blog_info "end buffered log — live printk from here"
+	# Stamp only after emit attempt (screen already cleared + early lines painted)
+	touch /run/ps4-dmesg-replayed 2>/dev/null || true
 	return 0
 }
 

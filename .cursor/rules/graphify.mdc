@@ -1,30 +1,77 @@
 ---
-description: graphify knowledge graph context
+description: Use graphify first everywhere possible — explore, edit, debug, subagents
 alwaysApply: true
 ---
 
-This project has a graphify knowledge graph at graphify-out/.
+# Graphify everywhere (mandatory)
 
-**When `graphify-out/graph.json` exists, use the graph before exploring the codebase with Read, Grep, Glob, or Bash.** This applies to YOU and to every subagent you spawn; include this rule explicitly in every subagent prompt that involves code exploration.
+This repo has a code knowledge graph at `graphify-out/graph.json`.
 
-Before changing anything that can conflict (printk / hush / boot logs, e2fsck / Arch grow, tray / jwm / pcmanfm, net failsafe, HDMI / USB, watchdog / LKG), run `graphify query` / `graphify path` / `graphify callers` on the symbols you will touch and read those hits first. Graphify maps **code** callers; durable policy still lives in `.cursor/rules/*` and `docs/PS4-BOOT-STATE.md` / `docs/PS4-AGENT-NEVER-BREAK.md` (docs are not in the `--code-only` graph).
+**Default: graphify first, everywhere it can help.** Not only “conflict domains” — any orientation, “where is X”, “who calls Y”, “what touches Z”, debug of boot/tray/net/PKG, or before editing tracked code. Same rule for every subagent: paste this into their prompt.
 
-For a precise structural lookup, run a terse command — each prints a few `file:line` lines (tens of tokens), like rg:
-- `graphify def NAME` — where NAME is defined
-- `graphify callers NAME` / `graphify callees NAME` — call sites into / out of NAME (add `--depth 3` for callers of callers)
-- `graphify chain FROM TO` — the call path from FROM down to TO
-- `graphify importers FILE` — files that import it
-- `graphify tests NAME` — test files that exercise NAME
-- `graphify outline FILE` — a file's symbols with line numbers
+## PATH
 
-`graphify callers` already runs an rg cross-check, so do not grep again to confirm it.
+```bash
+export PATH="/Users/Shared/dev/ps4-linux-pro/tools/bin:$HOME/.local/bin:$PATH"
+```
 
-For a broad question about how a feature spans many files, run `graphify query "<question>"` (or `graphify path "<A>" "<B>"` / `graphify explain "<concept>"`) — it returns a scoped subgraph. Then read only the lines these commands point to.
+(`graphify` lives in `~/.local/bin` after `uv tool install graphifyy`. Prefer `tools/bin/graphify` when that wrapper exists.)
 
-Only use Read/Grep/Glob directly when:
-1. `graphify-out/graph.json` does not exist yet
-2. you are reading the specific lines graphify pointed you to, or searching for literal strings, config values, or comments
+## Use it for (almost everything)
 
-- If `graphify-out/wiki/index.md` exists, navigate it instead of reading raw files
-- Read `graphify-out/GRAPH_REPORT.md` only for broad architecture review when the commands above do not surface enough context
-- After modifying code files, run `graphify update .` to keep the graph current (AST-only, no API cost)
+| Situation | Do this first |
+|-----------|----------------|
+| “Where is / who owns X?” | `graphify query` / `def` / `outline` |
+| About to edit a script/tool/launcher file | `query` or `callers` on the symbol/file |
+| Debug boot / tray / net / watchdog / PKG | Domain seeds below + `path`/`chain` |
+| “How does A reach B?” | `graphify path` / `chain` / `explain` |
+| Architecture / god nodes | `god-nodes --top 10` (overview only) |
+| Subagent / Task spawn | Require graphify in the subagent prompt |
+
+### Domain seeds (non-exhaustive — still query for *any* other symbol)
+
+| Domain | Seeds |
+|--------|--------|
+| Boot logs / printk / hush / splash | `hush`, `ps4-init-splash`, `ps4-boot-log`, `printk`, `ps4-boot-display` |
+| Arch.img grow / e2fsck | `grow_log`, `ps4-e2fsck-arch`, `ps4-arch-grow` |
+| Tray / jwm / Start / clock | `ps4-tray-order-lock`, `ps4-tray-clock`, `jwmrc`, `TrayButton` |
+| Desktop icons / pcmanfm | `ps4-desktop-icon-snap`, `pcmanfm --desktop`, `desktop-items` |
+| Net failsafe / dual-net | `ps4-net-failsafe`, `NetworkManager`, `heal` |
+| Watchdog / LKG / health | `ps4-boot-watchdog`, `failsafe`, `ps4-boot-health` |
+| Launcher PKG / boot config | `LinuxBootConfig`, `LinuxLoaderView`, `PkgLayoutGuard` |
+
+In the same turn, **cite the graph hits** (file:line or node names) before you edit — do not only Grep.
+
+## Commands (cheap — prefer these over Grep/Glob/wide Bash)
+
+- `graphify def NAME`
+- `graphify callers NAME` / `graphify callees NAME` (`--depth 3` if needed)
+- `graphify chain FROM TO` / `graphify path "A" "B"`
+- `graphify query "words from symbols/files"` — match **labels**, not long prose
+- `graphify explain "symbol()"` / `graphify outline FILE`
+- `graphify god-nodes --top 10` — architecture overview only
+
+`graphify callers` already cross-checks with rg when available — do **not** re-grep to “confirm.”
+
+## Direct Read/Grep/Glob only when
+
+1. `graphify-out/graph.json` is missing, or
+2. You are opening the **exact** lines the graph returned, or
+3. You need a literal string / config value / comment the AST graph will not have, or
+4. Graphify returned empty and you already ran `graphify update .` once
+
+## Forbidden
+
+- Wide Grep/Glob/`find` as the **first** move when a symbol or file name is known
+- Skipping graphify because “I already know this file”
+- Editing `scripts/`, `tools/`, `ps4-linux-launcher-app/`, or overlays with **zero** graphify query that turn (unless graph.json missing)
+- Subagents that explore the tree without graphify in their instructions
+
+## Keep the graph fresh
+
+- After editing tracked code under `scripts/`, `tools/`, `ps4-linux-launcher-app/`, or overlays: run `graphify update .` (AST-only, no API).
+- If `query`/`callers` looks empty for a symbol you just added → `graphify update .` then retry.
+
+## What Graphify does **not** replace
+
+Policy and hardware truth stay in `.cursor/rules/*`, `docs/PS4-BOOT-STATE.md`, `docs/PS4-AGENT-NEVER-BREAK.md`, and Lightshot/SSH proof. Docs are not in the `--code-only` graph unless you rebuild with wiki/docs later.

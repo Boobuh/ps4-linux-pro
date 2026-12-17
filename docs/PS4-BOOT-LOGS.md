@@ -29,7 +29,11 @@ Stock Nazky `init` (internet / `initramfs.nazky.cpio.gz`) does **not** hush the 
 
 It does **not** run `ps4-hush-console`, does **not** unbind vtcon, and does **not** force `printk 0` after enabling the console.
 
-Baikal Pro still needs **amdgpu → fbcon** before *pixels* exist (~10–12s). Nazky’s trick is: **never mute** while waiting — as soon as fbcon binds, the loud console is already configured, and userspace `>>>` lines keep painting. Our bug was the opposite: we enabled logs, then stomped **`printk 0`**, so the TV stayed quiet until something late raised loglevel again (~11.6s “first visible line”).
+Baikal Pro still needs **amdgpu → fbcon** before *pixels* exist (~10–12s wall-clock). That delay is **real hardware** — we cannot paint HDMI text at 1s. Nazky’s trick is: **never mute** while waiting — as soon as fbcon binds, the loud console is already configured, and userspace `>>>` lines keep painting.
+
+**Timestamps vs wall-clock:** when text first appears, the **top of the screen** must show buffered dmesg from **t≈0 / ~1s** (real kernel time), not live printk starting at `[11.x]`. Empty space above a first line of `[11.x]` means replay never painted (or painted before fbcon). Fix: require **bound** fbcon → **clear screen** → **replay from t=0**.
+
+Our older bug was the opposite of Nazky: we enabled logs, then stomped **`printk 0`**, so the TV stayed quiet until something late raised loglevel again (~11.6s “first visible line”).
 
 ---
 
@@ -76,6 +80,9 @@ Mute-during-wait was tried and **rejected**: it fought Nazky’s “keep console
 | Unbind all vtcon / bind **dummy** in logs mode | Black HDMI while SSH alive |
 | Leave console at stty **80×25** | Mid-word wrap mess |
 | Alias hush argv `printk` → logs | Rebound vtcon mid-animation |
+| Treat sized **fb0 alone** as video-ready | Replay stamps before paint → top line ≈ `[11.x]` with free space above |
+| Fake / rewrite dmesg timestamps to “1s” | Wall-clock until paint stays ~11s; keep real `[0.x]`… after clear+replay |
+| `apply >/dev/null` in logs mode | Hides failures; prefer sink only for anim |
 
 ---
 
