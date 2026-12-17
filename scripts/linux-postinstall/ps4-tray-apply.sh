@@ -163,13 +163,13 @@ for a in "$H/.Xauthority" /tmp/serverauth.*; do
 done
 [[ -n "$AUTH" ]] && export XAUTHORITY="$AUTH"
 
-# Prefer jwm -reload (TrayButtons); never leave desktop without jwm
+# Reload only when SoT/geometry patch ran — avoid empty-bar flash (clock-only frame).
+# Callers that only heal applets should use ps4-tray-order-lock.sh once (skips if unchanged).
 if pgrep -u "$U" -x jwm >/dev/null 2>&1; then
   if ! runuser -u "$U" -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} jwm -reload \
     >/tmp/ps4-tray-apply-jwm.log 2>&1; then
-    runuser -u "$U" -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} jwm -restart \
-      >/tmp/ps4-tray-apply-jwm.log 2>&1 || true
-    sleep 0.5
+    # Prefer keep running jwm over restart storm
+    echo "jwm -reload failed (left running)" >>/tmp/ps4-tray-apply-jwm.log 2>/dev/null || true
   fi
 fi
 

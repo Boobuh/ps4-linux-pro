@@ -49,6 +49,7 @@ Our older bug was the opposite of Nazky: we enabled logs, then stomped **`printk
 | stty geom | ~**240×67** @ 1080p (8×16 cell) | `ps4-boot-log.sh geom` |
 | Line format | **Nazky `>>>` only** (exact `functions.sh` ANSI): cyan info/ok, yellow warn, red err. **Never** `[OK]` / `[!!]` / `[ERR]` or bare `ps4-linux:` on HDMI. | `ps4-boot-log.sh` + grow/unlock |
 | Extra | Word-wrap; optional dmesg replay after fb ready (each line still `>>>`) | `ps4-boot-log.sh` |
+| Line stamp | **`[YYYY-MM-DD HH:MM:SS]`** on every userspace log line — no “still running (Ns)” heartbeats; duration = stamp delta | `ps4_blog_stamp` / grow |
 
 ### Explicit wait (optional, does **not** mute)
 

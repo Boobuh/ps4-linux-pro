@@ -125,8 +125,9 @@ pcmanfm --desktop &amp;
         <Font>Yeseva One-21</Font>
         <Background>#29353B</Background>
         <Foreground>#FFFFFF</Foreground>
-<Outline>#000000</Outline>
-        <Opacity>0.75</Opacity>
+        <Outline>#000000</Outline>
+        <!-- 1.0: 0.75 looked like a missing bar over purple wallpaper (clock-only) -->
+        <Opacity>1.0</Opacity>
     </TrayStyle>
     <TaskListStyle>
       <Font>DejaVuSans-10</Font>

@@ -49,8 +49,9 @@ if [[ -S /tmp/.X11-unix/X0 ]]; then
   esac
 fi
 
-CELL_W=120
-CELL_H=100
+# Match ps4-desktop-icon-snap.sh (centered cells; room for icon+label)
+CELL_W=152
+CELL_H=140
 MARGIN_L=24
 MARGIN_T=24
 MARGIN_R=24

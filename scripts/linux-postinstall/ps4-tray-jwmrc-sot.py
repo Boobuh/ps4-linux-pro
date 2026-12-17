@@ -122,8 +122,15 @@ def patch(text: str) -> str:
         flags=re.S,
     )
     # Drop standalone language TrayButtons left over from older SoT
+    # (duplicate with Dock StatusIcon → distorted tray / double EN)
     t = re.sub(
         r"[ \t]*<TrayButton[^>]*icon=\"ps4-(?:lang|kb)-tray[^\"]*\"[^>]*>.*?</TrayButton>\s*",
+        "",
+        t,
+        flags=re.S,
+    )
+    t = re.sub(
+        r"[ \t]*<TrayButton[^>]*>\s*exec:/usr/local/bin/ps4-tray-shortcut\.sh\s+language\s*</TrayButton>\s*",
         "",
         t,
         flags=re.S,

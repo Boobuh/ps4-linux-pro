@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Windows-like desktop icon snap-to-grid for PCManFM — WITHOUT canceling drags.
+# Windows / MATE-like desktop icon snap-to-grid for PCManFM.
 #
 # NEVER-AGAIN 2026-12-17: old watcher rewrote desktop-items + killed pcmanfm
 # ~0.5s after any conf mtime change → mid-drag refresh wiped the new position.
 #
 # Rules:
 #   - Never snap/reload while a mouse button is held
-#   - Debounce until conf mtime is stable for SETTLE_MS
-#   - Persist grid cells so reboot / mode changes remap to the SAME cells
+#   - On button-up: short settle, then snap to nearest cell (X and Y)
+#   - Icons are centered inside each cell (not stuck at cell top-left)
+#   - Cell size leaves room for icon + label so neighbors do not overlap
+#   - Persist grid cells so reboot remaps to the SAME cells
 #   - sort=mtime is forbidden (pcmanfm reorders icons by itself)
 #
 # Modes: watch | once | status | remap
@@ -35,14 +37,21 @@ LOG=/tmp/ps4-desktop-icon-snap.log
 mkdir -p "$CFGDIR" "/run/user/$UID_U" 2>/dev/null || true
 : >>"$LOG" 2>/dev/null || true
 
-# Match ps4-align-desktop-icons.sh grid
-CELL_W=120
-CELL_H=100
-MARGIN_L=24
-MARGIN_T=24
-MARGIN_R=24
-MARGIN_B=64   # leave room for tray if ever bottom; top tray uses MARGIN_T
-SETTLE_SEC=2.5
+# Grid: wide/tall enough for 48px icon + 2-line label (Windows-like spacing).
+# PCManFM x,y = icon top-left. Place at cell top (no vertical center pad) so
+# drop lands where the pointer aimed — NEVER-AGAIN: oy=(ch-ih)/2 pulled icons
+# below the cursor after every snap.
+CELL_W=152
+CELL_H=140
+ICON_W=64
+ICON_H=96
+MARGIN_L=16
+MARGIN_T=16
+MARGIN_R=16
+MARGIN_B=48   # room for 2-line labels near bottom edge
+# After drag release / conf write — wait this long with idle pointer + stable mtime
+SETTLE_MS=700
+POLL_MS=200
 
 log() { echo "icon-snap: $*" >>"$LOG" 2>/dev/null || true; echo "icon-snap: $*" >&2; }
 
@@ -63,6 +72,10 @@ screen_size() {
   case "$dims" in
     *x*) W=${dims%x*}; HGT=${dims#*x} ;;
   esac
+  # Top JWM tray (~48px) — keep first row below tray
+  if [[ "$MARGIN_T" -lt 56 ]]; then
+    MARGIN_T=56
+  fi
 }
 
 # True if any mouse button is down (do not fight the user).
@@ -71,15 +84,12 @@ pointer_busy() {
   python3 - <<'PY' 2>/dev/null
 import sys
 try:
-    from Xlib import display, X
+    from Xlib import display
 except ImportError:
     sys.exit(1)
 d = display.Display()
-# Query pointer on root — mask bits Button1..5
 root = d.screen().root
-data = root.query_pointer()
-mask = int(data.mask)
-# Button1Mask=256, Button2=512, Button3=1024, Button4=2048, Button5=4096
+mask = int(root.query_pointer().mask)
 if mask & (256 | 512 | 1024 | 2048 | 4096):
     sys.exit(0)
 sys.exit(1)
@@ -119,8 +129,7 @@ if changed:
 PY
 }
 
-# Snap + persist cells. Args via env for python.
-# Exit 10 if ITEMS rewritten; 0 if unchanged; 11 if deferred (busy).
+# Snap + persist cells. Exit 10 if ITEMS rewritten; 0 unchanged; 11 deferred (busy).
 snap_conf() {
   screen_size
   ensure_manual_sort
@@ -130,10 +139,15 @@ snap_conf() {
   fi
   rm -f "$BUSY" 2>/dev/null || true
   FORCE_REMAP="${FORCE_REMAP:-0}"
-  python3 - "$ITEMS" "$GRIDSTATE" "$CELL_W" "$CELL_H" "$MARGIN_L" "$MARGIN_T" "$MARGIN_R" "$MARGIN_B" "$W" "$HGT" "$FORCE_REMAP" <<'PY'
+  python3 - "$ITEMS" "$GRIDSTATE" "$CELL_W" "$CELL_H" "$ICON_W" "$ICON_H" \
+    "$MARGIN_L" "$MARGIN_T" "$MARGIN_R" "$MARGIN_B" "$W" "$HGT" "$FORCE_REMAP" <<'PY'
 import json, os, re, sys, time
-path, state_path, cw, ch, ml, mt, mr, mb, sw, sh, force = sys.argv[1:12]
-cw, ch, ml, mt, mr, mb, sw, sh = map(int, (cw, ch, ml, mt, mr, mb, sw, sh))
+(
+    path, state_path, cw, ch, iw, ih, ml, mt, mr, mb, sw, sh, force
+) = sys.argv[1:14]
+cw, ch, iw, ih, ml, mt, mr, mb, sw, sh = map(
+    int, (cw, ch, iw, ih, ml, mt, mr, mb, sw, sh)
+)
 force = force == "1"
 if not os.path.isfile(path):
     sys.exit(0)
@@ -158,16 +172,24 @@ usable_h = max(ch, sh - mt - mb)
 cols = max(1, usable_w // cw)
 rows = max(1, usable_h // ch)
 
+ox = max(0, (cw - iw) // 2)  # center pixmap horizontally in cell only
+oy = 0  # top of cell == drop Y (matches cursor / PCManFM top-left)
+
 def clamp_cell(c, r):
     return max(0, min(cols - 1, c)), max(0, min(rows - 1, r))
 
-def xy_to_cell(x, y):
-    return clamp_cell(int(round((x - ml) / float(cw))), int(round((y - mt) / float(ch))))
-
 def cell_to_xy(c, r):
-    return ml + c * cw, mt + r * ch
+    # Top of cell + horizontal center — WYSIWYG with pointer drop
+    return ml + c * cw + ox, mt + r * ch + oy
 
-state = {"screen": [0, 0], "cells": {}}
+def xy_to_cell(x, y):
+    # Pick the cell under the icon's visual grab point (pixmap center),
+    # not a vertically padded slot that snaps one row lower than aimed.
+    cx = x + iw // 2
+    cy = y + 24  # ~half of typical 48px desktop pixmap
+    return clamp_cell(int((cx - ml) // cw), int((cy - mt) // ch))
+
+state = {"screen": [0, 0], "cells": {}, "cell": [0, 0]}
 if os.path.isfile(state_path):
     try:
         state = json.load(open(state_path, encoding="utf-8"))
@@ -178,8 +200,16 @@ try:
     old_sw, old_sh = int(scr[0]), int(scr[1])
 except Exception:
     old_sw, old_sh = 0, 0
+old_cell = state.get("cell") if isinstance(state.get("cell"), list) else [0, 0]
+try:
+    old_cw, old_ch = int(old_cell[0]), int(old_cell[1])
+except Exception:
+    old_cw, old_ch = 0, 0
 cells_saved = state.get("cells") if isinstance(state.get("cells"), dict) else {}
-screen_changed = force or (old_sw and old_sh and (old_sw != sw or old_sh != sh))
+cell_geom_changed = (old_cw, old_ch) != (cw, ch) and old_cw and old_ch
+screen_changed = force or cell_geom_changed or (
+    old_sw and old_sh and (old_sw != sw or old_sh != sh)
+)
 
 icons = []
 for name, kv, _body in blocks:
@@ -196,7 +226,6 @@ for name, kv, _body in blocks:
 if not icons:
     sys.exit(0)
 
-# Prefer saved cells when resolution changed — stable layout across modes/boots
 occupied = {}
 newpos = {}
 newcells = {}
@@ -223,32 +252,38 @@ def take_cell(prefer, name):
     occupied[found] = name
     return found
 
-# Process icons with saved cells first (stable), then free-float by current xy
 ordered = []
 for name, x, y in icons:
-    if name in cells_saved and isinstance(cells_saved[name], (list, tuple)) and len(cells_saved[name]) >= 2:
+    sc = None
+    # Saved cells only if grid geometry unchanged (same cell size)
+    if (
+        not cell_geom_changed
+        and name in cells_saved
+        and isinstance(cells_saved[name], (list, tuple))
+        and len(cells_saved[name]) >= 2
+    ):
         try:
             sc = int(cells_saved[name][0]), int(cells_saved[name][1])
         except Exception:
             sc = None
-    else:
-        sc = None
     ordered.append((0 if sc is not None else 1, name, x, y, sc))
+
 def _ord_key(t):
     prio, name, x, y, sc = t
     if sc is not None:
         return (prio, sc[1], sc[0], name)
     return (prio, y, x, name)
+
 ordered.sort(key=_ord_key)
 
 for _prio, name, x, y, sc in ordered:
-    if screen_changed and sc is not None:
+    if screen_changed and sc is not None and not cell_geom_changed:
         prefer = clamp_cell(sc[0], sc[1])
     else:
         prefer = xy_to_cell(x, y)
-        # If already on-grid within 8px, keep that cell (avoid jitter)
         gx, gy = cell_to_xy(*prefer)
-        if abs(gx - x) <= 8 and abs(gy - y) <= 8 and prefer not in occupied:
+        # Already centered on this cell (±6px) and free → keep
+        if abs(gx - x) <= 6 and abs(gy - y) <= 6 and prefer not in occupied:
             pass
     cell = take_cell(prefer, name)
     nx, ny = cell_to_xy(*cell)
@@ -257,8 +292,14 @@ for _prio, name, x, y, sc in ordered:
     if nx != x or ny != y:
         changes.append((name, x, y, nx, ny))
 
-# Write grid state always (even if no pixel change) so next mode change is stable
-state_out = {"screen": [sw, sh], "cells": newcells, "cell": [cw, ch], "margin": [ml, mt, mr, mb], "ts": int(time.time())}
+state_out = {
+    "screen": [sw, sh],
+    "cells": newcells,
+    "cell": [cw, ch],
+    "icon": [iw, ih],
+    "margin": [ml, mt, mr, mb],
+    "ts": int(time.time()),
+}
 tmp_s = state_path + ".tmp"
 with open(tmp_s, "w", encoding="utf-8") as f:
     json.dump(state_out, f, indent=0, sort_keys=True)
@@ -266,7 +307,11 @@ with open(tmp_s, "w", encoding="utf-8") as f:
 os.replace(tmp_s, state_path)
 
 if not changes:
-    print(f"unchanged screen={sw}x{sh} icons={len(icons)} screen_changed={int(screen_changed)}", flush=True)
+    print(
+        f"unchanged screen={sw}x{sh} icons={len(icons)} "
+        f"grid={cw}x{ch} centered=1",
+        flush=True,
+    )
     sys.exit(0)
 
 out = []
@@ -293,12 +338,15 @@ with open(tmp, "w", encoding="utf-8") as f:
 os.replace(tmp, path)
 for name, x, y, nx, ny in changes:
     print(f"snap {name}: ({x},{y}) -> ({nx},{ny})", flush=True)
-print(f"changed={len(changes)} screen={sw}x{sh} screen_changed={int(screen_changed)}", flush=True)
+print(
+    f"changed={len(changes)} screen={sw}x{sh} grid={cw}x{ch} centered=1",
+    flush=True,
+)
 sys.exit(10)
 PY
 }
 
-# Soft desktop refresh — only when not dragging. Prefer failsafe once.
+# Soft desktop refresh — only when not dragging.
 reload_desktop() {
   if pointer_busy; then
     log "skip reload — pointer busy"
@@ -306,6 +354,7 @@ reload_desktop() {
     return 0
   fi
   ensure_xenv
+  # Prefer failsafe once (keeps wallpaper + tray); never jwm -restart here
   if [[ -x /usr/local/sbin/ps4-desktop-icons-failsafe.sh ]]; then
     /usr/local/sbin/ps4-desktop-icons-failsafe.sh once >/tmp/ps4-desktop-icons-failsafe.log 2>&1 || true
     return 0
@@ -324,7 +373,7 @@ reload_desktop() {
   else
     pcmanfm --desktop >/tmp/ps4-pcmanfm-desktop.log 2>&1 &
   fi
-  sleep 1.2
+  sleep 1.0
 }
 
 do_once() {
@@ -333,11 +382,10 @@ do_once() {
   rc=$?
   set -e
   if [[ $rc -eq 10 ]]; then
-    # Wait until pointer idle before reload (user may still be holding)
     local i
     for i in $(seq 1 40); do
       pointer_busy || break
-      sleep 0.15
+      sleep 0.1
     done
     reload_desktop
     return 0
@@ -349,7 +397,7 @@ do_status() {
   screen_size
   echo "items=$ITEMS"
   echo "gridstate=$GRIDSTATE"
-  echo "grid=${CELL_W}x${CELL_H} margins=L$MARGIN_L,T$MARGIN_T screen=${W}x${HGT}"
+  echo "grid=${CELL_W}x${CELL_H} icon=${ICON_W}x${ICON_H} margins=L$MARGIN_L,T$MARGIN_T screen=${W}x${HGT} centered=1"
   if [[ -f "$GRIDSTATE" ]]; then
     echo "--- grid state ---"
     cat "$GRIDSTATE"
@@ -364,61 +412,85 @@ do_status() {
   fi
 }
 
+# Sleep SETTLE_MS using bash + sleep (busybox-safe tenths)
+settle_wait() {
+  # ~700ms default
+  sleep 0.7
+}
+
 do_watch() {
   exec 9>"$LOCK"
   flock -n 9 || exit 0
   echo $$ >"$PIDF"
   ensure_manual_sort || true
-  # Boot: remap from saved cells if screen changed; do not thrash if unchanged
-  do_once || true
-  local last=0 m now stable_since=0
+  # Boot: apply new grid geometry / center once
+  FORCE_REMAP=0 do_once || true
+  local last=0 m now_ms stable_ms=0 was_busy=0 need_snap=0
   [[ -f "$ITEMS" ]] && last=$(stat -c %Y "$ITEMS" 2>/dev/null || echo 0)
   while pgrep -u "$UID_U" -x jwm >/dev/null 2>&1 || pgrep -u "$UID_U" -f 'pcmanfm --desktop' >/dev/null 2>&1; do
-    sleep 0.4
+    sleep 0.2
     if pointer_busy; then
       touch "$BUSY" 2>/dev/null || true
-      stable_since=0
+      was_busy=1
+      stable_ms=0
+      need_snap=0
       continue
     fi
     rm -f "$BUSY" 2>/dev/null || true
+
+    # Mouse just released → schedule snap (Windows drop-to-grid)
+    if [[ "$was_busy" -eq 1 ]]; then
+      was_busy=0
+      need_snap=1
+      stable_ms=$(date +%s%3N 2>/dev/null || date +%s)
+      log "pointer released — settle then snap"
+    fi
+
     [[ -f "$ITEMS" ]] || continue
     m=$(stat -c %Y "$ITEMS" 2>/dev/null || echo 0)
     if [[ "$m" != "$last" ]]; then
-      # conf changed — start settle timer; do NOT snap yet
       last=$m
-      stable_since=$(date +%s)
+      need_snap=1
+      stable_ms=$(date +%s%3N 2>/dev/null || date +%s)
       continue
     fi
-    # unchanged mtime
-    if [[ "$stable_since" -eq 0 ]]; then
+
+    [[ "$need_snap" -eq 1 ]] || continue
+
+    # Settle: conf stable + pointer idle
+    settle_wait
+    if pointer_busy; then
+      was_busy=1
+      need_snap=0
       continue
     fi
-    now=$(date +%s)
-    # wait SETTLE_SEC of stable mtime after last write
-    if [[ $((now - stable_since)) -lt 3 ]]; then
+    # Conf changed again during settle?
+    m=$(stat -c %Y "$ITEMS" 2>/dev/null || echo 0)
+    if [[ "$m" != "$last" ]]; then
+      last=$m
       continue
     fi
-    stable_since=0
+
+    need_snap=0
     set +e
     snap_conf >>"$LOG" 2>&1
     rc=$?
     set -e
     last=$(stat -c %Y "$ITEMS" 2>/dev/null || echo 0)
     if [[ $rc -eq 10 ]]; then
-      log "apply snap after settle"
-      # Extra quiet period
-      sleep 0.4
+      log "apply snap (centered grid)"
       if pointer_busy; then
         log "defer reload — pointer busy after snap"
         touch "$BUSY" 2>/dev/null || true
-        stable_since=$(date +%s)
+        was_busy=1
         continue
       fi
       reload_desktop
-      sleep 0.6
+      sleep 0.4
       last=$(stat -c %Y "$ITEMS" 2>/dev/null || echo 0)
     elif [[ $rc -eq 11 ]]; then
-      stable_since=$(date +%s)
+      was_busy=1
+      need_snap=1
     fi
   done
 }

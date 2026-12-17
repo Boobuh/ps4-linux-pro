@@ -240,8 +240,8 @@ func ps4SanitizeInitSplashOrder(_ initText: String) -> String {
             "rm -f /run/ps4-boot-watchdog-cancel 2>/dev/null || true",
             "[ -x /bin/ps4-boot-watchdog.sh ] && { PS4_WATCHDOG_EARLY=1 PS4_WATCHDOG_SEC=120 /bin/ps4-boot-watchdog.sh >/dev/null 2>&1 & echo $! >/run/ps4-boot-watchdog-early.pid; }",
             "# Display products via ps4-boot-display.sh (logs vs anim stay separate).",
-            # logs: do NOT sink apply — hush→start-logs must clear+replay onto tty0.
-            # anim: splash noise stays quiet.
+            // logs: do NOT sink apply — hush→start-logs must clear+replay onto tty0.
+            // anim: splash noise stays quiet.
             "[ -x /bin/ps4-boot-display.sh ] && PS4_BOOT_DISPLAY=$(/bin/ps4-boot-display.sh resolve) && export PS4_BOOT_DISPLAY && { [ \"$PS4_BOOT_DISPLAY\" = logs ] && /bin/ps4-boot-display.sh apply || /bin/ps4-boot-display.sh apply >/dev/null 2>&1; } || true",
             "[ -x /bin/ps4-boot-display.sh ] || { grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && { [ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk; [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh logs; touch /run/ps4-console-live; true; }; grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null || { [ -e /proc/sys/kernel/printk ] && printf '0 0 0 0' >/proc/sys/kernel/printk; [ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh anim; [ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fill; command -v ps4_splash_start_animate >/dev/null && ps4_splash_start_animate; true; }; }",
             "",

@@ -62,12 +62,23 @@ ps4_blog_geom() {
 	return 0
 }
 
+# Wall clock for every line — no heartbeat timers; duration = stamp delta.
+# Format: [YYYY-MM-DD HH:MM:SS]  (RTC may be 1970 in initramfs; deltas still work)
+ps4_blog_stamp() {
+	_s=
+	if command -v date >/dev/null 2>&1; then
+		_s=$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null) || _s=
+	fi
+	[ -n "$_s" ] || _s="????-??-?? ??:??:??"
+	printf '[%s]' "$_s"
+}
+
 # Word-aware wrap to COLUMNS (busybox often has no fold -s).
 ps4_blog_wrap() {
 	_w=${PS4_BLOG_COLS:-${COLUMNS:-240}}
 	[ "$_w" -ge 40 ] 2>/dev/null || _w=80
-	# Leave room for Nazky ">>> " (4 visible cols; ANSI invisible)
-	_w=$(expr "$_w" - 4 2>/dev/null || echo 76)
+	# Leave room for stamp "[YYYY-MM-DD HH:MM:SS] " (21) + Nazky ">>> " (4)
+	_w=$(expr "$_w" - 25 2>/dev/null || echo 55)
 	[ "$_w" -ge 40 ] 2>/dev/null || _w=40
 	_in=$1
 	# Prefer fold -s when present
@@ -94,12 +105,14 @@ ps4_blog_wrap() {
 	printf '%s\n' "$_in"
 }
 
-# Nazky: echo -ne "\033[…]>>> \033[0m${*}\n"  (eerror: message stays red until reset)
+# Nazky: stamp + >>>  (eerror: message stays red until reset)
 # Args: kind(info|warn|err) message…
+# NEVER-AGAIN: periodic "still running (Ns)" heartbeats — stamp each real event instead.
 ps4_blog_emit() {
 	_kind=$1
 	shift
 	_msg=$*
+	_ts=$(ps4_blog_stamp)
 	case "$_kind" in
 	warn) _mark=$PS4_BLOG_WARN ;;
 	err) _mark=$PS4_BLOG_ERR ;;
@@ -113,20 +126,20 @@ ps4_blog_emit() {
 	printf '%s\n' "$_wrapped" | while IFS= read -r _ln || [ -n "$_ln" ]; do
 		if [ "$_first" = 1 ]; then
 			if [ "$_kind" = "err" ]; then
-				printf '%b %s%b\n' "$_mark" "$_ln" "$PS4_BLOG_RESET" >"$_out" 2>/dev/null \
-					|| printf '%b %s%b\n' "$_mark" "$_ln" "$PS4_BLOG_RESET"
+				printf '%s %b %s%b\n' "$_ts" "$_mark" "$_ln" "$PS4_BLOG_RESET" >"$_out" 2>/dev/null \
+					|| printf '%s %b %s%b\n' "$_ts" "$_mark" "$_ln" "$PS4_BLOG_RESET"
 			else
-				printf '%b %b%s\n' "$_mark" "$PS4_BLOG_RESET" "$_ln" >"$_out" 2>/dev/null \
-					|| printf '%b %b%s\n' "$_mark" "$PS4_BLOG_RESET" "$_ln"
+				printf '%s %b %b%s\n' "$_ts" "$_mark" "$PS4_BLOG_RESET" "$_ln" >"$_out" 2>/dev/null \
+					|| printf '%s %b %b%s\n' "$_ts" "$_mark" "$PS4_BLOG_RESET" "$_ln"
 			fi
 			_first=0
 		else
-			printf '    %s\n' "$_ln" >"$_out" 2>/dev/null || printf '    %s\n' "$_ln"
+			printf '%s     %s\n' "$_ts" "$_ln" >"$_out" 2>/dev/null || printf '%s     %s\n' "$_ts" "$_ln"
 		fi
 	done
-	# Durable mirror (plain text, no ANSI)
-	printf '%s\n' "$_msg" >>/ps4hdd/system/boot/ps4-boot-console.log 2>/dev/null || true
-	printf '%s\n' "$_msg" >>/data/linux/boot/ps4-boot-console.log 2>/dev/null || true
+	# Durable mirror (plain text, stamped, no ANSI)
+	printf '%s %s\n' "$_ts" "$_msg" >>/ps4hdd/system/boot/ps4-boot-console.log 2>/dev/null || true
+	printf '%s %s\n' "$_ts" "$_msg" >>/data/linux/boot/ps4-boot-console.log 2>/dev/null || true
 }
 
 ps4_blog_ok() { ps4_blog_is_logs || return 0; ps4_blog_geom; ps4_blog_emit info "$@"; }
@@ -228,10 +241,7 @@ ps4_blog_await_video() {
 			done
 		fi
 		[ -e /sys/class/graphics/fb0/blank ] && printf '0' >/sys/class/graphics/fb0/blank 2>/dev/null || true
-		# Heartbeat → kmsg only until paint works (tty emit is invisible pre-fbcon)
-		if [ $((_t % 5)) -eq 0 ] 2>/dev/null; then
-			printf 'ps4-linux: waiting for HDMI/fbcon (%s)\n' "$_t" >/dev/kmsg 2>/dev/null || true
-		fi
+		# Silent poll — no timer spam; stamps on real events after paint
 		sleep 1 2>/dev/null || busybox sleep 1 2>/dev/null || true
 	done
 	ps4_blog_console_loud
@@ -239,11 +249,9 @@ ps4_blog_await_video() {
 	if ps4_blog_video_ready; then
 		touch /run/ps4-video-ready 2>/dev/null || true
 		_vs=$(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null)
-		# Banner after clear+replay (start_logs), not here — avoid orphan mid-screen lines
-		printf 'ps4-linux: HDMI/fbcon ready (fb %s, waited %ss)\n' "${_vs:-?}" "$_t" >/dev/kmsg 2>/dev/null || true
+		printf 'ps4-linux: HDMI/fbcon ready (fb %s)\n' "${_vs:-?}" >/dev/kmsg 2>/dev/null || true
 	else
-		# Timed out — still try replay; do not stamp video-ready as proven
-		printf 'ps4-linux: HDMI/fbcon not confirmed after %ss — replay anyway\n' "$_max" >/dev/kmsg 2>/dev/null || true
+		printf 'ps4-linux: HDMI/fbcon not confirmed — replay anyway\n' >/dev/kmsg 2>/dev/null || true
 	fi
 	return 0
 }

@@ -139,6 +139,8 @@ ensure_tray_clock() {
 }
 
 jwm_reload() {
+  # NEVER-AGAIN: reload flashes whole tray → user sees only overlay clock, then
+  # distorted Dock icons. Prefer skip; restart only if jwm dies.
   pgrep -u "$uid" -x jwm >/dev/null 2>&1 || return 0
   if jwm -reload >/dev/null 2>&1; then
     return 0
@@ -146,6 +148,10 @@ jwm_reload() {
   jwm -restart >/dev/null 2>&1 || true
   sleep 0.5
   pgrep -u "$uid" -x jwm >/dev/null 2>&1 || true
+}
+
+jwmrc_hash() {
+  md5sum /home/psxita/.jwmrc 2>/dev/null | awk '{print $1}'
 }
 
 shortcuts_ok() {
@@ -202,12 +208,21 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   sleep 0.3
 done
 
+_before=$(jwmrc_hash)
 ensure_shortcuts_jwmrc
+_after=$(jwmrc_hash)
 kill_legacy_applets
 clear_dock_plugs || true
-jwm_reload
-kill_legacy_applets
-clear_dock_plugs || true
+# Only reload when .jwmrc actually changed — otherwise leave tray alone
+# (reload = brief empty bar + clock-only frame + Dock icon scramble).
+if [[ -n "$_before" && "$_before" != "$_after" ]]; then
+  log "once: jwmrc changed — reload tray once"
+  jwm_reload
+  kill_legacy_applets
+  clear_dock_plugs || true
+else
+  log "once: jwmrc unchanged — skip reload (keep tray stable)"
+fi
 ensure_kb_tray
 ensure_tray_clock
 

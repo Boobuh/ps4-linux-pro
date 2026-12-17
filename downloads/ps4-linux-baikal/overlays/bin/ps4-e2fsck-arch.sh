@@ -29,51 +29,137 @@ export LD_LIBRARY_PATH="/lib:/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 [ -f "$IMG" ] || exit 0
 
+# Boot logs → HDMI + file; anim → file only (splash owns HDMI).
+ps4_e2_logs_mode() {
+	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && return 0
+	[ -f /run/ps4-console-live ] && return 0
+	return 1
+}
+
+# Nazky >>> helpers (grow + regular e2fsck share these in logs mode)
+_e2_out=/dev/tty0
+[ -c "$_e2_out" ] || _e2_out=/dev/console
+grow_stamp() {
+	date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '????-??-?? ??:??:??'
+}
+grow_log() {
+	echo "[$(grow_stamp)] $*" >>"$LOG" 2>/dev/null || true
+	ps4_e2_logs_mode || return 0
+	if [ -x /bin/ps4-boot-log.sh ]; then
+		/bin/ps4-boot-log.sh info "$*" 2>/dev/null || true
+	else
+		printf '[%s] \033[1;30m>\033[0;36m>\033[1;36m> \033[0m%s\n' "$(grow_stamp)" "$*" >"$_e2_out" 2>/dev/null \
+			|| printf '[%s] >>> %s\n' "$(grow_stamp)" "$*" >&2
+	fi
+}
+grow_ok() {
+	echo "[$(grow_stamp)] $*" >>"$LOG" 2>/dev/null || true
+	ps4_e2_logs_mode || return 0
+	if [ -x /bin/ps4-boot-log.sh ]; then
+		/bin/ps4-boot-log.sh ok "$*" 2>/dev/null || true
+	else
+		printf '[%s] \033[1;30m>\033[0;36m>\033[1;36m> \033[0m%s\n' "$(grow_stamp)" "$*" >"$_e2_out" 2>/dev/null || true
+	fi
+}
+grow_warn() {
+	echo "[$(grow_stamp)] $*" >>"$LOG" 2>/dev/null || true
+	ps4_e2_logs_mode || return 0
+	if [ -x /bin/ps4-boot-log.sh ]; then
+		/bin/ps4-boot-log.sh warn "$*" 2>/dev/null || true
+	else
+		printf '[%s] \033[1;30m>\033[0;33m>\033[1;33m> \033[0m%s\n' "$(grow_stamp)" "$*" >"$_e2_out" 2>/dev/null || true
+	fi
+}
+grow_err() {
+	echo "[$(grow_stamp)] $*" >>"$LOG" 2>/dev/null || true
+	ps4_e2_logs_mode || return 0
+	if [ -x /bin/ps4-boot-log.sh ]; then
+		/bin/ps4-boot-log.sh err "$*" 2>/dev/null || true
+	else
+		printf '[%s] \033[1;30m>\033[0;31m>\033[1;31m> %s\033[0m\n' "$(grow_stamp)" "$*" >"$_e2_out" 2>/dev/null || true
+	fi
+}
+grow_banner() { grow_log "$*"; }
+
+# HDMI only (no second LOG append — caller already wrote the durable line)
+grow_hdmi() {
+	ps4_e2_logs_mode || return 0
+	if [ -x /bin/ps4-boot-log.sh ]; then
+		/bin/ps4-boot-log.sh info "$*" 2>/dev/null || true
+	else
+		_ts=$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '????-??-?? ??:??:??')
+		printf '[%s] \033[1;30m>\033[0;36m>\033[1;36m> \033[0m%s\n' "$_ts" "$*" >"$_e2_out" 2>/dev/null || true
+	fi
+}
+
+# Run e2fsck/resize2fs with verbose + progress on HDMI (logs mode).
+# - e2fsck: -v -C 0 (pass detail + % progress; CR→NL)
+# - resize2fs: -p when supported
+# Sets STREAM_RC. Args: LABEL MAX_SEC cmd [args…]
+# No "still running (Ns)" spam — each tool line is date-stamped; duration = stamp delta.
+grow_stream_cmd() {
+	_lbl=$1
+	_max=$2
+	shift 2
+	_outf=/run/ps4-e2-stream.out
+	_norm=/run/ps4-e2-stream.norm
+	[ -e /run ] || mkdir -p /run 2>/dev/null || true
+	: >"$_outf" 2>/dev/null || { _outf=/tmp/ps4-e2-stream.out; _norm=/tmp/ps4-e2-stream.norm; }
+	: >"$_outf"
+	: >"$_norm"
+	grow_log "${_lbl}: starting ($*)"
+	"$@" >"$_outf" 2>&1 &
+	_spid=$!
+	_t=0
+	_seen=0
+	_last_hdmi=
+	while kill -0 "$_spid" 2>/dev/null; do
+		_t=$((_t + 1))
+		# Emit new lines (e2fsck -C 0 uses \r — normalize once per tick)
+		if [ -f "$_outf" ]; then
+			tr '\r' '\n' <"$_outf" 2>/dev/null | sed '/^$/d' >"$_norm" 2>/dev/null || true
+			_cur=$(wc -l <"$_norm" 2>/dev/null | tr -cd '0-9')
+			[ -n "$_cur" ] || _cur=0
+			while [ "$_seen" -lt "$_cur" ] 2>/dev/null; do
+				_seen=$((_seen + 1))
+				_ln=$(sed -n "${_seen}p" "$_norm" 2>/dev/null)
+				[ -n "$_ln" ] || continue
+				echo "${_lbl}: $_ln" >>"$LOG" 2>/dev/null || true
+				case "$_ln" in
+				*[0-9]'%'*)
+					if [ "$_ln" != "$_last_hdmi" ]; then
+						grow_hdmi "${_lbl}: $_ln"
+						_last_hdmi=$_ln
+					fi
+					;;
+				*)
+					grow_hdmi "${_lbl}: $_ln"
+					_last_hdmi=$_ln
+					;;
+				esac
+			done
+		fi
+		# Soft timeout only (no periodic timer lines on HDMI)
+		if [ "$_t" -ge "$_max" ] 2>/dev/null; then
+			grow_err "TIMEOUT ${_lbl} (limit ${_max}s) — see stamps above for duration"
+			kill "$_spid" 2>/dev/null || true
+			$SLEEP 1
+			kill -9 "$_spid" 2>/dev/null || true
+			break
+		fi
+		$SLEEP 1
+	done
+	wait "$_spid" 2>/dev/null
+	STREAM_RC=$?
+	grow_log "${_lbl}: finished rc=$STREAM_RC"
+	return 0
+}
+
 # One-shot offline image grow before mount (e.g. echo 150 > /ps4hdd/system/boot/ps4-arch-grow-gb).
 # EXPLICIT HDMI progress — never silent (user must see 100→150G steps, not a "freeze").
 GROW_FLAG=/ps4hdd/system/boot/ps4-arch-grow-gb
 RESIZE2FS=/sbin/resize2fs
 if [ -f "$GROW_FLAG" ]; then
-	# Dual sink: durable log + HDMI/tty0 (Boot logs mode)
-	_grow_out=/dev/tty0
-	[ -c "$_grow_out" ] || _grow_out=/dev/console
-	# Nazky >>> only (via ps4-boot-log.sh) — never bare text / [OK] brackets
-	grow_log() {
-		echo "$*" >>"$LOG" 2>/dev/null || true
-		if [ -x /bin/ps4-boot-log.sh ]; then
-			/bin/ps4-boot-log.sh info "$*" 2>/dev/null || true
-		else
-			printf '\033[1;30m>\033[0;36m>\033[1;36m> \033[0m%s\n' "$*" >"$_grow_out" 2>/dev/null \
-				|| printf '>>> %s\n' "$*" >&2
-		fi
-	}
-	grow_ok() {
-		echo "$*" >>"$LOG" 2>/dev/null || true
-		if [ -x /bin/ps4-boot-log.sh ]; then
-			/bin/ps4-boot-log.sh ok "$*" 2>/dev/null || true
-		else
-			printf '\033[1;30m>\033[0;36m>\033[1;36m> \033[0m%s\n' "$*" >"$_grow_out" 2>/dev/null || true
-		fi
-	}
-	grow_warn() {
-		echo "$*" >>"$LOG" 2>/dev/null || true
-		if [ -x /bin/ps4-boot-log.sh ]; then
-			/bin/ps4-boot-log.sh warn "$*" 2>/dev/null || true
-		else
-			printf '\033[1;30m>\033[0;33m>\033[1;33m> \033[0m%s\n' "$*" >"$_grow_out" 2>/dev/null || true
-		fi
-	}
-	grow_err() {
-		echo "$*" >>"$LOG" 2>/dev/null || true
-		if [ -x /bin/ps4-boot-log.sh ]; then
-			/bin/ps4-boot-log.sh err "$*" 2>/dev/null || true
-		else
-			printf '\033[1;30m>\033[0;31m>\033[1;31m> %s\033[0m\n' "$*" >"$_grow_out" 2>/dev/null || true
-		fi
-	}
-	grow_banner() {
-		grow_log "$*"
-	}
 
 	grow_banner "ARCH IMAGE GROW — explicit progress (do NOT power off)"
 	grow_log "=== ps4-arch-grow $(date 2>/dev/null || echo now) ==="
@@ -111,27 +197,10 @@ if [ -f "$GROW_FLAG" ]; then
 				grow_err "ABORT grow: not enough free space on /ps4hdd"
 				rm -f "$GROW_FLAG" 2>/dev/null || true
 			else
-				grow_banner "STEP 1/3 — e2fsck -fy (check before expand)  ${cur_gb}G image"
-				grow_log "This can take several minutes. Heartbeat every 15s…"
-				"$E2FSCK" -fy "$IMG" >>"$LOG" 2>&1 &
-				ckpid=$!
-				t=0
-				while kill -0 "$ckpid" 2>/dev/null; do
-					t=$((t + 1))
-					if [ $((t % 15)) -eq 0 ]; then
-						grow_log "  … e2fsck still running (${t}s) — expanding ${cur_gb}G→${target_gb}G, please wait"
-					fi
-					if [ "$t" -ge 300 ]; then
-						grow_err "TIMEOUT e2fsck before grow at ${t}s — aborting grow"
-						kill "$ckpid" 2>/dev/null || true
-						$SLEEP 1
-						kill -9 "$ckpid" 2>/dev/null || true
-						break
-					fi
-					$SLEEP 1
-				done
-				wait "$ckpid" 2>/dev/null
-				ckrc=$?
+				grow_banner "STEP 1/3 — e2fsck -fyv -C0 (verbose + % progress)  ${cur_gb}G→${target_gb}G"
+				grow_log "Pass detail + completion % on HDMI; durable copy in $LOG"
+				grow_stream_cmd "e2fsck" 300 "$E2FSCK" -fyv -C 0 "$IMG"
+				ckrc=${STREAM_RC:-127}
 				grow_log "e2fsck_before_grow_rc=$ckrc"
 				if [ "$ckrc" = "0" ] || [ "$ckrc" = "1" ]; then
 					grow_ok "STEP 1/3 done — filesystem clean enough to grow (rc=$ckrc)"
@@ -169,27 +238,15 @@ if [ -f "$GROW_FLAG" ]; then
 						# Do NOT remove GROW_FLAG — next Boot retries
 					else
 						grow_ok "STEP 2/3 done — Arch.img file is now ${new_gb}G on disk"
-						grow_banner "STEP 3/3 — resize2fs (grow ext filesystem inside image)"
-						grow_log "This can take several minutes. Heartbeat every 15s…"
-						"$RESIZE2FS" -f "$IMG" >>"$LOG" 2>&1 &
-						rpid=$!
-						t=0
-						while kill -0 "$rpid" 2>/dev/null; do
-							t=$((t + 1))
-							if [ $((t % 15)) -eq 0 ]; then
-								grow_log "  … resize2fs still running (${t}s) — growing FS to ${target_gb}G, please wait"
-							fi
-							if [ "$t" -ge 300 ]; then
-								grow_err "TIMEOUT resize2fs after ${t}s"
-								kill "$rpid" 2>/dev/null || true
-								$SLEEP 1
-								kill -9 "$rpid" 2>/dev/null || true
-								break
-							fi
-							$SLEEP 1
-						done
-						wait "$rpid" 2>/dev/null
-						rrc=$?
+						grow_banner "STEP 3/3 — resize2fs (grow ext FS; -p % if supported)"
+						# Prefer -fp (force + percentage). Fallback -f if musl build lacks -p.
+						grow_stream_cmd "resize2fs" 300 "$RESIZE2FS" -fp "$IMG"
+						rrc=${STREAM_RC:-127}
+						if [ "$rrc" != "0" ] && grep -qiE 'invalid option|unrecognized' /run/ps4-e2-stream.out /tmp/ps4-e2-stream.out 2>/dev/null; then
+							grow_warn "resize2fs -p not supported — retrying -f only"
+							grow_stream_cmd "resize2fs" 300 "$RESIZE2FS" -f "$IMG"
+							rrc=${STREAM_RC:-127}
+						fi
 						grow_log "resize2fs_rc=$rrc"
 						final_bytes=$(stat -c %s "$IMG" 2>/dev/null || echo 0)
 						final_gb=$((final_bytes / 1073741824))
@@ -260,8 +317,7 @@ fi
 
 # NEVER-AGAIN: unconditional printk 0 here blanks Boot logs (grow/e2fsck HDMI progress).
 # Anim mode may quiet; logs mode must stay Nazky-loud (printk 8).
-if grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null \
-	|| [ -f /run/ps4-console-live ]; then
+if ps4_e2_logs_mode; then
 	[ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk || true
 	dmesg -n 8 2>/dev/null || true
 else
@@ -269,62 +325,54 @@ else
 	dmesg -n 0 2>/dev/null || true
 fi
 
-{
-	echo "=== ps4-e2fsck $(date) ==="
-	echo "img=$IMG"
-	echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH"
-	umount /newroot 2>/dev/null || true
+echo "=== ps4-e2fsck $(date) ===" >>"$LOG" 2>/dev/null || true
+echo "img=$IMG" >>"$LOG" 2>/dev/null || true
+echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >>"$LOG" 2>/dev/null || true
+umount /newroot 2>/dev/null || true
 
-	if [ ! -x "$E2FSCK" ]; then
-		echo "FATAL: $E2FSCK missing — skip"
-		exit 0
-	fi
-	# Smoke-test linkage (missing libcom_err caused rc=127 and EXT4 errors forever)
-	if ! "$E2FSCK" -V >/dev/null 2>&1; then
-		echo "FATAL: e2fsck will not run (missing libs?) — dump:"
-		"$E2FSCK" -V 2>&1 | head -20
-		ls -la /lib/ld-musl* /lib/libcom_err* /lib/libblkid* /lib/libuuid* /lib/libext2fs* /lib/libe2p* 2>&1 | head -40
-		# Do NOT touch DONE — next boot with fixed libs must retry
-		exit 0
-	fi
-	echo "e2fsck_ok=$("$E2FSCK" -V 2>&1 | head -1)"
+if [ ! -x "$E2FSCK" ]; then
+	grow_err "FATAL: $E2FSCK missing — skip"
+	exit 0
+fi
+# Smoke-test linkage (missing libcom_err caused rc=127 and EXT4 errors forever)
+if ! "$E2FSCK" -V >/dev/null 2>&1; then
+	grow_err "FATAL: e2fsck will not run (missing libs?) — dump follows"
+	"$E2FSCK" -V 2>&1 | head -20 >>"$LOG" 2>/dev/null || true
+	ls -la /lib/ld-musl* /lib/libcom_err* /lib/libblkid* /lib/libuuid* /lib/libext2fs* /lib/libe2p* 2>&1 | head -40 >>"$LOG" 2>/dev/null || true
+	# Do NOT touch DONE — next boot with fixed libs must retry
+	exit 0
+fi
+_e2ver=$("$E2FSCK" -V 2>&1 | head -1)
+echo "e2fsck_ok=$_e2ver" >>"$LOG" 2>/dev/null || true
+grow_log "e2fsck: $_e2ver"
 
-	# Full -y only when forced (corruption). Else timed preen. Always continue boot.
-	if [ -f "$FORCE" ]; then
-		echo "mode=force-timed (-y, max 300s)"
-		"$E2FSCK" -y "$IMG" &
-		ckpid=$!
-		max=300
-	elif [ ! -f "$DONE" ]; then
-		echo "mode=preen-timed (-p, max 90s)"
-		"$E2FSCK" -p "$IMG" &
-		ckpid=$!
-		max=90
-	else
-		echo "mode=skip (touch $FORCE to recheck)"
-		exit 0
-	fi
+# Full -yv when forced (corruption). Else timed preen -pv. Always continue boot.
+# -v = pass/inode detail; -C 0 = % completion (HDMI in Boot logs).
+if [ -f "$FORCE" ]; then
+	grow_banner "e2fsck FORCE — -yv -C0 (max 300s)"
+	grow_stream_cmd "e2fsck" 300 "$E2FSCK" -yv -C 0 "$IMG"
+	rc=${STREAM_RC:-127}
+elif [ ! -f "$DONE" ]; then
+	grow_banner "e2fsck preen — -pv -C0 (max 90s)"
+	grow_stream_cmd "e2fsck" 90 "$E2FSCK" -pv -C 0 "$IMG"
+	rc=${STREAM_RC:-127}
+else
+	echo "mode=skip (touch $FORCE to recheck)" >>"$LOG" 2>/dev/null || true
+	exit 0
+fi
 
-	t=0
-	while kill -0 "$ckpid" 2>/dev/null; do
-		t=$((t + 1))
-		if [ "$t" -ge "$max" ]; then
-			echo "TIMEOUT killing e2fsck after ${t}s — continuing boot"
-			kill "$ckpid" 2>/dev/null || true
-			$SLEEP 1
-			kill -9 "$ckpid" 2>/dev/null || true
-			break
-		fi
-		$SLEEP 1
-	done
-	wait "$ckpid" 2>/dev/null
-	rc=$?
-	echo "e2fsck_rc=$rc"
-	rm -f "$FORCE"
-	# Only mark done if e2fsck actually ran (not killed before start)
-	if [ -n "$rc" ] && [ "$rc" != "127" ]; then
-		touch "$DONE"
-	fi
-} >>"$LOG" 2>&1
+echo "e2fsck_rc=$rc" >>"$LOG" 2>/dev/null || true
+if [ "$rc" = "0" ] || [ "$rc" = "1" ]; then
+	grow_ok "e2fsck done rc=$rc"
+elif [ "$rc" = "127" ]; then
+	grow_err "e2fsck rc=127 (missing libs?) — will retry next boot"
+else
+	grow_warn "e2fsck rc=$rc (boot continues)"
+fi
+rm -f "$FORCE"
+# Only mark done if e2fsck actually ran (not killed before start)
+if [ -n "$rc" ] && [ "$rc" != "127" ]; then
+	touch "$DONE"
+fi
 
 exit 0

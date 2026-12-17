@@ -184,6 +184,20 @@ show_mounts=1
 EOF
   fi
   chown -R "$U:$U" "$UHOME/.config/pcmanfm" 2>/dev/null || true
+
+  # Full shortcut names on desktop (libfm; no ellipsis)
+  local lf="$UHOME/.config/libfm/libfm.conf"
+  mkdir -p "$UHOME/.config/libfm" >/dev/null 2>&1 || true
+  if [ ! -f "$lf" ]; then
+    printf '[config]\nshow_full_names=1\n' >"$lf"
+  elif grep -q '^show_full_names=' "$lf" 2>/dev/null; then
+    sed -i 's/^show_full_names=.*/show_full_names=1/' "$lf"
+  elif grep -q '^\[config\]' "$lf" 2>/dev/null; then
+    sed -i '/^\[config\]/a show_full_names=1' "$lf"
+  else
+    printf '\n[config]\nshow_full_names=1\n' >>"$lf"
+  fi
+  chown -R "$U:$U" "$UHOME/.config/libfm" 2>/dev/null || true
 }
 
 # Mark ~/Desktop/*.desktop trusted so pcmanfm shows them after X relaunch.

@@ -128,6 +128,9 @@ if not seen and "[*]" in t:
 p.write_text("".join(out), encoding="utf-8")
 PY
 
+  # Always show full shortcut / file names on desktop (no "…" ellipsis)
+  ensure_full_desktop_names
+
   # Trust every launcher so pcmanfm does not hide them as untrusted
   local f
   for f in "$DESK"/*.desktop; do
@@ -136,6 +139,38 @@ PY
     gio set -t string "$f" metadata::trusted true >/dev/null 2>&1 || true
   done
   chown -R "$U:$U" "$CFGDIR" "$DESK" 2>/dev/null || true
+}
+
+# libfm: show_full_names=1 → desktop labels wrap instead of truncating
+ensure_full_desktop_names() {
+  local lf="$H/.config/libfm/libfm.conf"
+  mkdir -p "$H/.config/libfm" 2>/dev/null || true
+  if [[ ! -f "$lf" ]]; then
+    cat >"$lf" <<'EOF'
+[config]
+show_full_names=1
+
+[ui]
+big_icon_size=48
+EOF
+  else
+    if grep -q '^show_full_names=' "$lf" 2>/dev/null; then
+      sed -i 's/^show_full_names=.*/show_full_names=1/' "$lf"
+    elif grep -q '^\[config\]' "$lf" 2>/dev/null; then
+      sed -i '/^\[config\]/a show_full_names=1' "$lf"
+    else
+      printf '\n[config]\nshow_full_names=1\n' >>"$lf"
+    fi
+  fi
+  # Also mirror into pcmanfm.conf [config] if present (some builds read it here)
+  if [[ -f "$PCM" ]]; then
+    if grep -q '^show_full_names=' "$PCM" 2>/dev/null; then
+      sed -i 's/^show_full_names=.*/show_full_names=1/' "$PCM"
+    elif grep -q '^\[config\]' "$PCM" 2>/dev/null; then
+      grep -q '^show_full_names=' "$PCM" || sed -i '/^\[config\]/a show_full_names=1' "$PCM"
+    fi
+  fi
+  chown -R "$U:$U" "$H/.config/libfm" 2>/dev/null || true
 }
 
 # True if a mapped (IsViewable) DESKTOP-sized pcmanfm window exists.
@@ -283,7 +318,7 @@ ensure_jwm() {
     fi
     sleep 2
   fi
-  # Re-embed tray after JWM birth
+  # Re-embed tray after JWM birth only (order-lock skips reload if jwmrc unchanged)
   if [[ -x /usr/local/sbin/ps4-tray-order-lock.sh ]]; then
     /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once.log 2>&1 || true
   fi
