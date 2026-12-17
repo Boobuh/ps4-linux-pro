@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Action
+Name=Refresh UI
+Name[en]=Refresh UI
+Name[uk]=Оновити інтерфейс
+# libfm quirk: some builds surface Tooltip more than Name
+Tooltip=Refresh UI
+Tooltip[en]=Refresh UI
+Tooltip[uk]=Оновити інтерфейс
+Description=Refresh desktop view like Windows (F5 / IShellView::Refresh) — re-read Desktop and redraw; does not rearrange icons or restart the window manager
+Icon=view-refresh
+TargetLocation=true
+Folders=/home/psxita/Desktop*;
+TargetContext=false
+Profiles=profile-refresh-ui;
+
+[X-Action-Profile profile-refresh-ui]
+Name=Refresh UI
+Exec=/usr/local/sbin/ps4-desktop-refresh-ui.sh

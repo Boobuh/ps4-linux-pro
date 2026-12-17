@@ -108,7 +108,7 @@ chown -h "$U:$U" "$H/.jwmrc" 2>/dev/null || true
 install -m755 "$0" /usr/local/sbin/restore-jwm-safe-default-ps4.sh
 cp -f "$0" "$HDD/restore-jwm-safe-default-ps4.sh" 2>/dev/null || true
 
-# Reinstall tray/KB helpers from repo or HDD so restore brings binaries too
+# Reinstall tray/KB/desktop helpers from repo or HDD so restore brings binaries too
 HELPER_DIR=""
 for d in \
   /home/psxita/dev/ps4-linux-pro/scripts/linux-postinstall \
@@ -121,10 +121,81 @@ if [[ -n "$HELPER_DIR" ]]; then
   echo "helpers from: $HELPER_DIR"
   [[ -f "$HELPER_DIR/ps4-kb-layout.sh" ]] && install -m755 "$HELPER_DIR/ps4-kb-layout.sh" /usr/local/bin/ps4-kb-layout.sh
   [[ -f "$HELPER_DIR/ps4-kb-tray-applet.py" ]] && install -m755 "$HELPER_DIR/ps4-kb-tray-applet.py" /usr/local/bin/ps4-kb-tray-applet.py
+  [[ -f "$HELPER_DIR/ps4-tray-clock.py" ]] && install -m755 "$HELPER_DIR/ps4-tray-clock.py" /usr/local/bin/ps4-tray-clock.py
+  ln -sfn /usr/local/bin/ps4-tray-clock.py /usr/local/bin/ps4-tray-clock 2>/dev/null || true
   [[ -f "$HELPER_DIR/ps4-lightshot-tray-applet.py" ]] && install -m755 "$HELPER_DIR/ps4-lightshot-tray-applet.py" /usr/local/bin/ps4-lightshot-tray-applet.py
   [[ -f "$HELPER_DIR/ps4-tray-order-lock.sh" ]] && install -m755 "$HELPER_DIR/ps4-tray-order-lock.sh" /usr/local/sbin/ps4-tray-order-lock.sh
+  [[ -f "$HELPER_DIR/ps4-desktop-refresh-ui.sh" ]] && install -m755 "$HELPER_DIR/ps4-desktop-refresh-ui.sh" /usr/local/sbin/ps4-desktop-refresh-ui.sh
   [[ -f "$HELPER_DIR/ps4-blueman-backend.sh" ]] && install -m755 "$HELPER_DIR/ps4-blueman-backend.sh" /usr/local/sbin/ps4-blueman-backend.sh
 fi
+
+# Restore golden tray PNGs (refuse empty wireframes)
+restore_tray_icons() {
+  local src_dir= dest=
+  for src_dir in \
+    "$SAFE_HOME/tray-icons" \
+    "$HDD/tray-icons" \
+    /usr/local/share/ps4-linux-pro/tray-icons \
+    "${SCRIPT_DIR}/assets/psxitarch-safe-default/tray-icons"
+  do
+    [[ -d "$src_dir" ]] || continue
+    mkdir -p "$H/.icons/jwm" /usr/local/share/icons
+    local n=0 f
+    for f in "$src_dir"/*.png; do
+      [[ -f "$f" ]] || continue
+      # skip near-empty glyphs
+      local sz
+      sz=$(wc -c <"$f" | tr -d ' ')
+      [[ "$sz" -ge 400 ]] || continue
+      cp -f "$f" "$H/.icons/jwm/$(basename "$f")"
+      cp -f "$f" "/usr/local/share/icons/$(basename "$f")" 2>/dev/null || true
+      n=$((n + 1))
+    done
+    [[ "$n" -gt 0 ]] && echo "tray-icons: restored $n from $src_dir" && return 0
+  done
+  echo "warn: no golden tray-icons found" >&2
+  return 1
+}
+restore_tray_icons || true
+chown -R "$U:$U" "$H/.icons/jwm" 2>/dev/null || true
+
+# Restore desktop conf (positions + wallpaper + sort=none) + RMB actions
+restore_desktop_ui() {
+  local src_dir= cfg="$H/.config/pcmanfm/default"
+  mkdir -p "$cfg" "$H/.config/libfm" "$H/.local/share/file-manager/actions"
+  for src_dir in \
+    "$SAFE_HOME/desktop-ui" \
+    "$HDD/desktop-ui" \
+    /usr/local/share/ps4-linux-pro/desktop-ui \
+    "${SCRIPT_DIR}/assets/psxitarch-safe-default/desktop-ui"
+  do
+    [[ -d "$src_dir" ]] || continue
+    [[ -f "$src_dir/desktop-items-0.conf" ]] && cp -a "$src_dir/desktop-items-0.conf" "$cfg/"
+    [[ -f "$src_dir/pcmanfm.conf" ]] && cp -a "$src_dir/pcmanfm.conf" "$cfg/"
+    [[ -f "$src_dir/libfm.conf" ]] && cp -a "$src_dir/libfm.conf" "$H/.config/libfm/libfm.conf"
+    echo "desktop-ui: restored from $src_dir"
+    break
+  done
+  for src_dir in \
+    "$SAFE_HOME/file-manager-actions" \
+    "$HDD/file-manager-actions" \
+    /usr/local/share/ps4-linux-pro/file-manager-actions \
+    "${SCRIPT_DIR}/assets/file-manager-actions"
+  do
+    [[ -d "$src_dir" ]] || continue
+    cp -a "$src_dir"/. "$H/.local/share/file-manager/actions/" 2>/dev/null || true
+    cp -a "$src_dir"/. /usr/local/share/file-manager/actions/ 2>/dev/null || true
+    echo "fm-actions: restored from $src_dir"
+    break
+  done
+  # Enforce Windows-like refresh invariants
+  if [[ -f "$cfg/desktop-items-0.conf" ]]; then
+    sed -i 's/^sort=.*/sort=none;/' "$cfg/desktop-items-0.conf" 2>/dev/null || true
+    grep -q '^sort=' "$cfg/desktop-items-0.conf" || sed -i '/^\[\*\]/a sort=none;' "$cfg/desktop-items-0.conf"
+  fi
+  chown -R "$U:$U" "$H/.config/pcmanfm" "$H/.config/libfm" "$H/.local/share/file-manager" 2>/dev/null || true
+}
+restore_desktop_ui || true
 
 # Validate
 if command -v jwm >/dev/null 2>&1; then
@@ -150,22 +221,28 @@ if [[ "$RESTART_JWM" == "1" ]]; then
         XDG_CURRENT_DESKTOP=LXDE jwm >/tmp/jwm-session.log 2>&1 &
     fi
   fi
-  # After JWM is up, ensure tray order lock + KB applet are running
+  # After JWM is up, ensure tray order lock + KB applet + clock + soft desktop
   runuser -u "$U" -- env DISPLAY="${DISPLAY:-:0}" HOME="$H" \
     XAUTHORITY="${H}/.Xauthority" \
     XDG_RUNTIME_DIR="/run/user/$(id -u "$U")" \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u "$U")/bus" \
     bash -c 'pkill -f ps4-tray-order-lock 2>/dev/null || true; sleep 0.3;
-      nohup /usr/local/sbin/ps4-tray-order-lock.sh >/tmp/ps4-tray-order-lock.log 2>&1 &
-      pgrep -f ps4-kb-tray-applet >/dev/null || nohup /usr/local/bin/ps4-kb-tray-applet.py >/dev/null 2>&1 &
-      /usr/local/bin/ps4-kb-layout.sh apply-default >/dev/null 2>&1 || true' || true
+      nohup /usr/local/sbin/ps4-tray-order-lock.sh watch >/tmp/ps4-tray-order-lock.log 2>&1 &
+      pgrep -f ps4-kb-tray-applet >/dev/null || nohup /usr/local/bin/ps4-kb-tray >/dev/null 2>&1 &
+      pgrep -f ps4-tray-clock >/dev/null || nohup /usr/local/bin/ps4-tray-clock >/dev/null 2>&1 &
+      /usr/local/bin/ps4-kb-layout.sh apply-default >/dev/null 2>&1 || true
+      /usr/local/sbin/ps4-tray-order-lock.sh once >/dev/null 2>&1 || true' || true
+  # Soft desktop refresh (Windows view revalidate) — never jwm -restart again
+  if [[ -x /usr/local/sbin/ps4-desktop-icons-failsafe.sh ]]; then
+    /usr/local/sbin/ps4-desktop-icons-failsafe.sh once >/tmp/ps4-desktop-icons-failsafe.log 2>&1 || true
+  fi
 fi
 
 cat <<EOF
-OK — safe-default JWM restored for $U
-  live:   $H/.jwmrc
-  snapshot: $SAFE_HOME/.jwmrc
-  hdd:    $HDD/jwmrc-safe-default.xml
+OK — safe-default desktop+Start+tray restored for $U
+  live:     $H/.jwmrc
+  snapshot: $SAFE_HOME/ (.jwmrc + tray-icons + desktop-ui + fm-actions)
+  hdd:      $HDD/jwmrc-safe-default.xml (+ tray-icons/ desktop-ui/)
 Re-run anytime: sudo restore-jwm-safe-default-ps4.sh
 Re-snapshot:    sudo snapshot-jwm-tray-safe-ps4.sh
 EOF

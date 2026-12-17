@@ -273,15 +273,16 @@ snapshot_good() {
   fi
   {
     echo "snapshot=$(date -Is 2>/dev/null || date)"
-    echo "covers=start-menu,tray-sot,lang-statusicon,uk-gothic-clock"
+    echo "covers=start-menu,tray-sot,lang-statusicon,uk-gothic-clock,tray-opacity-1.0"
     echo "golden=2026-12-17"
     echo -n "tray_order_rtl="
     awk -F'|' '/^(sound|bluetooth|wifi|lan|lightshot|language)\|/{printf "%s%s", (n++?",":""), $1}' "$TRAY_CONF_LIVE" 2>/dev/null || true
     echo
     echo "height=$(awk -F= '/^height=/{print $2; exit}' "$TRAY_CONF_LIVE" 2>/dev/null || echo 48)"
     echo "language=ps4-kb-tray StatusIcon (Dock) — no jwm -reload on toggle"
-    echo "clock=Yeseva One-21 LC_TIME=uk_UA mid-tray"
+    echo "clock=Yeseva One-21 LC_TIME=uk_UA mid-tray overlay (no JWM Clock)"
     echo "restore=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh"
+    echo "restore_alt=sudo /usr/local/sbin/restore-jwm-safe-default-ps4.sh"
     echo "resnapshot=sudo /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh"
   } | tee "$SAFE_HOME/TRAY-SAFE-MANIFEST.txt" >"$HDD/TRAY-SAFE-MANIFEST.txt" 2>/dev/null || \
     cat >"$SAFE_HOME/TRAY-SAFE-MANIFEST.txt"
@@ -378,6 +379,36 @@ restore_all() {
   chown -R "$U:$U" "$H/.jwmrc" "$H"/.jwmrc-* 2>/dev/null || true
   chown -h "$U:$U" "$H/.jwmrc" 2>/dev/null || true
   restore_tray_conf || true
+  # Tray PNGs + desktop conf + RMB actions (same tiers as snapshot)
+  for idir in "$SAFE_HOME/tray-icons" "$HDD/tray-icons" /usr/local/share/ps4-linux-pro/tray-icons; do
+    [[ -d "$idir" ]] || continue
+    mkdir -p "$H/.icons/jwm" /usr/local/share/icons
+    cp -a "$idir"/. "$H/.icons/jwm/" 2>/dev/null || true
+    cp -a "$idir"/. /usr/local/share/icons/ 2>/dev/null || true
+    chown -R "$U:$U" "$H/.icons/jwm" 2>/dev/null || true
+    log "RESTORE tray-icons from $idir"
+    break
+  done
+  for ddir in "$SAFE_HOME/desktop-ui" "$HDD/desktop-ui" /usr/local/share/ps4-linux-pro/desktop-ui; do
+    [[ -d "$ddir" ]] || continue
+    mkdir -p "$H/.config/pcmanfm/default" "$H/.config/libfm"
+    [[ -f "$ddir/desktop-items-0.conf" ]] && cp -a "$ddir/desktop-items-0.conf" "$H/.config/pcmanfm/default/"
+    [[ -f "$ddir/pcmanfm.conf" ]] && cp -a "$ddir/pcmanfm.conf" "$H/.config/pcmanfm/default/"
+    [[ -f "$ddir/libfm.conf" ]] && cp -a "$ddir/libfm.conf" "$H/.config/libfm/libfm.conf"
+    chown -R "$U:$U" "$H/.config/pcmanfm" "$H/.config/libfm" 2>/dev/null || true
+    log "RESTORE desktop-ui from $ddir"
+    break
+  done
+  for adir in "$SAFE_HOME/file-manager-actions" "$HDD/file-manager-actions" \
+              /usr/local/share/ps4-linux-pro/file-manager-actions; do
+    [[ -d "$adir" ]] || continue
+    mkdir -p "$H/.local/share/file-manager/actions" /usr/local/share/file-manager/actions
+    cp -a "$adir"/. "$H/.local/share/file-manager/actions/" 2>/dev/null || true
+    cp -a "$adir"/. /usr/local/share/file-manager/actions/ 2>/dev/null || true
+    chown -R "$U:$U" "$H/.local/share/file-manager" 2>/dev/null || true
+    log "RESTORE fm-actions from $adir"
+    break
+  done
   log "OK restored profiles for $U"
   {
     write_status

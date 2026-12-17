@@ -121,11 +121,17 @@ def main() -> int:
             before = content_bbox(im.convert("RGBA"))
             out = normalize(im, SIZE, fill)
             after = content_bbox(out)
+            # Never overwrite a usable glyph with a near-empty wireframe
+            # (re-normalizing already-thin icons was nuking live tray PNGs).
+            vis = sum(1 for px in out.getdata() if px[3] > 8)
+            if after is None or vis < 120:
+                print(f"refuse-empty {path} visible={vis}", file=sys.stderr)
+                continue
             out.save(path, format="PNG", compress_level=6)
             changed += 1
             bw = (before[2] - before[0], before[3] - before[1]) if before else None
             aw = (after[2] - after[0], after[3] - after[1]) if after else None
-            print(f"ok {path} {bw} -> {aw}")
+            print(f"ok {path} {bw} -> {aw} visible={vis}")
     print(f"normalized={changed} size={SIZE} fill={fill}")
     return 0 if changed else 1
 

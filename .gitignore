@@ -59,6 +59,7 @@ assets/boot-splash/frames/*.fbraw
 
 # Graphify local analysis scratch (keep graph.json / report / html)
 graphify-out/.graphify_*.json
+graphify-out/.graphify_*.json.sig
 graphify-out/.graphify_root
 
 # Host-local graphify wrappers (point at ~/.local/bin)

@@ -13,7 +13,7 @@ pcmanfm --desktop &amp;
            /usr/local/sbin/ps4-desktop-icons-failsafe.sh once &amp;
        /usr/local/sbin/ps4-desktop-icons-failsafe.sh watch &amp;
            /usr/local/bin/ps4-kb-tray &amp;
-       /usr/local/bin/ps4-tray-clock &amp;
+           /usr/local/bin/ps4-tray-clock &amp;
     </StartupCommand>
 
         <!-- The root menu. -->
@@ -28,11 +28,13 @@ pcmanfm --desktop &amp;
         <Program icon="utilities-terminal.svg" label="Cursor">/usr/local/bin/ps4-cursor</Program>
         <Program icon="chromium.svg" label="Chrome">/usr/local/bin/ps4-chrome-lowmem</Program>
         <Program icon="battlenet.png" label="Battle.net">/home/psxita/.local/bin/battlenet</Program>
+        <Program icon="org.xfce.taskmanager" label="Task Manager">/usr/local/bin/ps4-task-manager</Program>
         <Program icon="applets-screenshooter.svg" label="Lightshot">/usr/local/bin/lightshot</Program>
-        <Program icon="drive-harddisk.svg" label="Disk space">/usr/local/bin/ps4-disk-space</Program>
         <Program icon="steam.svg" label="Steam">/usr/bin/steam-runtime</Program>
         <Program icon="lutris.svg" label="Lutris">lutris</Program>
-        <!-- PS4-START-FAVORITES-END -->
+                <Program icon="system-software-install" label="Software (Arch apps)">gnome-software</Program>
+        <Program icon="drive-harddisk.svg" label="Disk space">/usr/local/bin/ps4-disk-space</Program>
+    <!-- PS4-START-FAVORITES-END -->
 
         <Separator/>
 
@@ -88,11 +90,11 @@ pcmanfm --desktop &amp;
         <TaskList maxwidth="256"/>
 
         <Spacer/>
-        <!-- PS4-TRAY-CLOCK-BEGIN: JWM must NOT own <Clock> — %S redraws whole tray
-             (TaskList blink). Overlay ps4-tray-clock paints only its text. -->
+        
+        <!-- PS4-TRAY-CLOCK-BEGIN -->
         <Spacer width="420"/>
         <!-- PS4-TRAY-CLOCK-END -->
-        <Spacer/>
+<Spacer/>
         <!-- PS4-TRAY-SHORTCUTS-BEGIN -->
         <TrayButton icon="ps4-lightshot.png">exec:/usr/local/bin/ps4-tray-shortcut.sh lightshot</TrayButton>
         <TrayButton icon="ps4-wifi-tray.png">exec:/usr/local/bin/ps4-tray-shortcut.sh wifi</TrayButton>
@@ -120,13 +122,11 @@ pcmanfm --desktop &amp;
             <Opacity>1.0</Opacity>
         </Active>
     </WindowStyle>
-    <!-- group=false: dialog+main (Properties) no longer fight over one TaskList slot -->
     <TrayStyle group="false" list="desktop">
         <Font>Yeseva One-21</Font>
         <Background>#29353B</Background>
         <Foreground>#FFFFFF</Foreground>
-        <Outline>#000000</Outline>
-        <!-- 1.0: 0.75 looked like a missing bar over purple wallpaper (clock-only) -->
+<Outline>#000000</Outline>
         <Opacity>1.0</Opacity>
     </TrayStyle>
     <TaskListStyle>

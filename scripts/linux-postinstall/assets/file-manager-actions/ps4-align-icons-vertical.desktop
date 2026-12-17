@@ -7,6 +7,7 @@ Tooltip[uk]=Вертикально
 Description=Align desktop icons top-to-bottom, left-to-right
 Icon=object-flip-vertical
 TargetLocation=true
+Folders=/home/psxita/Desktop*;
 TargetContext=false
 Profiles=profile-align-v;
 

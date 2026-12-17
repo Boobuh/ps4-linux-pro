@@ -272,6 +272,9 @@ systemctl start ps4-display-watchdog.timer 2>/dev/null || true
 step "desktop icon align menu"
 run_once icon-align enable-desktop-icon-align-ps4.sh
 
+step "desktop refresh ui menu"
+run_once refresh-ui enable-desktop-refresh-ui-ps4.sh
+
 step "ntp timezone kyiv (timesyncd only)"
 run_once ntp-tz enable-ntp-timezone-ps4.sh
 

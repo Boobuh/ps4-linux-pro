@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Menu
+Folders=/home/psxita/Desktop*;
+Name=Align Icons
+Name[uk]=Вирівняти значки
+Name[en]=Align Icons
+# libfm bug/quirk: menu label comes from Tooltip, not Name
+Tooltip=Align Icons
+Tooltip[uk]=Вирівняти значки
+Description=Arrange desktop icons like Windows
+Icon=view-grid
+ItemsList=ps4-align-icons-horizontal;ps4-align-icons-vertical;SEPARATOR;ps4-align-icons-snap;

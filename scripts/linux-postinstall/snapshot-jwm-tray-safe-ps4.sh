@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
-# Freeze current start-menu + tray as the golden restore point.
-# Authority: ps4-jwmrc-failsafe.sh snapshot (validator = 2026-12-17 golden).
+# Freeze current desktop + Start bar + tray as the golden restore point EVERYWHERE.
+#
+# Covers (Lightshot-proven live session):
+#   - Start menu + tray (jwmrc, overlay clock, shortcuts, Dock language)
+#   - Tray SoT conf + shortcut PNGs (good ink, not wireframe)
+#   - Desktop: pcmanfm/libfm conf + desktop-items (positions, wallpaper, sort=none)
+#   - Desktop RMB DES-EMA actions (Align Icons + Refresh UI)
+#
+# Authority: ps4-jwmrc-failsafe.sh snapshot (validator = golden).
+# Restore:   sudo ps4-jwmrc-failsafe.sh  OR  sudo restore-jwm-safe-default-ps4.sh
 set -euo pipefail
 [[ "$(id -u)" -eq 0 ]] || exec /usr/bin/sudo -n /bin/bash "$0" "$@"
 
@@ -9,13 +17,21 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 HDD=/ps4hdd/system/boot
 H=$(getent passwd "$U" | cut -d: -f6)
 [[ -n "$H" && -d "$H" ]] || H=/home/psxita
+SAFE_HOME="$H/.ps4-linux-pro-ui-safe"
+REPO_ASSET=/home/psxita/dev/ps4-linux-pro/scripts/linux-postinstall/assets/psxitarch-safe-default
+CFGDIR="$H/.config/pcmanfm/default"
 
 echo "=== snapshot-jwm-tray-safe $(date -Is 2>/dev/null || date) ==="
 
 # /ps4hdd may be RO mid-session — never abort the golden freeze for that
 mount -o remount,rw /ps4hdd 2>/dev/null || true
-install -d /usr/local/sbin /usr/local/bin /usr/local/share/ps4
-install -d "$HDD" 2>/dev/null || true
+install -d /usr/local/sbin /usr/local/bin /usr/local/share/ps4 \
+  /usr/local/share/ps4-linux-pro /usr/local/share/file-manager/actions
+install -d "$HDD" "$HDD/tray-icons" "$HDD/file-manager-actions" \
+  "$HDD/desktop-ui" 2>/dev/null || true
+install -d "$SAFE_HOME" "$SAFE_HOME/tray-icons" "$SAFE_HOME/file-manager-actions" \
+  "$SAFE_HOME/desktop-ui" 2>/dev/null || true
+
 _inst() {
   local src=$1 dest=$2 mode=${3:-755}
   [[ -f "$src" ]] || return 0
@@ -29,22 +45,28 @@ _inst "$SCRIPT_DIR/ps4-tray.conf" /usr/local/share/ps4/ps4-tray.conf 644
 _inst "$SCRIPT_DIR/ps4-tray-order-lock.sh" /usr/local/sbin/ps4-tray-order-lock.sh
 _inst "$SCRIPT_DIR/ps4-tray-apply.sh" /usr/local/sbin/ps4-tray-apply.sh
 _inst "$SCRIPT_DIR/ps4-tray-jwmrc-sot.py" /usr/local/sbin/ps4-tray-jwmrc-sot.py
+_inst "$SCRIPT_DIR/ps4-tray-normalize-shortcut-icons.py" /usr/local/sbin/ps4-tray-normalize-shortcut-icons.py
 _inst "$SCRIPT_DIR/ps4-tray-shortcut.sh" /usr/local/bin/ps4-tray-shortcut.sh
 _inst "$SCRIPT_DIR/ps4-kb-layout.sh" /usr/local/bin/ps4-kb-layout.sh
 _inst "$SCRIPT_DIR/ps4-kb-tray-applet.py" /usr/local/bin/ps4-kb-tray-applet.py
 _inst "$SCRIPT_DIR/ps4-kb-tray.sh" /usr/local/bin/ps4-kb-tray
+_inst "$SCRIPT_DIR/ps4-tray-clock.py" /usr/local/bin/ps4-tray-clock.py
+_inst "$SCRIPT_DIR/ps4-desktop-refresh-ui.sh" /usr/local/sbin/ps4-desktop-refresh-ui.sh
+_inst "$SCRIPT_DIR/enable-desktop-refresh-ui-ps4.sh" /usr/local/sbin/enable-desktop-refresh-ui-ps4.sh
+_inst "$SCRIPT_DIR/enable-desktop-icon-align-ps4.sh" /usr/local/sbin/enable-desktop-icon-align-ps4.sh
+_inst "$SCRIPT_DIR/restore-jwm-safe-default-ps4.sh" /usr/local/sbin/restore-jwm-safe-default-ps4.sh
 
 # Normalize live jwmrc to SoT wiring before snapshot
 python3 /usr/local/sbin/ps4-tray-jwmrc-sot.py \
   "$H/.jwmrc" "$H"/.jwmrc-{en_US,uk_UA,de_DE,es_ES,fr_FR,it_IT} 2>/dev/null || true
 
-# Keep Ukrainian gothic mid-clock font if present / re-assert golden TrayStyle
+# Keep Ukrainian gothic mid-clock font / overlay clock / opaque tray
 python3 - <<PY
 from pathlib import Path
 import re
 p = Path("$H/.jwmrc")
 t = p.read_text(encoding="utf-8", errors="replace")
-# Strip JWM Clock — overlay ps4-tray-clock owns mid-tray time (no full-tray redraw)
+# Strip JWM Clock — overlay ps4-tray-clock owns mid-tray time
 t = re.sub(r"[ \t]*<Clock\b[^>]*>.*?</Clock>\s*", "", t, flags=re.S)
 if "PS4-TRAY-CLOCK-BEGIN" not in t:
     slot = (
@@ -52,12 +74,12 @@ if "PS4-TRAY-CLOCK-BEGIN" not in t:
         "        <Spacer width=\"420\"/>\n"
         "        <!-- PS4-TRAY-CLOCK-END -->\n"
     )
-    t2, n = __import__("re").subn(
+    t2, n = re.subn(
         r"(<TaskList[^/]*/>\s*<Spacer\s*/>\s*)",
         r"\1" + slot,
         t,
         count=1,
-        flags=__import__("re").S,
+        flags=re.S,
     )
     if n:
         t = t2
@@ -71,15 +93,52 @@ spec = "Yeseva One-21"
 def traystyle(m):
     block = m.group(0)
     if re.search(r"<Font>", block):
-        return re.sub(r"<Font>[^<]*</Font>", f"<Font>{spec}</Font>", block, count=1)
-    return re.sub(r"(<TrayStyle[^>]*>)", rf"\1\n        <Font>{spec}</Font>", block, count=1)
+        block = re.sub(r"<Font>[^<]*</Font>", f"<Font>{spec}</Font>", block, count=1)
+    else:
+        block = re.sub(r"(<TrayStyle[^>]*>)", rf"\1\n        <Font>{spec}</Font>", block, count=1)
+    # Opaque tray bar (0.75 looked "missing" on purple wallpaper)
+    if re.search(r"<Opacity>", block):
+        block = re.sub(r"<Opacity>[^<]*</Opacity>", "<Opacity>1.0</Opacity>", block, count=1)
+    else:
+        block = re.sub(
+            r"(</TrayStyle>)",
+            r"        <Opacity>1.0</Opacity>\n    \1",
+            block,
+            count=1,
+        )
+    return block
 t2, n = re.subn(r"<TrayStyle\b[^>]*>.*?</TrayStyle>", traystyle, t, count=1, flags=re.S)
 if n:
     t = t2
 p.write_text(t, encoding="utf-8")
-print("TrayStyle font patches", n)
+print("TrayStyle font/opacity patches", n)
 PY
 chown "$U:$U" "$H"/.jwmrc* 2>/dev/null || true
+
+# Desktop: never freeze sort=mtime (reshuffles icons after restore/refresh)
+if [[ -f "$CFGDIR/desktop-items-0.conf" ]]; then
+  python3 - "$CFGDIR/desktop-items-0.conf" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+t = p.read_text(encoding="utf-8", errors="replace")
+out, seen = [], False
+for line in t.splitlines(True):
+    if line.startswith("sort="):
+        out.append("sort=none;\n"); seen = True
+    else:
+        out.append(line)
+if not seen and "[*]" in t:
+    o2 = []
+    for line in out:
+        o2.append(line)
+        if line.startswith("[*]"):
+            o2.append("sort=none;\n")
+    out = o2
+p.write_text("".join(out), encoding="utf-8")
+print("desktop-items sort=none")
+PY
+fi
 
 # Ensure language StatusIcon is up before we call it golden
 AUTH=
@@ -92,20 +151,94 @@ if pgrep -x Xorg >/dev/null 2>&1; then
     /usr/local/bin/ps4-kb-layout.sh apply-default >/tmp/ps4-kb-layout-snapshot.log 2>&1 || true
 fi
 
+# --- Freeze tray shortcut PNGs (live good ink) ---
+ICON_NAMES=(
+  ps4-lightshot.png ps4-wifi-tray.png ps4-lan-tray.png bluetooth-tray-white.png
+  ps4-sound-tray.png ps4-kb-tray.png ps4-kb-tray-en.png ps4-kb-tray-ua.png
+  ps4-lang-tray.png psxita-tray.png
+)
+for n in "${ICON_NAMES[@]}"; do
+  src=
+  for d in "$H/.icons/jwm" /usr/local/share/icons; do
+    [[ -f "$d/$n" ]] && src="$d/$n" && break
+  done
+  [[ -n "$src" ]] || continue
+  cp -f "$src" "$SAFE_HOME/tray-icons/$n"
+  cp -f "$src" "$HDD/tray-icons/$n" 2>/dev/null || true
+  install -m644 "$src" "/usr/local/share/ps4-linux-pro/tray-icons/$n" 2>/dev/null || \
+    { mkdir -p /usr/local/share/ps4-linux-pro/tray-icons; cp -f "$src" "/usr/local/share/ps4-linux-pro/tray-icons/$n"; }
+done
+
+# --- Freeze desktop UI conf ---
+for f in desktop-items-0.conf pcmanfm.conf; do
+  [[ -f "$CFGDIR/$f" ]] || continue
+  cp -a "$CFGDIR/$f" "$SAFE_HOME/desktop-ui/$f"
+  cp -a "$CFGDIR/$f" "$HDD/desktop-ui/$f" 2>/dev/null || true
+  cp -a "$CFGDIR/$f" "/usr/local/share/ps4-linux-pro/desktop-ui/$f" 2>/dev/null || \
+    { mkdir -p /usr/local/share/ps4-linux-pro/desktop-ui; cp -a "$CFGDIR/$f" "/usr/local/share/ps4-linux-pro/desktop-ui/$f"; }
+done
+if [[ -f "$H/.config/libfm/libfm.conf" ]]; then
+  cp -a "$H/.config/libfm/libfm.conf" "$SAFE_HOME/desktop-ui/libfm.conf"
+  cp -a "$H/.config/libfm/libfm.conf" "$HDD/desktop-ui/libfm.conf" 2>/dev/null || true
+fi
+
+# --- Freeze desktop RMB actions (Align + Refresh UI) ---
+if [[ -d "$H/.local/share/file-manager/actions" ]]; then
+  cp -a "$H/.local/share/file-manager/actions/." "$SAFE_HOME/file-manager-actions/" 2>/dev/null || true
+  cp -a "$H/.local/share/file-manager/actions/." "$HDD/file-manager-actions/" 2>/dev/null || true
+  cp -a "$H/.local/share/file-manager/actions/." /usr/local/share/file-manager/actions/ 2>/dev/null || true
+  mkdir -p /usr/local/share/ps4-linux-pro/file-manager-actions
+  cp -a "$H/.local/share/file-manager/actions/." /usr/local/share/ps4-linux-pro/file-manager-actions/ 2>/dev/null || true
+fi
+
+# Official jwmrc + tray.conf snapshot to all restore tiers
 /usr/local/sbin/ps4-jwmrc-failsafe.sh install "$U"
 /usr/local/sbin/ps4-jwmrc-failsafe.sh snapshot "$U"
 /usr/local/sbin/ps4-jwmrc-failsafe.sh status "$U" || true
 /usr/local/sbin/ps4-tray-order-lock.sh status || true
 
+# Enrich manifest with desktop coverage
+{
+  echo "snapshot=$(date -Is 2>/dev/null || date)"
+  echo "covers=start-menu,tray-sot,tray-icons,lang-statusicon,uk-gothic-clock,desktop-items,pcmanfm,libfm,fm-actions-align,fm-actions-refresh-ui"
+  echo "golden=2026-12-17"
+  echo "tray_opacity=1.0"
+  echo "desktop_sort=none"
+  echo "refresh_ui=DES-EMA ps4-refresh-ui.desktop → ps4-desktop-refresh-ui.sh"
+  echo "restore=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh"
+  echo "restore_alt=sudo /usr/local/sbin/restore-jwm-safe-default-ps4.sh"
+  echo "resnapshot=sudo /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh"
+} | tee "$SAFE_HOME/TRAY-SAFE-MANIFEST.txt" | tee "$HDD/TRAY-SAFE-MANIFEST.txt" >/dev/null 2>&1 \
+  || cat >"$SAFE_HOME/TRAY-SAFE-MANIFEST.txt"
+
+# Repo asset tree (when shared/dev is mounted on console)
+if [[ -d "$REPO_ASSET" ]]; then
+  cp -a "$H/.jwmrc" "$REPO_ASSET/jwmrc-default.xml"
+  cp -a /usr/local/share/ps4/ps4-tray.conf "$REPO_ASSET/ps4-tray.conf" 2>/dev/null || true
+  cp -f "$SAFE_HOME/TRAY-SAFE-MANIFEST.txt" "$REPO_ASSET/TRAY-SAFE-MANIFEST.txt"
+  mkdir -p "$REPO_ASSET/tray-icons" "$REPO_ASSET/desktop-ui" "$REPO_ASSET/file-manager-actions"
+  cp -a "$SAFE_HOME/tray-icons/." "$REPO_ASSET/tray-icons/" 2>/dev/null || true
+  cp -a "$SAFE_HOME/desktop-ui/." "$REPO_ASSET/desktop-ui/" 2>/dev/null || true
+  cp -a "$SAFE_HOME/file-manager-actions/." "$REPO_ASSET/file-manager-actions/" 2>/dev/null || true
+fi
+
 cp -f /usr/local/sbin/ps4-jwmrc-failsafe.sh "$HDD/" 2>/dev/null || true
 cp -f /usr/local/share/ps4/ps4-tray.conf "$HDD/" 2>/dev/null || true
 for b in ps4-kb-layout.sh ps4-kb-tray ps4-kb-tray-applet.py ps4-tray-shortcut.sh \
-         ps4-tray-order-lock.sh ps4-tray-jwmrc-sot.py; do
+         ps4-tray-order-lock.sh ps4-tray-jwmrc-sot.py ps4-tray-clock.py \
+         ps4-desktop-refresh-ui.sh enable-desktop-refresh-ui-ps4.sh \
+         enable-desktop-icon-align-ps4.sh restore-jwm-safe-default-ps4.sh \
+         ps4-tray-normalize-shortcut-icons.py; do
   [[ -e /usr/local/bin/$b ]] && cp -f "/usr/local/bin/$b" "$HDD/" 2>/dev/null || true
   [[ -e /usr/local/sbin/$b ]] && cp -f "/usr/local/sbin/$b" "$HDD/" 2>/dev/null || true
 done
 _inst "$0" /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh
 cp -f /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh "$HDD/" 2>/dev/null || true
+chown -R "$U:$U" "$SAFE_HOME" 2>/dev/null || true
 
-echo "OK — golden Start/tray frozen. Restore: sudo ps4-jwmrc-failsafe.sh"
+echo "OK — golden desktop+Start+tray frozen everywhere."
+echo "  safe:  $SAFE_HOME/"
+echo "  hdd:   $HDD/{jwmrc-safe-default.xml,tray-icons,desktop-ui,file-manager-actions}"
+echo "  share: /usr/local/share/ps4-linux-pro/"
+echo "Restore: sudo ps4-jwmrc-failsafe.sh   OR   sudo restore-jwm-safe-default-ps4.sh"
 exit 0

@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Action
+Name=Horizontally
+Name[uk]=Горизонтально
+Tooltip=Horizontally
+Tooltip[uk]=Горизонтально
+Description=Align desktop icons left-to-right, top-to-bottom
+Icon=object-flip-horizontal
+TargetLocation=true
+Folders=/home/psxita/Desktop*;
+TargetContext=false
+Profiles=profile-align-h;
+
+[X-Action-Profile profile-align-h]
+Name=Align horizontally
+Exec=/usr/local/sbin/ps4-align-desktop-icons.sh horizontal
