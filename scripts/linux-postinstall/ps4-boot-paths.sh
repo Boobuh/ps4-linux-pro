@@ -598,6 +598,11 @@ ps4_boot_log_ensure() {
 ps4_boot_log() {
 	_stage=${1:-boot}
 	shift
+	# Never log empty or whitespace-only lines
+	case "$*" in
+	*[![:space:]]*) ;;
+	*) return 0 ;;
+	esac
 	ps4_boot_log_ensure
 	_sot=${PS4_BOOT_LOG:-/ps4hdd/system/boot/ps4-boot.log}
 	_line="[$(ps4_boot_log_stamp)] [${_stage}] $*"

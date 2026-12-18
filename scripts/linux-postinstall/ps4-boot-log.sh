@@ -244,6 +244,11 @@ ps4_blog_emit() {
 	_kind=$1
 	shift
 	_msg=$*
+	# Never emit empty or whitespace-only log lines (HDMI or SoT)
+	case "$_msg" in
+	*[![:space:]]*) ;;
+	*) return 0 ;;
+	esac
 	# Before unified takeover: queue (no half-screen raw paint)
 	if [ "${PS4_BLOG_FORCE:-0}" != "1" ] && [ ! -f /run/ps4-logs-started ]; then
 		ps4_blog_queue_early "$_kind" "$_msg"
@@ -262,6 +267,10 @@ ps4_blog_emit() {
 	_wrapped=$(ps4_blog_wrap "$_msg")
 	_first=1
 	printf '%s\n' "$_wrapped" | while IFS= read -r _ln || [ -n "$_ln" ]; do
+		case "$_ln" in
+		*[![:space:]]*) ;;
+		*) continue ;;
+		esac
 		if [ "$_first" = 1 ]; then
 			if [ "$_kind" = "err" ]; then
 				printf '%s %b %s%b\n' "$_ts" "$_mark" "$_ln" "$PS4_BLOG_RESET" >"$_out" 2>/dev/null \
@@ -514,9 +523,8 @@ ps4_blog_continue_logs() {
 	if [ ! -f /run/ps4-cliff-caught ]; then
 		ps4_blog_cliff_catchup 2>/dev/null || true
 	fi
-	# Keep HDMI emitter alive until X/splash owns the glass
+	# Keep HDMI emitter alive seamlessly until X/splash owns the glass (no filler banner)
 	if [ ! -f /run/ps4-arch-blog-hello ]; then
-		PS4_BLOG_STAGE=desktop PS4_BLOG_FORCE=1 ps4_blog_info "Arch root — unified logger continues" 2>/dev/null || true
 		touch /run/ps4-arch-blog-hello 2>/dev/null || true
 	fi
 	return 0
