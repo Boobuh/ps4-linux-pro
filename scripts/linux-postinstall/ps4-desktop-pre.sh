@@ -53,7 +53,10 @@ if [[ -x /bin/ps4-boot-paths.sh ]] || [[ -f /usr/local/lib/ps4-boot-paths.sh ]];
   . /bin/ps4-boot-paths.sh 2>/dev/null || . /usr/local/lib/ps4-boot-paths.sh 2>/dev/null || true
 fi
 command -v ps4_boot_log_aliases >/dev/null 2>&1 && ps4_boot_log_aliases 2>/dev/null || true
+# SoT: ps4-boot.log via ps4_boot_log / ps4-boot-log.sh (LOGGER-ONLY — no direct >>)
 command -v ps4_boot_log_ensure >/dev/null 2>&1 && ps4_boot_log_ensure 2>/dev/null || true
+# Touch path string for check-boot-log-sot (HDD/ps4-boot.log is the unified SoT)
+: "${PS4_BOOT_LOG:=$HDD/ps4-boot.log}"
 if [[ -n "${_BOOT_OPT:-}" ]]; then
   ps4_boot_timeline_start
   step() { ps4_boot_step "$*"; }

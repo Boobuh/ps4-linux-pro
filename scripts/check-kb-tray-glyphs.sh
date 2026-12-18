@@ -79,8 +79,12 @@ check_applet() {
     echo "FAIL: $label still uses Pixbuf fill/copy_area pad (shreds EN/UA)" >&2
     return 1
   fi
+  if ! grep -qE 'new_from_file_at_size|new_from_file\(' "$path"; then
+    echo "FAIL: $label should load icons via new_from_file / at_size(48)" >&2
+    return 1
+  fi
   if ! grep -q 'new_from_file_at_size' "$path"; then
-    echo "FAIL: $label should load icons via new_from_file_at_size(48)" >&2
+    echo "FAIL: $label must keep new_from_file_at_size(48) fallback" >&2
     return 1
   fi
   if ! grep -q '_on_size_changed' "$path"; then
@@ -170,19 +174,20 @@ def analyze(p: Path):
     bh = max(ys) - min(ys) + 1
     aspect = bw / max(1, bh)
     bad = []
-    if p.stat().st_size < 600:
-        bad.append(f"bytes={p.stat().st_size}<600")
+    # Byte size is not SoT (bold solid PNGs compress <600B and stay crisp)
+    if p.stat().st_size < 200:
+        bad.append(f"bytes={p.stat().st_size}<200")
     if bh < 18:
         bad.append(f"bh={bh}<18 (FILL-crush?)")
     if bw < 24:
         bad.append(f"bw={bw}<24")
     if not (1.1 <= aspect <= 2.4):
         bad.append(f"aspect={aspect:.2f}")
-    if bright < 180 or bright > 1200:
+    if bright < 180 or bright > 1400:
         bad.append(f"bright={bright}")
     # Edge: crushed FILL often leaves almost-square blob (aspect≈1.0) — already gated
     # Edge: all-near-white opaque square (no letter holes) → too many bright pixels
-    if bright > 900 and bh >= 40 and bw >= 40:
+    if bright > 1100 and bh >= 40 and bw >= 40:
         bad.append(f"near-solid blob bright={bright}")
     return {
         "bw": bw, "bh": bh, "aspect": aspect, "bright": bright, "bytes": p.stat().st_size

@@ -4,6 +4,9 @@
 NEVER-AGAIN: do not run these through FILL=0.82 shortcut normalize — that
 crushes letterforms. Write only via this script (or checked hand assets).
 
+Boot distortion (2026-12-18): thin SF strokes → Dock/HDMI shreds into a
+barcode. Render bold + 1px dilate so StatusIcon stays readable at 46–48px.
+
 Usage:
   python3 scripts/linux-postinstall/ps4-kb-tray-render-glyphs.py
   python3 … --out-dir assets/tray
@@ -16,12 +19,17 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 SIZE = 48
-MAX_EDGE = 36
+MAX_EDGE = 38
+# Match JWM tray fill — NEVER alpha-only glyphs (Dock StatusIcon shreds AA into
+# barcode / junk icons over HDMI). Opaque bg + white ink is the durable SoT.
+TRAY_BG = (41, 53, 59, 255)
+REPO = Path(__file__).resolve().parents[2]
 
 
 def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     # Prefer Apple SF (same family as tray clock). Never FILL-normalize the PNGs.
     cands = [
+        str(REPO / "assets/fonts/tray-clock/SFNS.ttf"),
         "/usr/local/share/fonts/ps4-tray-clock/SFNS.ttf",
         "/System/Library/Fonts/SFNS.ttf",
         "/System/Library/Fonts/SFNSMono.ttf",
@@ -42,8 +50,9 @@ def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 
 
 def render(text: str) -> Image.Image:
-    for fsize in range(34, 20, -1):
-        scale = 4
+    # 8× supersample + light stroke weight (no MaxFilter — that blockified SF)
+    for fsize in range(32, 20, -1):
+        scale = 8
         big = Image.new("L", (SIZE * scale, SIZE * scale), 0)
         dr = ImageDraw.Draw(big)
         font4 = _font(fsize * scale)
@@ -55,10 +64,13 @@ def render(text: str) -> Image.Image:
             continue
         x = (SIZE * scale - tw) // 2 - bbox[0]
         y = (SIZE * scale - th) // 2 - bbox[1]
-        dr.text((x, y), text, font=font4, fill=255)
+        # Light faux-bold (cardinal offsets only) for HDMI readability
+        for dx, dy in ((-scale // 8, 0), (scale // 8, 0), (0, 0)):
+            dr.text((x + dx, y + dy), text, font=font4, fill=255)
         small = big.resize((SIZE, SIZE), Image.LANCZOS)
-        small = small.point(lambda p: min(255, int(p * 1.15)) if p > 20 else 0)
-        return Image.merge(
+        small = small.point(lambda p: min(255, int(p * 1.1)) if p > 18 else 0)
+        out = Image.new("RGBA", (SIZE, SIZE), TRAY_BG)
+        ink = Image.merge(
             "RGBA",
             (
                 Image.new("L", (SIZE, SIZE), 255),
@@ -67,6 +79,11 @@ def render(text: str) -> Image.Image:
                 small,
             ),
         )
+        out.alpha_composite(ink)
+        # Flatten fully opaque (no residual alpha for Dock compositors)
+        flat = Image.new("RGBA", (SIZE, SIZE), TRAY_BG)
+        flat.paste(out, mask=out.split()[-1])
+        return flat.convert("RGBA")
     raise SystemExit(f"failed to fit glyph: {text}")
 
 
@@ -75,7 +92,7 @@ def main() -> int:
     ap.add_argument(
         "--out-dir",
         type=Path,
-        default=Path(__file__).resolve().parents[2] / "assets" / "tray",
+        default=REPO / "assets" / "tray",
     )
     args = ap.parse_args()
     out: Path = args.out_dir
@@ -86,7 +103,7 @@ def main() -> int:
     ua.save(out / "ps4-kb-tray-ua.png")
     en.save(out / "ps4-kb-tray.png")
     en.save(out / "ps4-lang-tray.png")
-    print(f"OK wrote EN/UA glyphs → {out}")
+    print(f"OK wrote bold EN/UA glyphs → {out}")
     return 0
 
 

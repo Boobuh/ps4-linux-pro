@@ -192,32 +192,35 @@ for n in "${ICON_NAMES[@]}"; do
     [[ -f "$d/$n" ]] && src="$d/$n" && break
   done
   [[ -n "$src" ]] || continue
-  # NEVER-AGAIN: refuse to freeze crushed EN/UA into golden (FILL-normalize leftovers)
+  # NEVER-AGAIN: refuse crushed EN/UA (shape SoT — bold solid PNGs may be <600B)
   case "$n" in
     ps4-kb-tray-en.png|ps4-kb-tray-ua.png|ps4-kb-tray.png|ps4-lang-tray.png)
       sz=$(wc -c <"$src" | tr -d ' ')
-      if [[ "$sz" -lt 600 ]]; then
-        echo "WARN: skip freeze tiny language glyph $src (${sz}B)" >&2
+      if [[ "$sz" -lt 200 ]]; then
+        echo "WARN: skip freeze empty language glyph $src (${sz}B)" >&2
         continue
       fi
       if ! python3 - "$src" <<'PY' 2>/dev/null
 import sys
 from PIL import Image
 im = Image.open(sys.argv[1]).convert("RGBA")
-xs = ys = []
 xs, ys = [], []
+bright = 0
 for y in range(im.height):
     for x in range(im.width):
         r, g, b, a = im.getpixel((x, y))
         if a > 40 and r + g + b > 180:
-            xs.append(x); ys.append(y)
+            xs.append(x); ys.append(y); bright += 1
 if not xs:
     raise SystemExit(1)
+bw = max(xs) - min(xs) + 1
 bh = max(ys) - min(ys) + 1
-raise SystemExit(0 if bh >= 18 else 1)
+aspect = bw / max(1, bh)
+ok = bh >= 18 and bw >= 24 and bright >= 180 and 1.15 <= aspect <= 2.6
+raise SystemExit(0 if ok else 1)
 PY
       then
-        echo "WARN: skip freeze crushed language glyph $src" >&2
+        echo "WARN: skip freeze crushed language glyph $src (bad shape)" >&2
         continue
       fi
       ;;

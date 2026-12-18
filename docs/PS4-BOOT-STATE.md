@@ -88,6 +88,8 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | USB `authorized` toggle / reckless xHCI unbind on live host | `xhci_aeolia` HC died; KB/mouse gone until **power-hold** |
 | Forever/DXVK `amdgpu_job_timedout` left running | Xorg+jwm still “up” but `xset` hangs → KB/mouse dead; ensure skipped on pgrep-only (2026-12-18) |
 | Forever black client then hard freeze | `amdgpu_job_timedout` ring gfx / `Wow.exe` `dxvk-submit` → X wedge / SSH refused / power-hold. 2026-12-18: ACO **and** LLVM both hang after Dx11 create+present; Wine vdesk made UI worse (taskbar “wine”, no in-game cursor); `DXVK_CONFIG` env ignored (still 5 compiler threads — need `dxvk.conf`) |
+| `llvm11-libs` overwriting `llvm-libs-git` libLLVM | mesa-git dri fails `AtomicCmpXchgInst`/`AtomicRMWInst` old ctors → AIGLX swrast fail → **no GLX** → Wine `eglChooseConfig`/no window (Forever headless). Fix: `/usr/local/lib/libllvm_oldctor.so` + Xorg `LD_PRELOAD` in `ps4-desktop-launch.sh` (2026-12-18). Sidecar Mesa on `LD_LIBRARY_PATH` also breaks winex11 EGL — Vulkan-only path |
+| Soft-kill Xorg/jwm mid-session to restore GLX | 2026-12-18: after shim install + `ps4-desktop-launch` recycle, host went unreachable (no ping/SSH) — treat as freeze-class until proven safe |
 | Soft `systemctl reboot` when rootfs/`reboot.target` I/O-broken | Access denied / unit error — need power-hold to Orbis |
 | `/usr/local/sbin/ps4-orbis-reboot.sh` EIO on sick `loop0` | Script unreadable on dying Arch.img — **scp helper → `/tmp` then `sudo bash /tmp/ps4-orbis-reboot.sh`** (sysrq `b`; proven 2026-12-18). See `.cursor/rules/ps4-orbis-reboot-sick-rootfs.mdc` |
 | Trust Mac FTP `/data` health alone | Dual-slot lie; heal uses `/user` when present |
