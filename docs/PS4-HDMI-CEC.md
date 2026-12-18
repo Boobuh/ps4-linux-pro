@@ -50,7 +50,8 @@ Gladius DP ──► MN864729 (DP→HDMI) ──► HDMI plug (+ CEC wire)
 | Probe | `scripts/linux-postinstall/ps4-hdmi-cec-probe.sh` → `CEC_USERSPACE=yes` |
 | ICC bus | **`i2c-0` = `icc`**. Driver binds **0x3d**; dmesg `MN864729 CEC` RX idle zeros |
 | RO dump (2026-12-18) | RX `0x61–69` idle `0`; window `0x50–0x5f` / `0x80` / `0x8d` / `0x8f=0x01` non-zero — map not decoded |
-| TV Sync | **Not proven** — `tx_mode=2` / old `tx_hw=1` kick **wedged console** (power-hold). Default **`tx_mode=0`** soft-NACK. Helper: `ps4-cec-tv-switch.sh` (hard timeouts, no `--playback`) |
+| TV Sync | **Not proven on wire.** 2026-12-18: **`tx_mode=1` fill-only** ran Image View On / Active Source **without D-state** (LA still “Not Allocated”). Any **`tx_mode=2` / kick** (incl. candidates `0x58`/`0x80`/…) still **wedges ICC** → SSH dies until power-hold. Default **`tx_mode=0`**. |
+| Helpers | `ps4-cec-tv-switch.sh`, `ps4-cec-tx-fill-probe.sh` (fill-only; never kick) |
 | Recovery today | `ps4-hdmi-mode-bounce.sh` (720p↔1080p) — never ask to unplug |
 | Driver | `vendor/ps4-mn864729-cec/` — RX poll (f0f) + **async** TX workqueue; `tx_mode` 0/1/2 |
 | Build gates | `check-ps4-cec-prebuild.sh` → Docker `build-neocine-mts-cec.sh` → `CLEAN_ps4_cec=1` / `CLEAN_ps4_tree=1` / `NOUNUSED_OK` |

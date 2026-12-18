@@ -26,7 +26,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | GoldHEN FTP on Orbis | `10.0.1.7:2121` (IP can move); push scripts to `/data/linux/boot/` |
 | Arch SSH after Boot | Wi‑Fi `psxita@10.0.1.11` and/or LAN `psxita@10.0.1.7` (`eth0`) when up |
 | Built-in Baikal LAN (`ps4_gbe`) | Kernel **`5.4.247-neocine-1.1-mts`** (and `-mts-cec`) binds `104d:90d8` → `eth0`; NM `ps4-ethernet`; proven 2026-12-17 |
-| HDMI-CEC adapter (`ps4_cec`) | Kernel **`5.4.247-neocine-1.1-mts-cec`** + modules → **`/dev/cec0`** @ ICC `0x3d` (2026-12-18). **TX kick wedged console** once — default `tx_hw=0`; use `ps4-cec-tv-switch.sh` only with timeouts |
+| HDMI-CEC adapter (`ps4_cec`) | Kernel **`5.4.247-neocine-1.1-mts-cec`** + modules → **`/dev/cec0`** @ ICC `0x3d` (2026-12-18). **`tx_mode=1` fill-only OK**; **any kick/`tx_mode=2` wedges ICC** — default soft; see `docs/PS4-HDMI-CEC.md` |
 | `/ps4hdd` full RW | Explicit `rw` mount + `ps4-ensure-ps4hdd-rw.sh`; overwrite-existing on dirty UFS CG (2026-12-17) |
 | Bootargs without legacy cgroup cmdline | PKG path; no `unified_cgroup_hierarchy=0` |
 | Early + post-UFS boot watchdog handoff | Busybox `sleep`, durable cancel, no WD across `switch_root` |
@@ -55,6 +55,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Tray Fluent + gothic clock + EN Dock | Segoe Fluent shortcut PNGs; mid-tray `ps4-tray-clock` (Yeseva One 21, locale from `/etc/locale.conf`); language StatusIcon re-embeds after jwm restart. Golden freeze `assets/psxitarch-safe-default/` + `restoration-example-hdmi.png` (2026-12-18 Lightshot) |
 | Correct time + seconds | `Europe/Kyiv` + `systemd-timesyncd` (pool.ntp.org / Cloudflare); overlay clock `%A %d %B %Y %H:%M:%S` (2026-12-18) |
 | Clock viewable ≠ pgrep | Mid-tray datetime must be X `IsViewable` (≥200×24). Unmapped zombie PID held flock → empty Spacer while golden heal said OK. `ensure_tray_clock` / wrapper / desktop-ensure restart unmapped; `check-tray-clock-viewable.sh` (2026-12-18 Lightshot after forced-unmap heal) |
+| Clock font customizable | Default **SF Pro Text Regular 17** (Apple SFNS); `~/.config/ps4/tray-clock.conf` + `ps4-tray-clock-font.sh set/list` — live poll ~2s (2026-12-18 Lightshot) |
 | Fast desktop-prep (stamp-skip) | `ps4-boot-opt.sh` + `run_once` enables; early X/jwm launch; `ntpdate` **masked**, `NetworkManager-wait-online` **disabled**; stamps under `/ps4hdd/system/boot/ps4-enable-stamps/` (2026-12-16) |
 | Wine runners on disk | `~/Games/runners/wine-11.23-staging-amd64` + Wine-GE tree present (install path for Windows apps) |
 | **Battle.net launcher under Wine** | 2026-12-17 Lightshot: full UI (WoW Forever / Play / friends). Needs `wine explorer /desktop=BattleNet,…`, `ps4-run-heavy` **nice/ionice fallback** (user systemd scope fails), soft-GL (`GALLIUM_DRIVER=llvmpipe`). Cold start can look blank ~30–60s while CEF GPU process AVs then falls back |

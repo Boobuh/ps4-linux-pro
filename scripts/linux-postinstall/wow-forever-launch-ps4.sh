@@ -40,20 +40,15 @@ _mesa_lib=
 [[ -f "$MESA_PS4/lib64/libvulkan_radeon.so" ]] && _mesa_lib=$MESA_PS4/lib64
 [[ -f "$MESA_PS4/lib/libvulkan_radeon.so" ]] && _mesa_lib=$MESA_PS4/lib
 if [[ -n "$_mesa_lib" ]]; then
-  # Vulkan ICD is absolute; keep sidecar first for libvulkan_radeon deps.
-  # Do NOT point LIBGL_DRIVERS_PATH at sidecar-only — Wine EGL/GLX still needs
-  # system /usr/lib/dri (swrast fallback). Sidecar dri has radeonsi only.
-  export LD_LIBRARY_PATH="${_mesa_lib}:${LD_LIBRARY_PATH:-}"
-  _dri_sidecar=
-  for _dri in "$_mesa_lib/dri" "$MESA_PS4/lib/dri" "$MESA_PS4/lib64/dri"; do
-    [[ -d "$_dri" ]] && _dri_sidecar=$_dri && break
-  done
-  export LIBGL_DRIVERS_PATH="${_dri_sidecar:+$_dri_sidecar:}/usr/lib/dri${LIBGL_DRIVERS_PATH:+:$LIBGL_DRIVERS_PATH}"
+  # Vulkan ICD only — do NOT prepend sidecar (or its Ubuntu libLLVM) onto
+  # LD_LIBRARY_PATH: that breaks system /usr/lib/dri (Wine EGL/GLX).
+  # libvulkan_radeon.so must carry RPATH=$ORIGIN next to its private libLLVM.
   if [[ -f "$MESA_PS4/share/vulkan/icd.d/radeon_icd.x86_64.json" ]]; then
     export VK_ICD_FILENAMES="$MESA_PS4/share/vulkan/icd.d/radeon_icd.x86_64.json"
   fi
-  echo "mesa-sidecar=$MESA_PS4 lib=$_mesa_lib dri=$LIBGL_DRIVERS_PATH"
-  unset _mesa_lib _dri _dri_sidecar
+  unset LIBGL_DRIVERS_PATH
+  echo "mesa-sidecar=$MESA_PS4 (VK_ICD only, system GL)"
+  unset _mesa_lib _dri _vk_lib
 fi
 # Prefer RADV ICD over llvmpipe
 export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/radeon_icd.x86_64.json}"

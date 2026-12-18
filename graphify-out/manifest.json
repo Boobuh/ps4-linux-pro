@@ -1888,9 +1888,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-tray-clock.py": {
-    "mtime": 1797574015.0631592,
-    "seen": 1797574111.351944,
-    "ast_hash": "5dd609bbd24be3bf520cc4be05e68567",
+    "mtime": 1797578064.8795493,
+    "seen": 1797578123.223425,
+    "ast_hash": "ac65d38e1bdc9459e6357f8d1b3981d7",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-tray-clock.sh": {
@@ -1960,9 +1960,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-STATE.md": {
-    "mtime": 1797574539.2491724,
-    "seen": 1797574542.6314251,
-    "ast_hash": "25fe75d453324a16996c72b6a35d33fa",
+    "mtime": 1797578120.2531104,
+    "seen": 1797578123.223532,
+    "ast_hash": "633c0b851df415840c39aa4cad601b8e",
     "semantic_hash": ""
   },
   "docs/PS4-HOMEBREW-LOADER-PATTERNS.md": {
@@ -2392,9 +2392,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-launch-ps4.sh": {
-    "mtime": 1797577915.254698,
-    "seen": 1797577942.379953,
-    "ast_hash": "05748caf8492637a95f1a3208e004749",
+    "mtime": 1797578035.038008,
+    "seen": 1797578123.223459,
+    "ast_hash": "5e7c905763775395449475e192a35bd7",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-potato-config.sh": {
@@ -2638,9 +2638,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-tray-clock.py": {
-    "mtime": 1797574070.4604414,
-    "seen": 1797574111.3517911,
-    "ast_hash": "5dd609bbd24be3bf520cc4be05e68567",
+    "mtime": 1797578119.768518,
+    "seen": 1797578123.223291,
+    "ast_hash": "ac65d38e1bdc9459e6357f8d1b3981d7",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-tray-jwmrc-sot.py": {
@@ -2737,6 +2737,12 @@
     "mtime": 1797576327.4507573,
     "seen": 1797577942.379852,
     "ast_hash": "bc8e70ab85b3698ddcfe638b219ea128",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/ps4-tray-clock-font.sh": {
+    "mtime": 1797578111.697222,
+    "seen": 1797578123.223424,
+    "ast_hash": "70da36081993068ed12c3f4e91034fcb",
     "semantic_hash": ""
   }
 }

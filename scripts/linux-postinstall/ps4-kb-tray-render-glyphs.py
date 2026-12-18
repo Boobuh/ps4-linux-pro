@@ -20,11 +20,16 @@ MAX_EDGE = 36
 
 
 def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    # Prefer Apple SF (same family as tray clock). Never FILL-normalize the PNGs.
     cands = [
-        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/usr/local/share/fonts/ps4-tray-clock/SFNS.ttf",
+        "/System/Library/Fonts/SFNS.ttf",
+        "/System/Library/Fonts/SFNSMono.ttf",
+        str(Path.home() / "Library/Fonts/SF-Pro-Text-Bold.otf"),
+        str(Path.home() / "Library/Fonts/SF-Pro-Text-Regular.otf"),
         "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
         "/usr/share/fonts/TTF/DejaVuSans.ttf",
     ]
     for p in cands:

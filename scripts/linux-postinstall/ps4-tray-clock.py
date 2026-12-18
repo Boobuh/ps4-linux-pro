@@ -7,6 +7,9 @@ and updates text in-place; JWM tray stays static.
 
 Weekday/month names follow the *system* language (LANG /etc/locale.conf via
 lang-config) — not a hard-coded Ukrainian locale. Keyboard EN↔UA is unrelated.
+
+Font: default Apple-style (SF Pro Text / .SF NS), fully customizable via
+~/.config/ps4/tray-clock.conf — see ps4-tray-clock-font.sh.
 """
 from __future__ import annotations
 
@@ -26,15 +29,34 @@ from gi.repository import Gdk, GLib, Gtk, Pango
 # Match TrayStyle (safe-default jwmrc)
 BG = "#29353B"
 FG = "#FFFFFF"
-# Visual SoT: tmp/ps4-hdmi-tray-check.png — gothic Yeseva One 21; language from locale.
-FONT = "Yeseva One 21"
 FMT = "%A  %d %B %Y   %H:%M:%S"
 TRAY_H = 48
 PAD_X = 16
-MAX_W = 560
+MAX_W = 640
 MIN_W = 280
-# Re-read /etc/locale.conf periodically so lang-config takes effect without reboot.
+# Re-read locale + font config periodically (manual switch without restart).
 LOCALE_POLL_S = 5
+FONT_POLL_S = 2
+
+# Default: Apple system UI look. Fallbacks if SF not installed yet.
+DEFAULT_FAMILY = "SF Pro Text"
+DEFAULT_SIZE = 17
+FAMILY_FALLBACKS = (
+    "SF Pro Text",
+    "SF Pro Display",
+    ".SF NS",
+    "SF NS Text",
+    "Helvetica Neue",
+    "Yeseva One",
+    "Cantarell",
+    "Sans",
+)
+
+CONF_CANDIDATES = (
+    os.environ.get("PS4_TRAY_CLOCK_CONF") or "",
+    str(Path.home() / ".config/ps4/tray-clock.conf"),
+    "/usr/local/share/ps4/tray-clock.conf",
+)
 
 
 def _read_locale_conf() -> str | None:
@@ -67,7 +89,6 @@ def apply_system_time_locale() -> str:
     conf = _read_locale_conf()
     if conf and conf not in candidates:
         candidates.append(conf)
-    # Expand bare xx_YY → xx_YY.UTF-8
     expanded: list[str] = []
     for c in candidates:
         expanded.append(c)
@@ -88,6 +109,89 @@ def apply_system_time_locale() -> str:
     if last_err:
         print(f"ps4-tray-clock: locale fallback C ({last_err})", file=sys.stderr)
     return "C"
+
+
+def _conf_paths() -> list[Path]:
+    out: list[Path] = []
+    for c in CONF_CANDIDATES:
+        c = (c or "").strip()
+        if c:
+            out.append(Path(c))
+    return out
+
+
+def read_font_conf() -> dict[str, str]:
+    """Parse tray-clock.conf (KEY=value). Env overrides: PS4_TRAY_CLOCK_FONT / SIZE."""
+    cfg: dict[str, str] = {}
+    for p in _conf_paths():
+        if not p.is_file():
+            continue
+        try:
+            for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, _, v = line.partition("=")
+                cfg[k.strip().lower()] = v.strip().strip('"').strip("'")
+        except OSError:
+            continue
+        break  # first existing file wins
+    # Env wins over file
+    if os.environ.get("PS4_TRAY_CLOCK_PANGO"):
+        cfg["pango"] = os.environ["PS4_TRAY_CLOCK_PANGO"].strip()
+    if os.environ.get("PS4_TRAY_CLOCK_FONT"):
+        cfg["family"] = os.environ["PS4_TRAY_CLOCK_FONT"].strip()
+    if os.environ.get("PS4_TRAY_CLOCK_SIZE"):
+        cfg["size"] = os.environ["PS4_TRAY_CLOCK_SIZE"].strip()
+    return cfg
+
+
+def _family_installed(family: str) -> bool:
+    fam = (family or "").strip()
+    if not fam:
+        return False
+    try:
+        out = subprocess.check_output(
+            ["fc-list", f":family={fam}", "family"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+        )
+        return bool(out.strip())
+    except (OSError, subprocess.SubprocessError):
+        # Fallback: ask Pango
+        try:
+            desc = Pango.FontDescription(f"{fam} 12")
+            return bool(desc.get_family())
+        except Exception:
+            return False
+
+
+def resolve_font_description(cfg: dict[str, str] | None = None) -> tuple[str, str]:
+    """Return (pango_string, source_note)."""
+    cfg = cfg if cfg is not None else read_font_conf()
+    pango = (cfg.get("pango") or "").strip()
+    if pango:
+        return pango, "pango"
+
+    family = (cfg.get("family") or cfg.get("font") or DEFAULT_FAMILY).strip()
+    try:
+        size = int(float(cfg.get("size") or DEFAULT_SIZE))
+    except ValueError:
+        size = DEFAULT_SIZE
+    size = max(10, min(36, size))
+
+    # Prefer configured family if installed; else walk Apple → gothic → sans
+    order: list[str] = []
+    for f in (family, *FAMILY_FALLBACKS):
+        if f and f not in order:
+            order.append(f)
+    chosen = order[-1]
+    for f in order:
+        if _family_installed(f):
+            chosen = f
+            break
+    return f"{chosen} {size}", f"family={chosen} size={size}"
 
 
 class TrayClock(Gtk.Window):
@@ -125,7 +229,8 @@ class TrayClock(Gtk.Window):
 
         self._label = Gtk.Label(label="")
         self._label.set_single_line_mode(True)
-        self._label.override_font(Pango.FontDescription(FONT))
+        self._font_key = ""
+        self._apply_font(force=True)
         self.add(self._label)
 
         self.connect("button-press-event", self._on_click)
@@ -142,9 +247,27 @@ class TrayClock(Gtk.Window):
         delay = max(50, 1000 - (int(time.time() * 1000) % 1000))
         GLib.timeout_add(delay, self._arm_second)
         GLib.timeout_add_seconds(LOCALE_POLL_S, self._poll_locale)
+        GLib.timeout_add_seconds(FONT_POLL_S, self._poll_font)
         # NEVER-AGAIN 2026-12-18: after reboot GTK can leave us IsUnmapped while
         # the process still holds the flock — datetime vanishes from the tray.
         GLib.timeout_add_seconds(3, self._ensure_mapped)
+
+    def _apply_font(self, force: bool = False) -> None:
+        pango, note = resolve_font_description()
+        if not force and pango == self._font_key:
+            return
+        self._font_key = pango
+        self._label.override_font(Pango.FontDescription(pango))
+        print(f"ps4-tray-clock: font → {pango} ({note})", file=sys.stderr)
+        # Force width recompute on next tick
+        self._label.set_text("")
+
+    def _poll_font(self) -> bool:
+        try:
+            self._apply_font(force=False)
+        except Exception as e:
+            print(f"ps4-tray-clock: font poll: {e}", file=sys.stderr)
+        return True
 
     def _on_map(self, *_args):
         self._place(max(self.get_allocated_width(), 420))
@@ -158,7 +281,6 @@ class TrayClock(Gtk.Window):
                 self.present()
                 self._place(max(self.get_allocated_width(), 420))
             else:
-                # Keep above tray in case something restacks us under
                 self.set_keep_above(True)
         except Exception as e:
             print(f"ps4-tray-clock: ensure_mapped: {e}", file=sys.stderr)
@@ -178,7 +300,6 @@ class TrayClock(Gtk.Window):
         name = apply_system_time_locale()
         if name != self._locale_name:
             self._locale_name = name
-            # Force redraw with new weekday/month names
             self._label.set_text("")
             self._tick()
         return True
