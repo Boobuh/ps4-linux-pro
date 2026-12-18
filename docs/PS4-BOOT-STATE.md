@@ -1,7 +1,7 @@
 # PS4 Baikal Pro — WORKS / BREAKS (live scoreboard)
 
 **Hardware:** Baikal Pro (`DG1307SML87IB`), neocine `5.4.247`.  
-**Last proven:** 2026-12-17 — kernel `5.4.247-neocine-1.1-mts` with `ps4_gbe` → **`eth0` UP `10.0.1.7`**; `/ps4hdd` remounted full RW (`PS4HDD_RW_OK`). Prior: Arch Wi‑Fi SSH, Lightshot, desktop/start menu. **Bravia / no-signal recovery = 720p↔1080p mode bounce only** — never ask for physical HDMI unplug (2026-12-18).
+**Last proven:** 2026-12-18 — kernel `5.4.247-neocine-1.1-mts-cec` with `/dev/cec0` (`ps4_cec` @ ICC `0x3d`); prior LAN proof 2026-12-17 `5.4.247-neocine-1.1-mts` + `ps4_gbe` → **`eth0` UP**. Arch Wi‑Fi SSH, Lightshot, desktop/start menu. **Bravia / no-signal recovery = 720p↔1080p mode bounce only** — never ask for physical HDMI unplug. TV Bravia Sync TX still unproven (LA/phys-addr).
 
 **2026-12-16 21:29 (user-confirmed TV picture):** After a Bravia switch + TV reboot the TV stayed black with `edid_bytes=0`. Recovered by a 1920x1080 → 1280x720 → 1920x1080 `xrandr` mode bounce (after one HPD cycle and a `force=on` 3s test had not helped). The 720p step logged `clock recovery failed` at 21:28:51–54 and the link then came back `Good`. Guard `ps4-hdmi-guard` is **stopped + masked** (`/etc/systemd/system/ps4-hdmi-guard.service` → `/dev/null`); watchdog no longer starts it. HDMI connect/disconnect now logged to `/var/log/ps4-hdmi-events.log`. Open: Battle.net window had unpainted strips and tray order looked different after recovery (not yet fixed). **Space+Enter** (either order, no key grab) runs that same one-shot bounce via `ps4-hdmi-space-enter.service` (2026-12-16 21:39). Ctrl+Space remains the layout toggle.
 
@@ -25,7 +25,8 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Bluetooth daemon + white tray button | `bluetooth.service` + `ps4-blueman-backend.sh` + JWM `TrayButton` → `ps4-bluetooth-gui` |
 | GoldHEN FTP on Orbis | `10.0.1.7:2121` (IP can move); push scripts to `/data/linux/boot/` |
 | Arch SSH after Boot | Wi‑Fi `psxita@10.0.1.11` and/or LAN `psxita@10.0.1.7` (`eth0`) when up |
-| Built-in Baikal LAN (`ps4_gbe`) | Kernel **`5.4.247-neocine-1.1-mts`** binds `104d:90d8` → `eth0`; NM `ps4-ethernet`; proven 2026-12-17 |
+| Built-in Baikal LAN (`ps4_gbe`) | Kernel **`5.4.247-neocine-1.1-mts`** (and `-mts-cec`) binds `104d:90d8` → `eth0`; NM `ps4-ethernet`; proven 2026-12-17 |
+| HDMI-CEC adapter (`ps4_cec`) | Kernel **`5.4.247-neocine-1.1-mts-cec`** + `cec.ko`/`ps4-cec.ko` → **`/dev/cec0`**, bound ICC `i2c-0` @ `0x3d`, MN864729 probe OK (2026-12-18). Bravia Sync TX/Active Source **not** proven yet |
 | `/ps4hdd` full RW | Explicit `rw` mount + `ps4-ensure-ps4hdd-rw.sh`; overwrite-existing on dirty UFS CG (2026-12-17) |
 | Bootargs without legacy cgroup cmdline | PKG path; no `unified_cgroup_hierarchy=0` |
 | Early + post-UFS boot watchdog handoff | Busybox `sleep`, durable cancel, no WD across `switch_root` |
@@ -94,7 +95,8 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | **Native WoW / Battle.net on Linux** | No official Linux client; Wine path only |
 | Battle.net without Wine virtual desktop | Window stays **IsUnMapped** / 113×2 — looks like “not opening” on JWM (fixed via `explorer /desktop=BattleNet`) |
 | Battle.net Agent hammering rootfs | 2026-12-16 21:47: `EXT4-fs error (loop0)` + UFS inode read fail while Agent/explorer wrote heavily — stop Wine if rootfs goes EIO |
-| Bravia Sync auto-heal without CEC | No `cec` module on disk and no `/dev/cec`. HPD stays `connected` across a PS5 input switch (watcher 21:32–21:33, no kernel event). DDC on `i2c-1` (connector `ddc`) address `0x50` returns ENXIO — the TV does not answer EDID. ELD stays `monitor_present=1` with empty name / id 0 (2026-12-16). Userspace CEC alone cannot close this gap — see **Orbis vs Linux HDMI** below |
+| Bravia Sync auto-heal / TV control | `/dev/cec0` now exists on `-mts-cec` after loading modules (2026-12-18), but **phys addr stays `f.f.f.f`**, LA not allocated, and a `cec-ctl` TX attempt hung — do not claim Sync. HPD can stay `connected` across a PS5 input switch with empty EDID/ELD (2026-12-16). Bounce remains the hard recovery — see **Orbis vs Linux HDMI** below |
+| Orbis app “Kernel bad size” on CEC bzImage | Active `bzImage` 7.8 MiB (`-mts-cec`) failed the hard **8 MiB** floor before catalog (empty HTTPS URL → “re-download” noop). Fixed in PKG **0.7.213** (catalog-first); restore proven `mts` 9.1 MiB if slots desync (2026-12-18) |
 
 ---
 
@@ -105,15 +107,15 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Layer | Orbis (stock) | Linux (neocine Baikal / amdgpu) |
 |-------|---------------|----------------------------------|
 | HDMI video | MN864729 → TV | Same silicon; DRM/`amdgpu` modeset |
-| Bravia Sync / Device Link | **CEC** via southbridge/EMC + HDMI bridge | **No** `/dev/cec*`, no loaded `cec` adapter for MN864729 |
+| Bravia Sync / Device Link | **CEC** via southbridge/EMC + HDMI bridge | **`/dev/cec0`** via `ps4_cec` on `-mts-cec` (2026-12-18); Sync TX still unproven |
 | Link recovery after input switch | CEC + OS link management | **720p ↔ 1080p mode-bounce** (`ps4-hdmi-mode-bounce.sh`) — **never** ask to unplug HDMI |
 | Forbidden “heal” | n/a | Continuous HPD / `force` off→on loops → `clock recovery failed` until bounce |
 
-### Why Linux cannot Sync today
+### Why Linux Sync is still incomplete
 
-1. **No CEC character device** on proven Baikal boots (`ls /dev/cec*` empty; BREAKS row 2026-12-16).
-2. **amdgpu DP-CEC** (where present on PC) is not the PS4 MN864729/ICC path — installing `cec-utils` alone does nothing useful.
-3. Historic **f0f / Orbis CEC** talks southbridge/EMC, not a Linux V4L2 CEC adapter userspace can open.
+1. **Adapter present, link protocol not** — `/dev/cec0` works on `-mts-cec` after `insmod` (2026-12-18); TV Active Source / LA claim not proven (TX hung once).
+2. **amdgpu DP-CEC** is not the PS4 MN864729/ICC path — `cec-utils` alone never was enough.
+3. Historic **f0f / Orbis CEC** talks southbridge/EMC; Linux now drives the same I2C map via `ps4_cec`, but the TX register map is still heuristic.
 4. After a PS5/other-input switch, **HPD often stays `connected`** while the Bravia stops clocking the PS4 lane — DRM thinks the cable is fine; only bounce re-trains.
 
 ### Feasibility ladder (nothing impossible — ordered)
@@ -122,15 +124,15 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 |------|------|--------|
 | A | Mode-bounce recovery (Space+Enter / `ps4-hdmi-mode-bounce.sh`) | **Works** — current SoT |
 | B | Probe `/dev/cec*` + ICC `i2c` + ELD | `scripts/linux-postinstall/ps4-hdmi-cec-probe.sh` |
-| C | Kernel: `ps4_cec` on MN864729 via ICC I2C (same pipeline as `ps4_gbe`) | **bzImage built** 2026-12-18 (`-neocine-1.1-mts-cec` + `cec-mod/*.ko`) — **not on console yet**; see `docs/PS4-HDMI-CEC.md` |
-| D | Userspace: `cec-ctl` Active Source / Image View On after link-up | Blocked on working C |
+| C | Kernel: `ps4_cec` on MN864729 via ICC I2C (same pipeline as `ps4_gbe`) | **Live** 2026-12-18: `-mts-cec` + `/dev/cec0` bound `icc` `0x3d` — see `docs/PS4-HDMI-CEC.md` |
+| D | Userspace: `cec-ctl` Active Source / Image View On after link-up | **Open** — phys addr / LA / TX ACK still heuristic |
 | E | Optional: soft “input changed” heuristics (ELD/monitor_name flip) → bounce | Partial; bounce remains the hard recovery |
 
 **LAN precedent (2026-12-17):** stock neocine had no `eth0` → vendored `ps4_gbe` into feeRnt tree → `5.4.247-neocine-1.1-mts`. CEC is the same class of work: neocine already has `ps4_bridge` + `drivers/ps4/icc/i2c.c` (adapter **`icc`**); we still need a `cec_adapter` that drives MN864729 CEC regs (f0f map) and a rebuilt bzImage.
 
-**Verdict:** Seamless Sync is achievable **after** `/dev/cec0` TX/RX works. Until then bounce is the product behavior; do not chase HPD spam or cable unplug.
+**Verdict:** `/dev/cec0` exists; seamless Sync still needs proven TX/LA. Bounce remains product recovery; do not chase HPD spam or cable unplug.
 
-**Probe evidence 2026-12-18 (Arch `5.4.247-neocine-1.1-mts`, SSH `10.0.1.7`):** no `/dev/cec*`; HDMI-A-1 `connected`/`enabled`, `force=unspecified`, `edid_bytes=0`; ELD `monitor_present=1` empty name; **`i2c-0` name=`icc`** (plus AMDGPU bit-busses + `card0-HDMI-A-1`). `cec-ctl` binary present but no device. See `tmp/ps4-hdmi-cec-probe.txt`.
+**Probe evidence 2026-12-18 (Arch `5.4.247-neocine-1.1-mts-cec`, SSH `10.0.1.11`):** after `insmod cec` + `ps4-cec` → **`/dev/cec0`**; dmesg `MN864729 CEC … @0x3d` + `bound to icc 0x3d`; `cec-ctl` shows TX caps, phys `f.f.f.f`. Earlier same day on stock `-mts`: no `/dev/cec*`, ICC `i2c-0` ACK at `0x3d`. See `docs/PS4-HDMI-CEC.md`.
 
 ---
 

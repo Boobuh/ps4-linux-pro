@@ -1,0 +1,11 @@
+config PS4_CEC
+	tristate "Sony PS4 MN864729 HDMI CEC (Baikal/Belize)"
+	depends on CEC_CORE && I2C
+	help
+	  HDMI-CEC adapter for the Panasonic MN864729 bridge on PS4 Pro
+	  (Baikal), using the southbridge ICC I2C path (adapter name "icc").
+
+	  Without this, Linux has no /dev/cec* and Bravia Sync / Device Link
+	  cannot be driven from userspace. Picture still works via ps4_bridge.
+
+	  Say Y or M if you want cec-ctl Active Source / Image View On.

@@ -108,11 +108,7 @@ if [ "$MODE" = "logs" ]; then
 	fi
 	sysw /proc/sys/kernel/printk "1 4 1 7"
 	dmesg -n 1 2>/dev/null || true
-	# After switch_root: one continuity line (initramfs /bin is gone; use Arch copy)
-	if [ ! -f /run/ps4-arch-blog-hello ] && [ -n "$_blog" ]; then
-		PS4_BLOG_STAGE=desktop "$_blog" info "Arch root — unified logger continues" 2>/dev/null || true
-		touch /run/ps4-arch-blog-hello 2>/dev/null || true
-	fi
+	# Continuity line is inside continue-logs (idempotent via /run/ps4-arch-blog-hello)
 	exit 0
 fi
 

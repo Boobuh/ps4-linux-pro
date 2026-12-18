@@ -134,6 +134,69 @@ fix_dual_net_files_only() {
   systemctl enable ps4-dual-net.service 2>/dev/null || true
 }
 
+fix_dev_null_mode() {
+  # NEVER-AGAIN 2026-12-18: /dev/null as 644 → every `>/dev/null` Permission denied
+  # (profile.d, scripts) → looks like freeze + eternity boot.
+  echo "-- /dev/null must be crw-rw-rw- (1,3)"
+  if [[ ! -c /dev/null ]]; then
+    rm -f /dev/null 2>/dev/null || true
+    mknod -m 666 /dev/null c 1 3 2>/dev/null || true
+  else
+    chmod 666 /dev/null 2>/dev/null || true
+  fi
+  chown root:root /dev/null 2>/dev/null || true
+}
+
+fix_systemd_unit_modes() {
+  # NEVER-AGAIN 2026-12-18: umask 000 → unit files 666/777 → PID1 paints
+  # "Configuration file … world-writable/executable" on HDMI (breaks LOGGER-ONLY).
+  echo "-- systemd unit modes 0644 (no world-writable / no +x on units)"
+  shopt -s nullglob
+  for f in /etc/systemd/system/ps4-*.service /etc/systemd/system/ps4-*.timer \
+           /etc/systemd/system/ps4-*.service.d/*.conf; do
+    [[ -f "$f" && ! -L "$f" ]] || continue
+    chmod 644 "$f" 2>/dev/null || true
+  done
+  shopt -u nullglob
+}
+
+fix_hdmi_unit_no_cycle() {
+  # After=graphical + WantedBy=multi-user → ordering cycle (jobs deleted).
+  echo "-- HDMI stay-on/bounce/bravia: After=prep, no graphical cycle"
+  for u in ps4-display-stay-on ps4-hdmi-bounce-once ps4-hdmi-bravia-heal; do
+    f=/etc/systemd/system/${u}.service
+    [[ -f "$f" ]] || continue
+    if grep -q 'After=graphical.target' "$f" 2>/dev/null; then
+      sed -i 's/^After=graphical.target.*/After=ps4-desktop-prep.service multi-user.target/' "$f" 2>/dev/null || true
+      sed -i '/^Wants=graphical.target/d' "$f" 2>/dev/null || true
+      chmod 644 "$f" 2>/dev/null || true
+    fi
+  done
+}
+
+fix_systemd_logger_only_conf() {
+  # Kill raw PID1 "configuration file" / multi-user status on HDMI (LOGGER-ONLY).
+  echo "-- systemd Manager ShowStatus=no / LogTarget=journal"
+  mkdir -p /etc/systemd/system.conf.d
+  _src=
+  for _c in /ps4hdd/system/boot/ps4-logger-only.conf /data/linux/boot/ps4-logger-only.conf; do
+    [[ -f "$_c" ]] && _src=$_c && break
+  done
+  if [[ -n "$_src" ]]; then
+    cp -f "$_src" /etc/systemd/system.conf.d/ps4-logger-only.conf
+  else
+    cat >/etc/systemd/system.conf.d/ps4-logger-only.conf <<'SL'
+[Manager]
+ShowStatus=no
+LogLevel=warning
+LogTarget=journal
+DefaultStandardOutput=journal
+DefaultStandardError=journal
+SL
+  fi
+  chmod 644 /etc/systemd/system.conf.d/ps4-logger-only.conf 2>/dev/null || true
+}
+
 fix_regulatory_link_only() {
   # Wi‑Fi: cfg80211 "malformed or signature missing" when db/p7s absent or mismatched.
   # Prefer Arch wireless-regdb; else drop-in from /ps4hdd|/data boot (FTP-uploaded).
@@ -182,6 +245,7 @@ fix_journal_soft() {
 }
 
 # --- run (never touches live routing/NM profiles) ---
+fix_dev_null_mode
 fix_perms_quiet_conf
 fix_hidepid
 fix_steam_group
@@ -189,6 +253,9 @@ fix_samba_conf_only
 fix_pulse_polkit_dunst
 fix_dhcpcd_unit_file_only
 fix_dual_net_files_only
+fix_systemd_unit_modes
+fix_hdmi_unit_no_cycle
+fix_systemd_logger_only_conf
 fix_regulatory_link_only
 schedule_e2fsck_if_needed
 fix_journal_soft

@@ -28,20 +28,23 @@ static bool fileStat(const char *path, int64_t *outBytes) {
 }
 
 static bool kernelBytesValid(int64_t bytes) {
-  if (bytes < kKernelMinBytes) {
-    return false;
-  }
+  // Catalog first — curated entries may be under the generic 8 MiB floor
+  // (e.g. neocine-1.1-mts-cec ≈ 7.8 MiB). Rejecting before catalog made the
+  // app show "Kernel bad size — re-download" with nothing to download (empty URL).
   for (int i = 0; i < KernelCatalog::Count(); i++) {
     const KernelCatalogEntry &e = KernelCatalog::Entry(i);
     if (e.expectedBytes > 0 && bytes == e.expectedBytes) {
       return true;
     }
-    if (bytes >= e.minBytes && bytes <= e.maxBytes) {
+    if (e.minBytes > 0 && e.maxBytes > 0 && bytes >= e.minBytes && bytes <= e.maxBytes) {
       return true;
     }
   }
+  if (bytes < kKernelMinBytes) {
+    return false;
+  }
   // 6.x Aeolia/Belize feeRnt images are ~18 MB.
-  return bytes >= kKernelMinBytes && bytes <= 22'000'000;
+  return bytes <= 22'000'000;
 }
 
 } // namespace

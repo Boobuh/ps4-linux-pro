@@ -3,6 +3,9 @@ vendor/*
 # Keep Baikal MTS Ethernet driver (needed for LAN kernel rebuild)
 !vendor/ps4-mts-linux-driver/
 !vendor/ps4-mts-linux-driver/**
+# Keep MN864729 HDMI-CEC driver (neocine-1.1-mts-cec rebuild)
+!vendor/ps4-mn864729-cec/
+!vendor/ps4-mn864729-cec/**
 **/build/
 **/*.pkg
 **/pkg.gp4

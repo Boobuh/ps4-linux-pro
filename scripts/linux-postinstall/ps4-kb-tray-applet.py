@@ -92,12 +92,12 @@ class KbTray(Gtk.StatusIcon):
                 return 0.0
 
     def _on_size_changed(self, _icon, size: int) -> bool:
-        # JWM Dock reports a size — re-rasterize to that px so letters stay sharp.
-        size = int(size) if size and size > 0 else 48
-        size = max(24, min(64, size))
-        if size != self._icon_px:
-            self._icon_px = size
-            self._apply_icon(self._path)
+        # NEVER-AGAIN 2026-12-18: Dock reports tiny/odd sizes → stretch EN/UA
+        # into a vertical glitch bar. GTK scales for us if we return False —
+        # always re-apply a square pixbuf and return True (we handled size).
+        _ = size
+        self._icon_px = 48
+        self._apply_icon(self._path)
         return True
 
     def _apply_icon(self, path: str | None) -> None:
@@ -105,16 +105,33 @@ class KbTray(Gtk.StatusIcon):
             if path:
                 from gi.repository import GdkPixbuf
 
-                pb = GdkPixbuf.Pixbuf.new_from_file_at_size(
-                    path, self._icon_px, self._icon_px
-                )
+                # Load native, then scale uniformly into a square 48 canvas
+                # (preserves aspect; pads transparent — matches tray FILL=0.82).
+                src = GdkPixbuf.Pixbuf.new_from_file(path)
+                w, h = src.get_width(), src.get_height()
+                side = 48
+                if w <= 0 or h <= 0:
+                    raise ValueError("empty icon")
+                scale = min(side / float(w), side / float(h))
+                nw = max(1, int(round(w * scale)))
+                nh = max(1, int(round(h * scale)))
+                scaled = src.scale_simple(nw, nh, GdkPixbuf.InterpType.BILINEAR)
+                pb = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, side, side)
+                pb.fill(0x00000000)
+                ox = (side - nw) // 2
+                oy = (side - nh) // 2
+                scaled.copy_area(0, 0, nw, nh, pb, ox, oy)
+                self._icon_px = 48
                 self.set_from_pixbuf(pb)
             else:
                 self.set_from_icon_name("preferences-desktop-keyboard")
         except Exception:
             try:
                 if path:
-                    self.set_from_file(path)
+                    from gi.repository import GdkPixbuf
+
+                    pb = GdkPixbuf.Pixbuf.new_from_file_at_size(path, 48, 48)
+                    self.set_from_pixbuf(pb)
                 else:
                     self.set_from_icon_name("preferences-desktop-keyboard")
             except Exception:

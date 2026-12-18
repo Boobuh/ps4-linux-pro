@@ -415,10 +415,12 @@ EOF
 chmod 755 /usr/local/sbin/ps4-hdmi-bravia-heal.sh
 
 # Single stay-on loop via systemd (replaces multi jwm copies)
+# NEVER-AGAIN 2026-12-18: After=graphical.target + WantedBy=multi-user.target
+# creates an ordering cycle (graphical is after multi-user) → jobs deleted.
 cat >/etc/systemd/system/ps4-display-stay-on.service <<'EOF'
 [Unit]
 Description=PS4 Linux HDMI stay-on loop (DPMS off)
-After=graphical.target
+After=ps4-desktop-prep.service multi-user.target
 ConditionPathExists=/usr/local/sbin/ps4-display-stay-on.sh
 
 [Service]
@@ -430,11 +432,12 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 EOF
+chmod 644 /etc/systemd/system/ps4-display-stay-on.service
 
 cat >/etc/systemd/system/ps4-hdmi-guard.service <<'EOF'
 [Unit]
 Description=PS4 HDMI Bravia Sync guard (ELD + HPD cycle) — DO NOT ENABLE
-After=graphical.target sound.target
+After=ps4-desktop-prep.service sound.target
 ConditionPathExists=/usr/local/sbin/ps4-hdmi-guard.sh
 
 [Service]
@@ -447,11 +450,12 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 EOF
+chmod 644 /etc/systemd/system/ps4-hdmi-guard.service
 
 cat >/etc/systemd/system/ps4-hdmi-bravia-heal.service <<'EOF'
 [Unit]
 Description=PS4 HDMI Bravia soft-first heal (rare HPD)
-After=graphical.target ps4-display-stay-on.service
+After=ps4-desktop-prep.service ps4-display-stay-on.service
 ConditionPathExists=/usr/local/sbin/ps4-hdmi-bravia-heal.sh
 
 [Service]
@@ -463,16 +467,18 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 EOF
+chmod 644 /etc/systemd/system/ps4-hdmi-bravia-heal.service
 
 cat >/etc/systemd/system/ps4-display-watchdog.service <<'EOF'
 [Unit]
 Description=PS4 Linux HDMI stay-on tick + guard babysit
-After=graphical.target
+After=ps4-desktop-prep.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/ps4-display-watchdog.sh
 EOF
+chmod 644 /etc/systemd/system/ps4-display-watchdog.service
 
 cat >/etc/systemd/system/ps4-display-watchdog.timer <<'EOF'
 [Unit]

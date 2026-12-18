@@ -74,6 +74,7 @@ do
   case "$_hf" in
   *.service)
     cp -f "$_src" "/etc/systemd/system/$_hf" 2>/dev/null || true
+    chmod 644 "/etc/systemd/system/$_hf" 2>/dev/null || true
     ;;
   *)
     cp -f "$_src" "/usr/local/sbin/$_hf" 2>/dev/null || true
@@ -82,13 +83,16 @@ do
   esac
 done
 unset _hf _src
+# NEVER-AGAIN: umask 000 made unit files 666/777 → systemd console spam
+chmod 644 /etc/systemd/system/ps4-*.service /etc/systemd/system/ps4-*.timer 2>/dev/null || true
 # Boot-speed: never timeout 15 × N on the critical path (was ~52s).
 sctl() { systemctl "$@" 2>/dev/null || true; }
 # File-level speedups (skip systemctl when already done)
 [[ -L /etc/systemd/system/ntpdate.service ]] \
   || { sctl disable ntpdate.service; sctl mask ntpdate.service; }
-[[ -L /etc/systemd/system/NetworkManager-wait-online.service ]] \
-  || sctl disable NetworkManager-wait-online.service
+# 16s+ on blame — mask wait-online (SSH-safe; does not stop NM)
+sctl disable NetworkManager-wait-online.service
+sctl mask NetworkManager-wait-online.service
 
 # NEVER-AGAIN 2026-12-16: systemctl mask getty@tty* persists across reboot.
 # If desktop-launch then fails (I/O / VT), boot lands on kernel logs with no X and no login.
@@ -116,12 +120,18 @@ reclaim_fbcon() {
   echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
 }
 
-# Logs mode: reclaim HDMI text early
+# Logs mode: reclaim HDMI text early + keep LOGGER-ONLY until X/splash
 if grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null \
+	|| [[ -f /run/ps4-logger-only ]] \
 	|| [[ -f /ps4hdd/system/boot/ps4-no-boot-anim ]] \
 	|| grep -qiE '^(logs|log)$' /ps4hdd/system/boot/ps4-boot-display.txt 2>/dev/null; then
   reclaim_fbcon
   step "reclaimed fbcon (logs mode, no dummy)"
+  if [[ -x /usr/local/sbin/ps4-boot-log.sh ]]; then
+    /usr/local/sbin/ps4-boot-log.sh continue-logs >/dev/null 2>&1 || true
+  elif [[ -x /ps4hdd/system/boot/ps4-boot-log.sh ]]; then
+    /ps4hdd/system/boot/ps4-boot-log.sh continue-logs >/dev/null 2>&1 || true
+  fi
 fi
 
 # Kill splash hard — file-level first (avoid serial systemctl timeouts)

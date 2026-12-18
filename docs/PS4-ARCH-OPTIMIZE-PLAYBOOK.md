@@ -218,3 +218,4 @@ df -h / /ps4hdd
 | Date | Note |
 |------|------|
 | 2026-12-18 | Initial playbook from dionkill / feeRnt / rtyker / multiboot / hippie68 + this repo’s panic & freeze history. Prep for post–WoW-Forever-download optimize pass. |
+| 2026-12-18 | Parallel track: `-mts-cec` `/dev/cec0` adapter live (Sync TX still open); launcher 0.7.213 catalog-first bzImage size gate. |

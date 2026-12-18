@@ -45,6 +45,8 @@ FTP sync **must not** stomp logs mode with anim’s `quiet`/`fbcon=defer` (`cano
 5. **Geom:** ~240×67 + `fbcon=font:VGA8x16`.
 6. **Survive `/proc` umount + switch_root:** `/run/ps4-cmdline`, mirror logger into Arch, early quiet unit, `systemd.show_status=false systemd.log_target=journal udev.log_level=err`, Manager drop-in `ShowStatus=no`.
 7. **Never second Welcome/clear after switch_root** (`continue-logs` if `/run/ps4-dmesg-replayed` or `ps4-logger-only`) — re-replay caused black HDMI + apparent freeze on `pnp: PnP ACPI: disabled` (2026-12-18).
+8. **`/data` and `/user` bootargs must match** — Orbis prefers `/data/linux/boot/bootargs.txt`. Stale `/data` without `systemd.show_status=false` → raw “configuration file” / multi-user target lines on HDMI (not in SoT — PID1 console bypass). Sync always dual-writes; diverge is a NEVER-AGAIN.
+9. **Desktop cover:** X steals vt1 → splash bg **immediately** (before wallpaper helpers); logger continues until then.
 
 Contract: `bash scripts/check-logger-only.sh`.
 

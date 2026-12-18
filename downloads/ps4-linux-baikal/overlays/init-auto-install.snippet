@@ -436,6 +436,7 @@ RemainAfterExit=yes
 [Install]
 WantedBy=sysinit.target
 HUE
+		chmod 644 /newroot/etc/systemd/system/ps4-hush-console-early.service 2>/dev/null || true
 		ln -sf ../ps4-hush-console-early.service \
 			/newroot/etc/systemd/system/sysinit.target.wants/ps4-hush-console-early.service 2>/dev/null || true
 		cat >/newroot/etc/systemd/system/ps4-hush-console.service <<'HU'
@@ -453,6 +454,11 @@ WantedBy=multi-user.target
 HU
 		ln -sf ../ps4-hush-console.service \
 			/newroot/etc/systemd/system/multi-user.target.wants/ps4-hush-console.service 2>/dev/null || true
+		chmod 644 /newroot/etc/systemd/system/ps4-hush-console.service \
+			/newroot/etc/systemd/system/ps4-ensure-ttys.service \
+			/newroot/etc/systemd/system/ps4-hush-console-early.service \
+			/newroot/etc/systemd/system.conf.d/ps4-logger-only.conf 2>/dev/null || true
+
 		# LOGGER-ONLY: systemd Manager must not paint raw status on HDMI
 		ps4_ensure_dir /newroot/etc/systemd/system.conf.d
 		cat >/newroot/etc/systemd/system.conf.d/ps4-logger-only.conf <<'SL'
@@ -460,6 +466,8 @@ HU
 ShowStatus=no
 LogLevel=warning
 LogTarget=journal
+DefaultStandardOutput=journal
+DefaultStandardError=journal
 SL
 	fi
 	# profile.d backup so startx runs even if .bash_profile skipped

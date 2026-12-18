@@ -8,7 +8,7 @@
 | Wrong fix | Bind `sky2` / Arch packages | `cec-utils` alone / HPD `force` loops |
 | Real fix | Kernel driver on MTS silicon | Kernel **CEC adapter** on MN864729 |
 | How we ship | `neocine-1.1-mts` + `CONFIG_PS4_GBE` | Same tree → `neocine-1.1-mts-cec` (planned) + `CONFIG_PS4_CEC` |
-| Proven | **2026-12-17** `eth0` UP | Not yet — scaffold + probe only |
+| Proven | **2026-12-17** `eth0` UP | **2026-12-18** `/dev/cec0` on `-mts-cec` (adapter); TV Sync TX open |
 
 LAN succeeded because [Gcsman110/ps4-mts-linux-driver](https://github.com/Gcsman110/ps4-mts-linux-driver) already existed. CEC has **no** equivalent upstream driver — but neocine already talks to the same Panasonic bridge.
 
@@ -31,13 +31,15 @@ Gladius DP ──► MN864729 (DP→HDMI) ──► HDMI plug (+ CEC wire)
 
 | Item | State |
 |------|--------|
-| Live kernel | `5.4.247-neocine-1.1-mts` — picture OK; **no** `/dev/cec*` |
+| Live kernel | **`5.4.247-neocine-1.1-mts-cec`** (2026-12-18) — picture OK |
+| `/dev/cec0` | **Yes** after `insmod cec` + `ps4-cec` (modules under `/lib/modules/…/extra/`) |
+| Probe | `scripts/linux-postinstall/ps4-hdmi-cec-probe.sh` → `CEC_USERSPACE=yes` |
+| ICC bus | **`i2c-0` = `icc`**. Driver binds **0x3d**; dmesg `MN864729 CEC` RX idle zeros |
+| TV Sync | **Not proven** — phys addr `f.f.f.f`, LA not allocated; one `cec-ctl` TX hung (killed; SSH OK) |
 | Recovery today | `ps4-hdmi-mode-bounce.sh` (720p↔1080p) — never ask to unplug |
-| Probe (read-only) | `scripts/linux-postinstall/ps4-hdmi-cec-probe.sh` → `tmp/ps4-hdmi-cec-probe.txt` |
-| ICC bus | **`i2c-0` = `icc`** (2026-12-18). SMBus **0x3d** ACKs (f0f `0x7A>>1`); CEC regs read `0x00` (idle/empty). `0x10`/`0x50` EIO |
 | Driver | `vendor/ps4-mn864729-cec/` — RX poll (f0f 0x61–63) + TX via writable 0x50 window (module params) |
-| Built (Mac) | **2026-12-18** clean rebuild: `bzImage-neocine-1.1-mts-cec` + `cec-mod/{cec,ps4-cec}.ko` — `CFLAGS_ps4-cec.o += -Werror`, `CLEAN_ps4_cec=1`, `check-ps4-cec-build.sh` OK — **not flashed yet** |
-| Build | `scripts/build-neocine-mts-cec.sh` (docker volume kbuild; kmod/depmod; virtiofs-safe) |
+| Build gates | `check-ps4-cec-prebuild.sh` → Docker `build-neocine-mts-cec.sh` → `CLEAN_ps4_cec=1` / `CLEAN_ps4_tree=1` / `NOUNUSED_OK` |
+| Orbis app | PKG **0.7.213** — catalog-first size check so 7.8 MiB CEC bzImage is not “bad size” |
 
 ## Implementation ladder (same discipline as LAN)
 

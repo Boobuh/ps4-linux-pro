@@ -438,7 +438,19 @@ ps4_blog_continue_logs() {
 	[ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
 	ps4_blog_console_quiet_raw
 	ps4_blog_geom >/dev/null 2>&1 || true
-	touch /run/ps4-logs-started /run/ps4-logger-only /run/ps4-console-live 2>/dev/null || true
+	touch /run/ps4-logs-started /run/ps4-logger-only /run/ps4-console-live /run/ps4-dmesg-replayed 2>/dev/null || true
+	# Dual SoT writable (UFS + GoldHEN /data) — never lose append mid-Arch
+	for _lf in /ps4hdd/system/boot/ps4-boot.log /data/linux/boot/ps4-boot.log /user/system/boot/ps4-boot.log; do
+		_ld=${_lf%/*}
+		[ -d "$_ld" ] || mkdir -p "$_ld" 2>/dev/null || true
+		touch "$_lf" 2>/dev/null || true
+		chmod 0666 "$_lf" 2>/dev/null || true
+	done
+	# Keep HDMI emitter alive until X/splash owns the glass
+	if [ ! -f /run/ps4-arch-blog-hello ]; then
+		PS4_BLOG_STAGE=desktop PS4_BLOG_FORCE=1 ps4_blog_info "Arch root — unified logger continues" 2>/dev/null || true
+		touch /run/ps4-arch-blog-hello 2>/dev/null || true
+	fi
 	return 0
 }
 

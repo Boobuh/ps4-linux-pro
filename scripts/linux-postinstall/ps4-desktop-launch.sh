@@ -408,10 +408,9 @@ chmod a+rw /tmp/.X11-unix/"$XSOCK" 2>/dev/null || true
 echo "$XDISP" >/run/ps4-x11-display 2>/dev/null || true
 step "Xorg up pid=$XPID display=$XDISP"
 
+# NEVER-AGAIN: ensure_wallpaper before splash → black HDMI while helpers run.
+# Splash FIRST (X just stole vt1 from fbcon logger) — ~2s cover while desktop maps.
 ensure_user_runtime
-ensure_wallpaper
-
-# Cover HDMI with boot anim ~2s while jwm/Start/pcmanfm map (X11 overlay; never fb0).
 if [ -x /usr/local/sbin/ps4-desktop-startup-splash.sh ]; then
   run_as_user /usr/local/sbin/ps4-desktop-startup-splash.sh bg || true
   step "desktop startup splash bg (~2s cover)"
@@ -419,6 +418,7 @@ elif [ -x "$HDD/ps4-desktop-startup-splash.sh" ]; then
   run_as_user bash "$HDD/ps4-desktop-startup-splash.sh" bg || true
   step "desktop startup splash bg (HDD)"
 fi
+ensure_wallpaper
 
 # WM as psxita with correct runtime (not root's /run/user/0)
 # NEVER-AGAIN 2026-12-16: auto-preferring mate-session when installed →
