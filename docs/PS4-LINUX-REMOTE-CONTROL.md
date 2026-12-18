@@ -53,7 +53,37 @@ swift tools/ps4-linux-remote.swift pull --host 10.0.1.7 /etc/hostname ./hostname
 swift tools/ps4-linux-remote.swift screenshot --host 10.0.1.7 tmp/ps4-hdmi-screenshot.png
 ```
 
-`screenshot` grabs `/dev/fb0` on the console (what HDMI is driving), pulls the raw buffer, and writes a PNG on the Mac (`tools/ps4-linux-fb-to-png.py`). Use this to verify desktop changes without guessing. Pure black usually means a black HDMI output or DRI bypassing the framebuffer—not necessarily a failed capture.
+`screenshot` prefers Lightshot/X11 PNG on the console (fb0 alone is often black on amdgpudrmfb). Use this to verify desktop changes without guessing.
+
+## Live desktop stream (x11vnc → macOS Screen Sharing)
+
+Watch + control Arch `:0` from the Mac. **Enabled on every boot** (`ps4-x11vnc.service`, waits for X).
+
+```bash
+# Install / re-enable on console (also run from desktop-pre once):
+sudo bash /path/to/enable-x11vnc-ps4.sh
+
+# Status:
+systemctl status ps4-x11vnc.service
+sudo ps4-x11vnc-stream.sh status
+```
+
+**Connect from Mac (no SSH tunnel needed):** Screen Sharing → **`vnc://10.0.1.7:5900`** (or your PS4 LAN IP).  
+Password: **`ps4linux`** (`PS4_VNC_PASSWORD` to override).
+
+Optional SSH tunnel (localhost-only mode): set `PS4_VNC_LOCALHOST=1` on the unit, then:
+
+```bash
+bash scripts/macos-ps4-vnc-tunnel.sh --host 10.0.1.7
+```
+
+Fallback watch-only clip (heavier CPU):
+
+```bash
+bash scripts/macos-ps4-ffmpeg-preview.sh --host 10.0.1.7 --secs 8
+```
+
+Expect modest FPS on Jaguar — fine for UI checks, not silky gaming. Home-LAN only; password is weak by design for lab use.
 
 ## On PS4 OS (optional)
 

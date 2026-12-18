@@ -81,4 +81,4 @@ bash /path/to/ubuntu-xfce-polish-ps4.sh
 # stock JWM UI: bash rollback-psxitarch-ui-defaults-ps4.sh
 ```
 
-See also: [PS4-ARCHIMG-FSCK.md](PS4-ARCHIMG-FSCK.md), [PS4-LINUX-REMOTE-CONTROL.md](PS4-LINUX-REMOTE-CONTROL.md).
+See also: [PS4-ARCH-OPTIMIZE-PLAYBOOK.md](PS4-ARCH-OPTIMIZE-PLAYBOOK.md) (post-download perf), [PS4-ARCHIMG-FSCK.md](PS4-ARCHIMG-FSCK.md), [PS4-LINUX-REMOTE-CONTROL.md](PS4-LINUX-REMOTE-CONTROL.md).

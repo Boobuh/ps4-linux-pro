@@ -1,8 +1,9 @@
 # PS4 Arch — safe performance improvements (Baikal Pro)
 
-**Date:** 2026-12-17  
+**Date:** 2026-12-17 (hub: 2026-12-18)  
 **Scope:** Improve responsiveness / gaming headroom **without** HDMI blank, USB death, or SSH drop.  
 **Live snapshot:** `5.4.247-neocine-1.1-mts`, ~3.9 GiB RAM, **zram 1 GiB** (lzo-rle, ~740 MiB used), load ~7–8 under Battle.net download.  
+**Hub playbook (community + tiers):** [`PS4-ARCH-OPTIMIZE-PLAYBOOK.md`](PS4-ARCH-OPTIMIZE-PLAYBOOK.md).  
 **Companion:** WoW Forever settings → [`WOW-FOREVER-PS4-OPT.md`](WOW-FOREVER-PS4-OPT.md). Freeze bans → [`PS4-BOOT-STATE.md`](PS4-BOOT-STATE.md) BREAKS + `.cursor/rules/ps4-never-freeze-linux.mdc`.
 
 This is an investigation note. Prefer **file / next-boot** changes. Do **not** apply freeze-class ops “to go faster.”

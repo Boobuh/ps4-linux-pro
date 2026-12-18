@@ -1150,9 +1150,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-pre.sh": {
-    "mtime": 1797548440.8535802,
-    "seen": 1797548538.285876,
-    "ast_hash": "452b267fc95d1dd6b6df547c3525566c",
+    "mtime": 1797552749.0327551,
+    "seen": 1797552794.923859,
+    "ast_hash": "feafb15bb7059b6a7e42d6a3895f0161",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-start.sh": {
@@ -1930,9 +1930,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-ARCH-PERF-SAFE.md": {
-    "mtime": 1797472164.6210995,
-    "seen": 1797541833.194879,
-    "ast_hash": "ecbff76bb7e3b291cb2704091dc2b484",
+    "mtime": 1797551619.9934077,
+    "seen": 1797552451.372946,
+    "ast_hash": "d0c43217fbf5491facfe3a1b2cff054b",
     "semantic_hash": ""
   },
   "docs/PS4-ARCHIMG-FSCK.md": {
@@ -2014,9 +2014,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-LINUX-REMOTE-CONTROL.md": {
-    "mtime": 1795464940.5823753,
-    "seen": 1797541833.19489,
-    "ast_hash": "c16d268338398f9781ebfa93a265e76e",
+    "mtime": 1797552751.244309,
+    "seen": 1797552794.924001,
+    "ast_hash": "9fde3c49b666756aa6814e6838ec72a0",
     "semantic_hash": ""
   },
   "docs/PS4-LINUX-TESTING.md": {
@@ -2056,9 +2056,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-PSXITARCH-BEST-PRACTICES.md": {
-    "mtime": 1797286202.9195952,
-    "seen": 1797541833.194896,
-    "ast_hash": "de80e824ca7aba971329b016a20c5ec1",
+    "mtime": 1797551621.3102057,
+    "seen": 1797552451.372965,
+    "ast_hash": "a360ac0140f2e94a6d0909cd0059765d",
     "semantic_hash": ""
   },
   "docs/PS4-SWAP-PANIC-2026-12-15.md": {
@@ -2080,9 +2080,9 @@
     "semantic_hash": ""
   },
   "docs/WOW-FOREVER-PS4-OPT.md": {
-    "mtime": 1797472168.3861027,
-    "seen": 1797541833.194901,
-    "ast_hash": "82ef5a1db582356403f2f42af296aac6",
+    "mtime": 1797551620.6201928,
+    "seen": 1797552451.3729699,
+    "ast_hash": "8a502cc57a59fa34786fc9bab26ec2c1",
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/README.md": {
@@ -2353,6 +2353,36 @@
     "mtime": 1797550782.07311,
     "seen": 1797550845.6486468,
     "ast_hash": "c175dfdd79bd18b36ea72c6b6cebd30d",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/ps4-x11vnc-stream.sh": {
+    "mtime": 1797552748.362589,
+    "seen": 1797552794.923907,
+    "ast_hash": "ce6282fdf7b2fac8ca4a690d67de80b3",
+    "semantic_hash": ""
+  },
+  "scripts/macos-ps4-ffmpeg-preview.sh": {
+    "mtime": 1797552383.8073916,
+    "seen": 1797552451.372888,
+    "ast_hash": "46944568be9c89a6015acb3c6f91594f",
+    "semantic_hash": ""
+  },
+  "scripts/macos-ps4-vnc-tunnel.sh": {
+    "mtime": 1797552381.4234493,
+    "seen": 1797552451.372889,
+    "ast_hash": "233ddf692225f9cbc159f64897849ee4",
+    "semantic_hash": ""
+  },
+  "docs/PS4-ARCH-OPTIMIZE-PLAYBOOK.md": {
+    "mtime": 1797551616.321565,
+    "seen": 1797552451.3729448,
+    "ast_hash": "162b16b23e71f3ba652968a1c3637fc9",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/enable-x11vnc-ps4.sh": {
+    "mtime": 1797552764.6325743,
+    "seen": 1797552794.923811,
+    "ast_hash": "7fa538f06d842a4b695d9630c6eb1d55",
     "semantic_hash": ""
   }
 }

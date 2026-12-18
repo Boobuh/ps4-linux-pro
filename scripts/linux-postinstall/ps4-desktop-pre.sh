@@ -340,6 +340,12 @@ run_once icon-snap enable-desktop-icon-snap-ps4.sh
 step "my ps4 pro desktop shortcut"
 run_once my-ps4-pro enable-my-ps4-pro-desktop-ps4.sh
 
+step "x11vnc screen sharing (boot)"
+run_once x11vnc enable-x11vnc-ps4.sh
+# Keep unit alive even if stamp already set (X may come up after first enable)
+systemctl enable ps4-x11vnc.service 2>/dev/null || true
+systemctl start ps4-x11vnc.service 2>/dev/null || true
+
 step "tray uniform + lightshot"
 run_once tray-lightshot enable-tray-uniform-lightshot-ps4.sh
 

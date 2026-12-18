@@ -17,7 +17,8 @@
 
 This note gathers **web + Blizzard forum + PS4Linux** guidance. It is **not** a claim that 30 FPS is already proven on Forever here.
 
-**System-wide safe perf (RAM services, zram, bans):** [`PS4-ARCH-PERF-SAFE.md`](PS4-ARCH-PERF-SAFE.md).
+**System-wide safe perf (RAM services, zram, bans):** [`PS4-ARCH-PERF-SAFE.md`](PS4-ARCH-PERF-SAFE.md).  
+**Full optimize hub (forums + tiers after download):** [`PS4-ARCH-OPTIMIZE-PLAYBOOK.md`](PS4-ARCH-OPTIMIZE-PLAYBOOK.md).
 
 ---
 
