@@ -24,5 +24,15 @@ struct ArchGrowSwiftTesting {
     func watchdog() {
         #expect(ArchGrowLogic.recommendedWatchdogSec(growArmed: true) == 900)
     }
+
+    @Test("DONE status beats sparse Orbis probe")
+    func effectiveCurrent() {
+        #expect(
+            ArchGrowLogic.effectiveCurrentGb(
+                probedGb: 100, statusImgGb: 150, statusComplete: true, sizeSoTGb: 150
+            ) == 150
+        )
+        #expect(ArchGrowLogic.sizeSoTGbToWrite(currentGb: 0, targetGb: 0, action: .unlink) == 0)
+    }
 }
 #endif

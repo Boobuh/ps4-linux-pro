@@ -1,0 +1,34 @@
+---
+description: After Arch.img grow, keep install meta arch_gb + /data stamps in lockstep (Orbis sandbox)
+alwaysApply: true
+---
+
+# Arch grow ↔ install meta — NEVER-AGAIN (2026-12-18)
+
+Orbis title sandbox often **cannot** `stat` `/user/home/Arch.img` or read `/user/system/boot/*`.
+It falls back to `ps4-linux-installed.meta` → `arch_gb=…`. After a real grow to 150G, stale
+`arch_gb=100` made the launcher show `100 → 150` and re-arm grow.
+
+## Required forever
+
+1. **`grow_status_write DONE|SKIP_ALREADY`** (e2fsck + online grow) must:
+   - Dual-write `ps4-arch-grow-status` to **`/data/linux/boot/` and UFS** (`/ps4hdd` / `/user`).
+   - Call **`grow_meta_arch_gb_write IMG_GB`** so `ps4-linux-installed.meta` (+ `.txt`) get
+     `arch_gb=<current image GB>` on `/data/linux/boot` **and** UFS paths.
+2. **Size SoT** (`ps4-arch-size-gb` / install-gb) is desired GB — do **not** set meta from SoT alone.
+3. **Launcher** `ActiveSlotCurrentGb` / `applyDurableArchImageGb` prefer `/data` stamps first;
+   `mirrorInstallMeta` must **update** stale `arch_gb` (never early-return just because meta exists).
+4. **Disk cache** with `arch_logical_bytes=-1` / `slots_ok=0` must be rejected (re-probe).
+
+## Forbidden
+
+- Leaving grow-status / size SoT **only** under `/user/system/boot` (Orbis-invisible).
+- Skipping meta rewrite when `arch_gb` is behind DONE `IMG_GB`.
+- Treating meta `arch_gb` as SoT when durable grow-status says otherwise.
+
+## Checks
+
+```bash
+bash scripts/check-arch-grow-meta-sync.sh
+bash scripts/check-arch-grow-contract.sh
+```

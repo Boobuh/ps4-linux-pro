@@ -4,15 +4,22 @@ import Foundation
 /// Mirrors `LinuxBootConfig::WriteGrowPartitionFlag` + `ps4-e2fsck-arch.sh` math.
 public enum ArchGrowLogic {
     /// Durable desired size (GB) — NEVER unlink on grow success.
+    /// `/data` first: Orbis title sandbox often cannot open `/user/system/boot`.
     public static let orbisSizeSoTPaths: [String] = [
-        "/user/system/boot/ps4-arch-size-gb",
         "/data/linux/boot/ps4-arch-size-gb",
+        "/user/system/boot/ps4-arch-size-gb",
     ]
 
     /// Legacy one-shot grow flag (cleared after verified grow).
     public static let orbisGrowFlagPaths: [String] = [
-        "/user/system/boot/ps4-arch-grow-gb",
         "/data/linux/boot/ps4-arch-grow-gb",
+        "/user/system/boot/ps4-arch-grow-gb",
+    ]
+
+    /// Durable grow verdict — `/data` first (Orbis sandbox).
+    public static let orbisGrowStatusPaths: [String] = [
+        "/data/linux/boot/ps4-arch-grow-status",
+        "/user/system/boot/ps4-arch-grow-status",
     ]
 
     /// Initramfs read order: size SoT → install-gb → grow-gb (UFS first).
@@ -24,6 +31,31 @@ public enum ArchGrowLogic {
         "/ps4hdd/system/boot/ps4-arch-grow-gb",
         "/data/linux/boot/ps4-arch-grow-gb",
     ]
+
+    public enum GrowState: Equatable {
+        case unknown
+        case done
+        case needed
+        case failed
+        case running
+        case skipAlready
+    }
+
+    public struct GrowStatusInfo: Equatable {
+        public var state: GrowState = .unknown
+        public var imgGb: Int = 0
+        public var targetGb: Int = 0
+
+        public init(state: GrowState = .unknown, imgGb: Int = 0, targetGb: Int = 0) {
+            self.state = state
+            self.imgGb = imgGb
+            self.targetGb = targetGb
+        }
+
+        public var isComplete: Bool {
+            state == .done || state == .skipAlready
+        }
+    }
 
     /// Extra free space required beyond the sparse add (matches e2fsck-arch).
     public static let freeSpaceHeadroomMb = 10 * 1024
@@ -54,6 +86,69 @@ public enum ArchGrowLogic {
             return true
         }
         return false
+    }
+
+    /// Size SoT GB to dual-write. 0 = leave existing SoT untouched (clear via 0,0).
+    public static func sizeSoTGbToWrite(currentGb: Int, targetGb: Int, action: FlagAction) -> Int {
+        switch action {
+        case .write(let gb):
+            return gb
+        case .unlink:
+            if targetGb > 0 {
+                return LinuxBootConfigLogic.clampArchGb(targetGb)
+            }
+            if currentGb > 0 {
+                return LinuxBootConfigLogic.clampArchGb(currentGb)
+            }
+            return 0
+        }
+    }
+
+    public static func parseGrowStatusText(_ text: String) -> GrowStatusInfo {
+        var out = GrowStatusInfo()
+        for rawLine in text.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.hasPrefix("STATE=") {
+                let tok = String(line.dropFirst(6))
+                switch tok {
+                case "DONE": out.state = .done
+                case "SKIP_ALREADY": out.state = .skipAlready
+                case "NEEDED": out.state = .needed
+                case "FAILED": out.state = .failed
+                case "RUNNING": out.state = .running
+                default: out.state = .unknown
+                }
+            } else if line.hasPrefix("IMG_GB=") {
+                out.imgGb = Int(line.dropFirst(7)) ?? 0
+            } else if line.hasPrefix("TARGET_GB=") {
+                out.targetGb = Int(line.dropFirst(10)) ?? 0
+            }
+        }
+        return out
+    }
+
+    /// Orbis sandbox/meta under-report + DONE stamp → trust status (unless stale vs size SoT).
+    public static func effectiveCurrentGb(
+        probedGb: Int,
+        statusImgGb: Int,
+        statusComplete: Bool,
+        sizeSoTGb: Int,
+        growFlagPresent: Bool = true
+    ) -> Int {
+        let cur = probedGb > 0 ? probedGb : 0
+        if statusComplete, statusImgGb > 0 {
+            if sizeSoTGb > 0, statusImgGb > sizeSoTGb {
+                return cur > 0 ? cur : sizeSoTGb
+            }
+            if statusImgGb >= cur {
+                return statusImgGb
+            }
+            return cur
+        }
+        if !growFlagPresent, sizeSoTGb > cur {
+            return sizeSoTGb
+        }
+        return cur
     }
 
     public static func bytesForGb(_ gb: Int) -> Int64 {

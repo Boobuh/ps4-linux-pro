@@ -90,6 +90,9 @@ if [[ -n "$hdd_line" && -n "$bin_line" && "$hdd_line" -gt "$bin_line" ]]; then
 fi
 
 need "$HDR" 'GrowFlagAction' "ArchGrowLogic.h must expose GrowFlagAction"
+need "$HDR" 'EffectiveCurrentGb' "ArchGrowLogic.h must prefer DONE status over sparse probe"
+need "$HDR" 'SizeSoTGbToWrite' "ArchGrowLogic.h must avoid Clamp(0)→50 on clear"
+need "$HDR" 'ps4-arch-grow-status' "ArchGrowLogic.h must list grow-status paths"
 need "$HDR" '/user/system/boot/ps4-arch-grow-gb' "ArchGrowLogic.h must list Orbis user grow path"
 need "$HDR" '/data/linux/boot/ps4-arch-grow-gb' "ArchGrowLogic.h must list data grow path"
 need "$HDR" '/ps4hdd/system/boot/ps4-arch-grow-gb' "ArchGrowLogic.h must list initramfs UFS grow path"
@@ -97,22 +100,31 @@ need "$HDR" 'UfsExtendSeekOffset' "ArchGrowLogic.h must encode UFS seek"
 for src in "$CPP" "$LITE"; do
   need "$src" 'ArchGrowLogic.h' "WriteGrowPartitionFlag must include ArchGrowLogic.h ($src)"
   need "$src" 'ArchGrow::GrowFlagAction' "WriteGrowPartitionFlag must use ArchGrow::GrowFlagAction ($src)"
+  need "$src" 'SizeSoTGbToWrite' "WriteGrowPartitionFlag must use SizeSoTGbToWrite ($src)"
 done
 
 need "$CPP_TEST" 'doctest' "C++ doctest suite must exist for ArchGrow"
 need "$CPP_TEST" 'GrowFlagAction' "C++ doctest must cover GrowFlagAction"
+need "$CPP_TEST" 'EffectiveCurrentGb' "C++ doctest must cover EffectiveCurrentGb"
 
 need "$SYNC" 'UFS-safe' "ps4-linux-sync must refuse packing non-UFS-safe e2fsck"
 need "$SYNC" 'sparse-extend' "ps4-linux-sync must reject sparse-extend stub"
 need "$SYNC" 'resize2fs' "ps4-linux-sync must bundle musl resize2fs"
 
 need "$SWIFT_LOGIC" 'orbisGrowFlagPaths' "Swift ArchGrowLogic must list dual Orbis paths"
+need "$SWIFT_LOGIC" 'orbisGrowStatusPaths' "Swift ArchGrowLogic must list grow-status paths"
+need "$SWIFT_LOGIC" 'effectiveCurrentGb' "Swift ArchGrowLogic must prefer DONE status over sparse probe"
 need "$SWIFT_LOGIC" 'initramfsGrowFlagPaths' "Swift ArchGrowLogic must list initramfs flag order"
 need "$SWIFT_LOGIC" 'ufsExtendSeekOffset' "Swift ArchGrowLogic must encode UFS seek math"
 need "$SWIFT_LOGIC" 'watchdogSecWhenGrowArmed' "Swift ArchGrowLogic must encode 900s grow WD"
 
 # Overlay resize2fs binary present for pack
 need "$REPO/downloads/ps4-linux-baikal/overlays/e2fs/sbin/resize2fs" '.' "musl resize2fs overlay binary missing"
+
+# Nested: meta arch_gb lockstep after grow DONE
+if ! bash "$REPO/scripts/check-arch-grow-meta-sync.sh"; then
+  fail=1
+fi
 
 if [[ "$fail" -ne 0 ]]; then
   echo "FAIL: arch grow contracts"

@@ -289,8 +289,27 @@ for c in /usr/lib/Xorg /usr/lib/xorg/Xorg /usr/libexec/Xorg; do
 done
 
 # Already have a live desktop? Reclaim seat + (re)start wallpaper/icons/BT helpers.
-# Require Xorg + socket — orphan jwm without X is a dead desktop (ensure will relaunch).
-if pgrep -x Xorg >/dev/null 2>&1 && [ -S /tmp/.X11-unix/X0 ] \
+# Require non-zombie Xorg + socket — defunct Xorg after GPU hang is NOT live.
+xorg_is_zombie() {
+  local p=$1 st
+  st=$(awk '{print $3}' /proc/"$p"/stat 2>/dev/null || true)
+  [[ "$st" == Z* ]]
+}
+xorg_live_pids() {
+  local p
+  for p in $(pidof Xorg 2>/dev/null); do
+    xorg_is_zombie "$p" && continue
+    echo "$p"
+  done
+}
+_have_x=
+for _sock in /tmp/.X11-unix/X0 /tmp/.X11-unix/X1; do
+  [ -S "$_sock" ] || continue
+  [ -n "$(xorg_live_pids)" ] || continue
+  _have_x=1
+  break
+done
+if [ -n "$_have_x" ] \
   && { pgrep -x jwm >/dev/null 2>&1 || pgrep -x mate-session >/dev/null 2>&1; }; then
   stop_getty getty@tty1.service
   stop_getty getty@tty2.service
@@ -319,9 +338,9 @@ fi
 chvt 1 2>/dev/null || true
 step "gettys stopped; fg vt1"
 
-# Kill prior X/startx by PID only (never pkill -f — matches this script)
-for p in $(pidof Xorg 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
-for p in $(pidof startx 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
+# Kill prior live X/startx by PID only (never pkill -f — matches this script)
+# (xorg_live_pids / xorg_is_zombie defined above)
+for p in $(xorg_live_pids); do kill -9 "$p" 2>/dev/null || true; donefor p in $(pidof startx 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
 for p in $(pidof xinit 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
 # Also clear stale session helpers before new X
 for p in $(pidof pcmanfm nm-applet blueman-applet blueman-tray pasystray jwm mate-session mate-panel 2>/dev/null); do
@@ -341,27 +360,48 @@ echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
 chvt 1 2>/dev/null || true
 
 rm -f /run/user/1000/ps4-startx-attempted /tmp/ps4-startx-attempted-1000 2>/dev/null || true
-rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 2>/dev/null || true
+rm -f /tmp/.X0-lock /tmp/.X1-lock /tmp/.X11-unix/X0 /tmp/.X11-unix/X1 2>/dev/null || true
 
-step "starting root Xorg vt1"
-"$XBIN" :0 vt1 -nolisten tcp -logfile /tmp/Xorg.ps4.log >/tmp/Xorg.ps4.out 2>&1 &
+# Prefer :0; if orphan abstract @/tmp/.X11-unix/X0 blocks bind, use :1 (NEVER ask cable unplug)
+XDISP=:0
+XSOCK=X0
+if ss -lx 2>/dev/null | grep -q '@/tmp/.X11-unix/X0' \
+  && ! [ -S /tmp/.X11-unix/X0 ]; then
+  step "orphan abstract X0 socket — starting on :1 (zombie X leftover)"
+  XDISP=:1
+  XSOCK=X1
+fi
+
+step "starting root Xorg ${XDISP} vt1"
+"$XBIN" "$XDISP" vt1 -nolisten tcp -logfile /tmp/Xorg.ps4.log >/tmp/Xorg.ps4.out 2>&1 &
 XPID=$!
 ok=0
 for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-  if [ -S /tmp/.X11-unix/X0 ] && kill -0 "$XPID" 2>/dev/null; then
+  if [ -S /tmp/.X11-unix/"$XSOCK" ] && kill -0 "$XPID" 2>/dev/null; then
     ok=1
     break
   fi
   if ! kill -0 "$XPID" 2>/dev/null; then
     step "Xorg exited early — see /tmp/Xorg.ps4.log"
-    grep -E 'Fatal|retrieve master|EE' /tmp/Xorg.ps4.log 2>/dev/null | tail -5 >>"$LOG" 2>/dev/null || true
+    grep -E 'Fatal|retrieve master|EE|already running' /tmp/Xorg.ps4.log 2>/dev/null | tail -5 >>"$LOG" 2>/dev/null || true
+    # Last resort: try the other display once
+    if [ "$XDISP" = ":0" ]; then
+      step "retry Xorg on :1"
+      XDISP=:1
+      XSOCK=X1
+      rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true
+      "$XBIN" "$XDISP" vt1 -nolisten tcp -logfile /tmp/Xorg.ps4.log >/tmp/Xorg.ps4.out 2>&1 &
+      XPID=$!
+      continue
+    fi
     exit 1
   fi
   sleep 1
 done
 [ "$ok" = 1 ] || { step "Xorg socket timeout"; exit 1; }
-chmod a+rw /tmp/.X11-unix/X0 2>/dev/null || true
-step "Xorg up pid=$XPID"
+chmod a+rw /tmp/.X11-unix/"$XSOCK" 2>/dev/null || true
+echo "$XDISP" >/run/ps4-x11-display 2>/dev/null || true
+step "Xorg up pid=$XPID display=$XDISP"
 
 ensure_user_runtime
 ensure_wallpaper

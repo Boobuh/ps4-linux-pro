@@ -10,7 +10,8 @@ Type=oneshot
 ExecStart=/usr/bin/sudo -n /usr/local/sbin/ps4-desktop-pre.sh
 RemainAfterExit=yes
 KillMode=process
-TimeoutStartSec=600
+# Boot-speed: prep exits when WM is up; polish is a separate unit.
+TimeoutStartSec=180
 
 [Install]
 WantedBy=multi-user.target

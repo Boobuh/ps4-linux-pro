@@ -107,10 +107,13 @@ func ftpListNames(host: String, port: Int, remoteDir: String) -> [String] {
 }
 
 /// Remove every PS4-Linux PKG in /data/pkg/ except the one we are about to install.
+/// Also drops IV0000-CSTP00003 twin so Package Installer never shows two Linux candidates.
 func cleanupStalePs4LinuxPkgs(host: String, port: Int, keepFileName: String) {
     for name in ftpListNames(host: host, port: port, remoteDir: "/data/pkg/") {
-        guard name.hasPrefix("PS4-Linux-v"), name != keepFileName else { continue }
-        ftpDelete(host: host, port: port, remotePath: "/data/pkg/\(name)")
+        if name == keepFileName { continue }
+        if name.hasPrefix("PS4-Linux-v") || name.hasPrefix("IV0000-CSTP00003") {
+            ftpDelete(host: host, port: port, remotePath: "/data/pkg/\(name)")
+        }
     }
 }
 

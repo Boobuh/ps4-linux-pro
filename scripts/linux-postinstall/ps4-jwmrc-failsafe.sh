@@ -515,21 +515,20 @@ EOF
 
   cat >/etc/systemd/system/ps4-jwmrc-failsafe-after-prep.service <<'EOF'
 [Unit]
-Description=PS4 JWM start-menu failsafe (after desktop-prep patches)
-After=ps4-desktop-prep.service
-Wants=ps4-desktop-prep.service
+Description=PS4 JWM start-menu failsafe (optional; after polish — NOT on critical path)
+After=ps4-desktop-polish.service
+# Boot-speed 2026-12-18: do not WantedBy multi-user by default (blocked graphical behind prep).
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/ps4-jwmrc-failsafe.sh psxita
 RemainAfterExit=yes
-
-[Install]
-WantedBy=multi-user.target
 EOF
 
   systemctl daemon-reload
-  systemctl enable ps4-jwmrc-failsafe.service ps4-jwmrc-failsafe-after-prep.service 2>/dev/null || true
+  systemctl enable ps4-jwmrc-failsafe.service 2>/dev/null || true
+  systemctl disable ps4-jwmrc-failsafe-after-prep.service 2>/dev/null || true
+  rm -f /etc/systemd/system/multi-user.target.wants/ps4-jwmrc-failsafe-after-prep.service 2>/dev/null || true
 
   # Seed / refresh saved default if current is good
   if is_good_jwmrc "$H/.jwmrc" && is_good_tray_conf; then

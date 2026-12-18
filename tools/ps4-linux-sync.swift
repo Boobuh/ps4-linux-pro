@@ -1648,8 +1648,7 @@ func uploadAssets(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL) th
 }
 
 /// Keep exactly one relevant PS4 Linux PKG locally + on GoldHEN `/data/pkg/`.
-/// Deletes every other `PS4-Linux-v*.pkg` (and stale IV0000 twin) so Package Installer
-/// never shows a pile of obsolete builds.
+/// Remote: versioned `PS4-Linux-v*.pkg` only — never also push IV0000 twin (dual candidates).
 func uploadCurrentPkgOnly(cfg: Config) throws {
     let loaderPkgDir = cfg.assetRoot.deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("ps4-linux-launcher-app/linux-loader", isDirectory: true)
@@ -1693,15 +1692,11 @@ func uploadCurrentPkgOnly(cfg: Config) throws {
         print("Local PKG keep: \(pkg.lastPathComponent) (+ IV0000 twin)")
     }
 
-    // Remote: upload current, then delete every other known/listed PS4-Linux-v*.pkg
+    // Remote: ONE Linux installer only (versioned name). NEVER also push IV0000 twin —
+    // Package Installer then shows two candidates for the same TITLE_ID.
     let remoteKeep = "/data/pkg/\(pkg.lastPathComponent)"
     print(">>> Upload PKG \(pkg.lastPathComponent) → \(remoteKeep)")
     try ftpUpload(local: pkg, remotePath: remoteKeep, host: cfg.host, port: cfg.port)
-    if pkg.lastPathComponent.hasPrefix("PS4-Linux-v") {
-        let remoteIV = "/data/pkg/IV0000-CSTP00003_00-PS4LINUXL0700001.pkg"
-        try ftpUpload(local: pkg, remotePath: remoteIV, host: cfg.host, port: cfg.port)
-        print(">>> Upload PKG twin → \(remoteIV)")
-    }
 
     var remoteNames = ftpListNames(path: "/data/pkg", host: cfg.host, port: cfg.port)
     // GoldHEN sometimes returns empty NLST — still try known stale names from this repo.
@@ -1711,18 +1706,18 @@ func uploadCurrentPkgOnly(cfg: Config) throws {
         "PS4-Linux-v0.7.180-hdmi-fix.pkg",
         "PS4-Linux-v0.7.181-order-fix.pkg",
         "PS4-Linux-v0.7.182-acpi-noirq.pkg",
+        "IV0000-CSTP00003_00-PS4LINUXL0700001.pkg",
     ]
     remoteNames.formUnion(knownStale)
     for name in remoteNames {
         guard name.hasSuffix(".pkg") else { continue }
-        let isKeep = name == pkg.lastPathComponent
-            || name == "IV0000-CSTP00003_00-PS4LINUXL0700001.pkg"
-        if isKeep { continue }
-        if name.hasPrefix("PS4-Linux-v") || name.hasPrefix("IV0000-CSTP") {
+        if name == pkg.lastPathComponent { continue }
+        // Keep unrelated titles (Android-TV, REMD, …). Drop every Linux installer twin/stale.
+        if name.hasPrefix("PS4-Linux-v") || name.hasPrefix("IV0000-CSTP00003") {
             ftpDelete(path: "/data/pkg/\(name)", host: cfg.host, port: cfg.port)
         }
     }
-    print("OK — /data/pkg keeps only \(pkg.lastPathComponent) (+ IV0000 twin)")
+    print("OK — /data/pkg keeps only \(pkg.lastPathComponent) (no IV0000 twin)")
 }
 
 /// NLST names under an FTP directory (best-effort; empty set if server won't list).
@@ -1875,7 +1870,7 @@ do {
     case "payloads":
         try uploadPayloads(cfg: cfg)
     case "pkg":
-        // PKG (+ twin) only — no initramfs rebuild (safe when GoldHEN is up).
+        // PKG only (single versioned installer) — no initramfs rebuild.
         try waitForFTP(host: cfg.host, port: cfg.port)
         try uploadCurrentPkgOnly(cfg: cfg)
     case "verify-slots":

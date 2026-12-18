@@ -1,0 +1,17 @@
+[Unit]
+Description=PS4 X/input watchdog (recover wedged X after GPU hang)
+After=multi-user.target
+# Do not block boot; start once desktop may exist
+Wants=ps4-desktop-ensure.timer
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/ps4-x-input-watchdog.sh
+Restart=always
+RestartSec=10
+Nice=5
+# Keep SSH recoverable — never touch NetworkManager
+OOMScoreAdjust=-200
+
+[Install]
+WantedBy=multi-user.target

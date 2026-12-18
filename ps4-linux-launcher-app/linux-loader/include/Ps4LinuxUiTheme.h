@@ -56,6 +56,11 @@ inline constexpr int PS4LINUX_HINT_ROW_H = 36;
 inline constexpr int PS4LINUX_HINT_PAD_Y = 11;
 inline constexpr int PS4LINUX_CHIP_H = 28;
 inline constexpr int PS4LINUX_CHIP_PAD_X = 12;
+inline constexpr int PS4LINUX_CHIP_GAP = 8;
 inline constexpr int PS4LINUX_SECTION_H = 22;
+/// Home footer DualShock legend (mockup). Prefer over USB-KB when both present.
+inline constexpr const char *PS4LINUX_PAD_LEGEND = "Up/Down · Cross OK · Circle Back · Square refresh";
+inline constexpr const char *PS4LINUX_KB_LEGEND = "Arrows/WASD · Enter OK · Esc Back · R/F5 refresh";
+inline constexpr const char *PS4LINUX_TV_LEGEND = "Up/Down · Right OK · Left Back · Square refresh";
 
 #endif

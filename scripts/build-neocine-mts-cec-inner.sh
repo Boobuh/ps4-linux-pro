@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Runs inside Docker (linux/amd64). Invoked by build-neocine-mts-cec.sh.
+# Builds from a local copy of the kernel tree — Docker Desktop virtiofs drops
+# .o files under parallel make when compiling on a bind-mounted Mac path.
 set -euo pipefail
 export PATH=/usr/lib/ccache:$PATH
 apt-get update -qq
@@ -9,7 +11,16 @@ update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-11 110
 update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-11 110
 update-alternatives --install /usr/bin/cc cc /usr/bin/gcc-11 110
 
-cd /work/kernel
+echo "=== rsync kernel → /work/kbuild (local ext4) ==="
+rm -rf /work/kbuild
+mkdir -p /work/kbuild
+# Exclude heavy/irrelevant trees; keep drivers/ps4, amdgpu, media, net.
+rsync -a --info=stats1 \
+  --exclude '.git/' \
+  --exclude 'tools/testing/' \
+  /work/kernel/ /work/kbuild/
+
+cd /work/kbuild
 make mrproper >/dev/null 2>&1 || true
 cp /work/running.config .config
 
@@ -61,10 +72,9 @@ fi
 ./scripts/config --module CONFIG_PS4_CEC || ./scripts/config --enable CONFIG_PS4_CEC
 ./scripts/config --set-str CONFIG_LOCALVERSION "-neocine-1.1-mts-cec"
 ./scripts/config --disable CONFIG_LOCALVERSION_AUTO
-# Builtin firmware lives on the Mac host; Docker mounts it at /work/firmware.
+
 if [[ -d /work/firmware ]]; then
   ./scripts/config --set-str CONFIG_EXTRA_FIRMWARE_DIR "/work/firmware"
-  # Drop any EXTRA_FIRMWARE entries that are not present in the mount.
   cur=$(grep '^CONFIG_EXTRA_FIRMWARE=' .config | sed 's/^CONFIG_EXTRA_FIRMWARE="//;s/"$//')
   keep=""
   for f in $cur; do
@@ -76,30 +86,28 @@ if [[ -d /work/firmware ]]; then
   done
   ./scripts/config --set-str CONFIG_EXTRA_FIRMWARE "$keep"
 else
-  echo "WARN: no /work/firmware — clearing EXTRA_FIRMWARE to avoid build fail"
+  echo "WARN: no /work/firmware — clearing EXTRA_FIRMWARE"
   ./scripts/config --set-str CONFIG_EXTRA_FIRMWARE ""
   ./scripts/config --set-str CONFIG_EXTRA_FIRMWARE_DIR ""
 fi
 
 make olddefconfig
-grep -E "CONFIG_PS4_GBE|CONFIG_PS4_CEC|CONFIG_CEC_CORE|CONFIG_MEDIA_CEC|CONFIG_LOCALVERSION=" .config || true
+grep -E "CONFIG_PS4_GBE|CONFIG_PS4_CEC|CONFIG_CEC_CORE|CONFIG_MEDIA_CEC|CONFIG_LOCALVERSION=|CONFIG_EXTRA_FIRMWARE_DIR" .config || true
 
-# Cap parallelism — Docker Desktop ~8GiB; also virtiofs + high -j races .o.d files.
-JOBS="${PS4_MAKE_JOBS:-2}"
-echo "firmware mount: $(ls /work/firmware/mrvl 2>/dev/null | wc -l) mrvl files"
+JOBS="${PS4_MAKE_JOBS:-4}"
+echo "firmware mrvl files: $(ls /work/firmware/mrvl 2>/dev/null | wc -l)"
 echo "=== building bzImage (gcc $(gcc -dumpversion), -j${JOBS}) ==="
 make -j"${JOBS}" bzImage
 make -j"${JOBS}" modules
-rm -rf /work/out/modules
+rm -rf /work/out/modules /work/out/cec-mod
 make INSTALL_MOD_PATH=/work/out/modules modules_install
-# Also stage the CEC module for easy scp
-mkdir -p /work/out/cec-mod
-find /work/out/modules -name 'ps4-cec.ko' -exec cp -f {} /work/out/cec-mod/ \; 2>/dev/null || true
-find /work/out/modules -name 'cec.ko' -exec cp -f {} /work/out/cec-mod/ \; 2>/dev/null || true
-ls -la /work/out/cec-mod/ 2>/dev/null || true
 
 cp -f arch/x86/boot/bzImage /work/out/bzImage
 cp -f .config /work/out/config
 cp -f Module.symvers /work/out/Module.symvers 2>/dev/null || true
 cp -f System.map /work/out/System.map 2>/dev/null || true
+mkdir -p /work/out/cec-mod
+find /work/out/modules -name 'ps4-cec.ko' -exec cp -f {} /work/out/cec-mod/ \;
+find /work/out/modules -name 'cec.ko' -exec cp -f {} /work/out/cec-mod/ \;
+ls -la /work/out/bzImage /work/out/cec-mod/
 echo "BUILT $(stat -c%s /work/out/bzImage) bytes LOCALVERSION=-neocine-1.1-mts-cec"

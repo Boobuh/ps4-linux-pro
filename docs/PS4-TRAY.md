@@ -13,6 +13,14 @@ Locked tray icons are **JWM `<TrayButton>` shortcuts**, except **language**:
 
 Mid-tray clock (`ps4-tray-clock`): Yeseva One 21; weekday/month follow **system language** (`/etc/locale.conf`), not a forced `uk_UA`.
 
+### Start mushroom Easter egg
+
+While the Start (`root:8`) menu is open, `ps4-start-easter-egg` overlays a white **PS** glyph on the mushroom (`psxita-tray-start-active.png`). Closing the menu restores the mushroom. No `jwm -reload`.
+
+### Language EN/UA glyphs
+
+Language is **text PNGs** (`ps4-kb-tray-en.png` / `ps4-kb-tray-ua.png`), not Fluent `language.svg`. Never run FILL-normalize on those files — it crushes letterforms. `apply-fluent-tray-icons-ps4.sh` also skips them.
+
 **Why language is special:** JWM cannot refresh one TrayButton icon without `jwm -reload`, which flashes the whole Start/tray bar. Language therefore uses a StatusIcon that swaps EN/UA PNGs only.
 
 `ps4-kb-layout.sh` must **never** call `jwm -reload` / `jwm -restart`.

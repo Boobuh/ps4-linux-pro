@@ -160,9 +160,8 @@ schedule_e2fsck_if_needed() {
 }
 
 fix_journal_soft() {
-  echo "-- journal vacuum (non-fatal)"
-  journalctl --rotate 2>/dev/null || true
-  journalctl --vacuum-time=7d 2>/dev/null || true
+  # NEVER-AGAIN 2026-12-18: vacuum on every boot cost ~55s. Skip at boot.
+  echo "-- journal vacuum SKIPPED at boot (was ~55s; run weekly/manual if needed)"
 }
 
 # --- run (never touches live routing/NM profiles) ---
@@ -177,7 +176,8 @@ fix_regulatory_link_only
 schedule_e2fsck_if_needed
 fix_journal_soft
 
-systemctl daemon-reload 2>/dev/null || true
+# Boot-speed: avoid daemon-reload unless units actually changed (file edits above are rare).
+# systemctl daemon-reload 2>/dev/null || true
 # Do NOT try-restart samba/nmb here — can race with clients; next boot picks up conf
 
 echo "=== remaining failed units ==="

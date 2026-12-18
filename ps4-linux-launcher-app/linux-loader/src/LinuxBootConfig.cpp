@@ -287,11 +287,12 @@ bool LinuxBootConfig::WriteBootFiles() const {
 }
 
 bool LinuxBootConfig::WriteGrowPartitionFlag(int currentGb, int targetGb) const {
-  // Size SoT (ps4-arch-size-gb) is the durable control — always written when target > 0.
+  // Size SoT (ps4-arch-size-gb) is the durable control — written when we have a real GB.
   // Legacy grow-gb is armed only when image still needs extend; cleared by e2fsck on success.
   // NEVER-AGAIN: flag only on /data left grow invisible to UFS-first readers.
+  // NEVER-AGAIN: (0,0) clear must NOT Clamp(0)→50 and overwrite a completed 150G SoT.
   const ArchGrow::FlagDecision d = ArchGrow::GrowFlagAction(currentGb, targetGb);
-  const int sizeGb = (d.action == ArchGrow::FlagAction::Write) ? d.writeGb : ArchGrow::ClampArchGb(targetGb);
+  const int sizeGb = ArchGrow::SizeSoTGbToWrite(currentGb, targetGb, d);
   bool ok = false;
   if (sizeGb > 0) {
     const std::string sizeLine = std::to_string(sizeGb) + "\n";

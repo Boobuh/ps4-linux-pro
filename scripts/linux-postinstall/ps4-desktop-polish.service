@@ -1,0 +1,15 @@
+[Unit]
+Description=PS4 desktop polish (async; after WM — not on graphical critical path)
+DefaultDependencies=no
+After=ps4-desktop-prep.service local-fs.target
+# Do NOT Before=getty or graphical — polish must not delay usable desktop.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sudo -n /usr/local/sbin/ps4-desktop-polish.sh
+RemainAfterExit=yes
+KillMode=process
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

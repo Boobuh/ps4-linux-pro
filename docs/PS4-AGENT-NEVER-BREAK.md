@@ -53,6 +53,8 @@
 | `runuser -u psxita` for jwm **without** `XDG_RUNTIME_DIR=/run/user/1000` + session dbus | Black desktop (no pcmanfm icons/wallpaper); blueman/nm-applet die on `/run/user/0` (2026-12-16) |
 | Leaving `pcmanfm --desktop` **UnMapped** (process up, window not viewable) | No desktop icons + RMB hits X root (2026-12-16) — use `ps4-desktop-icons-failsafe.sh` |
 | Blocking desktop SUCCESS on `icons-failsafe` / `gio` / `bluetoothctl` | Launch hangs; ensure stuck; TV left on console Boot logs (2026-12-18) |
+| Treating `pgrep Xorg`+jwm as desktop OK without `timeout 2 xset q` | GPU hang (Wow/DXVK `amdgpu_job_timedout`) leaves KB/mouse dead while ensure skips (2026-12-18) |
+| `pkill -f Wow` / broad wine kill patterns | Matches SSH recovery shells; can kill the agent mid-heal |
 
 ## REQUIRED
 
@@ -71,6 +73,8 @@
 | `ps4-desktop-ensure.service` + timer after prep | Relaunch desktop if prep/I/O missed X+jwm |
 | Ensure timer: `OnUnitInactiveSec=45s` forever (not OnBootSec-only) | Mid-session X death must self-heal (2026-12-17) |
 | Soft-hold getty@tty1/2/3 while desktop up; getty `Restart=no` + `TTYVTDisallocate=no` | Never mask; stop VT thrash that killed X |
+| `desktop_up` requires responsive X (`timeout 2 xset q`); enable `ps4-x-input-watchdog` | GPU hang must not leave KB/mouse dead (2026-12-18) |
+| Kill Wine by exact `comm` (`Wow.exe`/`wineserver`), never `pkill -f` | Avoid killing SSH recovery shells |
 | Always enable `ps4-desktop-prep` + ensure timer; default WM = **jwm** | Boot must reach desktop without manual SSH |
 | Launch jwm/helpers with user runtime + `pcmanfm --desktop` + `ps4-blueman-backend.sh` | Wallpaper, Desktop icons, BT tray (2026-12-16) |
 | Declare SUCCESS as soon as X+jwm up; session helpers **background + timeout** | Prevents hung launch / console-log VT (2026-12-18) |

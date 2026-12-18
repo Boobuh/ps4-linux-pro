@@ -15,6 +15,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 |------|----------------|
 | HDMI desktop (X + jwm) | Lightshot; root `/usr/lib/Xorg :0 vt1` + `jwm` as `psxita` via `ps4-desktop-launch.sh` |
 | Continuous desktop restore | `ps4-desktop-ensure.timer` `OnUnitInactiveSec=45s` + getty `Restart=no`/`TTYVTDisallocate=no`; soft-hold tty1/2/3 while X up (2026-12-17 — fixes mid-session VT_ACTIVATE death with no relaunch) |
+| X/input hang self-heal | `desktop_up` requires `timeout 2 xset q`; `ps4-x-input-watchdog` kills Wine → ensure → soft reboot (rate-limited) after GPU hang (2026-12-18) |
 | PSXITA wallpaper + Desktop icons | `wallpsxita.png` via pcmanfm; **never** force `ubuntu.png`; `ensure_desktop_icons` re-trusts `~/Desktop/*.desktop` after X relaunch (2026-12-16) |
 | Arch/PS4 logo wallpapers (optional) | `~/.icons/jwm/wall-ps4-arch-{blue,purple,gold,red}.png` + `/usr/share/backgrounds/ps4-arch/` (spinner-free; 2026-12-16) |
 | USB combo dock KB/mouse (`0513:0318`) | Physical input after clean Boot; X holds `/dev/input/event3`+`event4` |
@@ -75,6 +76,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | `setxkbmap de` in `.jwmrc` StartupCommand | Keys “wrong” (German layout) |
 | Consumer Control left as second core pointer | Mouse feels broken / jumpy |
 | USB `authorized` toggle / reckless xHCI unbind on live host | `xhci_aeolia` HC died; KB/mouse gone until **power-hold** |
+| Forever/DXVK `amdgpu_job_timedout` left running | Xorg+jwm still “up” but `xset` hangs → KB/mouse dead; ensure skipped on pgrep-only (2026-12-18) |
 | Soft `systemctl reboot` when rootfs/`reboot.target` I/O-broken | Access denied / unit error — need power-hold to Orbis |
 | Trust Mac FTP `/data` health alone | Dual-slot lie; heal uses `/user` when present |
 | Boot-time SSH / dropbear / early-ssh | Forbidden (net failsafe + policy) |

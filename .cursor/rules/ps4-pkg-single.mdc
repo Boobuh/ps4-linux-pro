@@ -7,9 +7,9 @@ alwaysApply: true
 
 Whenever you upload a `PS4-Linux-v*.pkg` to GoldHEN FTP `/data/pkg/`:
 
-1. Upload the **current** PKG.
-2. **Delete** every other `PS4-Linux-v*.pkg` and the stale `IV0000-CSTP00003_*.pkg` twin on `/data/pkg/`.
+1. Upload the **current** versioned PKG only (`PS4-Linux-v*.pkg`).
+2. **Delete** every other `PS4-Linux-v*.pkg` **and** any `IV0000-CSTP00003_*.pkg` twin on `/data/pkg/` — never leave both (two installer candidates for the same TITLE_ID).
 3. Leave unrelated pkgs (e.g. Android-TV, REMD remote) alone.
-4. Prefer `swift tools/ps4-linux-sync.swift` upload/sync (already prunes). If uploading with `curl -T`, prune in the same turn and verify `--list-only` shows one Linux PKG.
+4. Prefer `swift tools/ps4-linux-sync.swift pkg` / upload/sync (already prunes). If uploading with `curl -T`, prune in the same turn and verify `--list-only` shows **exactly one** Linux PKG.
 
 Never leave multiple installer candidates — Package Installer / the user will pick the wrong one.

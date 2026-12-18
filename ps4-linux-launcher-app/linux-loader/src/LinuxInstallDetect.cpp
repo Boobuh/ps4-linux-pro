@@ -21,6 +21,7 @@
 #include <string>
 
 #include "AppFileLog.h"
+#include "ArchGrowLogic.h"
 #include "Utility.h"
 
 namespace {
@@ -228,6 +229,12 @@ bool loadDiskCacheFile(LinuxDiskCache *out) {
     out->slotsProbeOk = flag != 0;
   }
   parseCacheStr(raw, "active_slot", &out->activeSlot);
+  // NEVER-AGAIN: a failed probe (-1 / slots_ok=0) was cached forever → meta arch_gb=100
+  // stuck the Grow UI even after Arch.img was 150G on disk.
+  if (!out->slotsProbeOk && out->archLogicalBytes < 0 && out->ubuntuLogicalBytes < 0) {
+    out->loadedFromCache = false;
+    return false;
+  }
   out->loadedFromCache = true;
   return true;
 }
@@ -428,28 +435,113 @@ bool readFirstExistingText(const char *const *paths, size_t count, std::string *
   return false;
 }
 
+/// Prefer grow-status / size SoT over stale meta arch_gb when Orbis cannot stat Arch.img.
+void applyDurableArchImageGb(LinuxInstallState *out) {
+  if (out == nullptr) {
+    return;
+  }
+  int probed = out->archImgSizeGb > 0 ? out->archImgSizeGb : 0;
+  if (out->disk.archLogicalBytes > 0) {
+    const int live = out->disk.ArchLogicalGbCeil();
+    if (live > probed) {
+      probed = live;
+    }
+  }
+  ArchGrow::GrowStatusInfo st;
+  for (int i = 0; i < ArchGrow::kOrbisGrowStatusPathCount; ++i) {
+    std::string raw;
+    if (!Utility::ReadTextFile(ArchGrow::kOrbisGrowStatusPaths[i], raw) || raw.empty()) {
+      continue;
+    }
+    st = ArchGrow::ParseGrowStatusText(raw.c_str());
+    if (st.state != ArchGrow::GrowState::Unknown || st.imgGb > 0) {
+      break;
+    }
+  }
+  int sizeSoT = 0;
+  for (int i = 0; i < ArchGrow::kOrbisSizeSoTPathCount; ++i) {
+    std::string raw;
+    if (!Utility::ReadTextFile(ArchGrow::kOrbisSizeSoTPaths[i], raw) || raw.empty()) {
+      continue;
+    }
+    int digits = 0;
+    for (char c : raw) {
+      if (c >= '0' && c <= '9') {
+        digits = digits * 10 + (c - '0');
+      } else if (digits > 0) {
+        break;
+      }
+    }
+    if (digits > 0) {
+      sizeSoT = ArchGrow::ClampArchGb(digits);
+      break;
+    }
+  }
+  if (sizeSoT <= 0) {
+    static constexpr const char *kInstallGb[] = {"/data/linux/boot/ps4-install-gb.txt",
+                                                 "/user/system/boot/ps4-install-gb.txt"};
+    for (const char *p : kInstallGb) {
+      std::string raw;
+      if (!Utility::ReadTextFile(p, raw) || raw.empty()) {
+        continue;
+      }
+      int digits = 0;
+      for (char c : raw) {
+        if (c >= '0' && c <= '9') {
+          digits = digits * 10 + (c - '0');
+        } else if (digits > 0) {
+          break;
+        }
+      }
+      if (digits > 0) {
+        sizeSoT = ArchGrow::ClampArchGb(digits);
+        break;
+      }
+    }
+  }
+  bool growFlag = false;
+  for (int i = 0; i < ArchGrow::kOrbisGrowFlagPathCount; ++i) {
+    if (access(ArchGrow::kOrbisGrowFlagPaths[i], R_OK) == 0) {
+      growFlag = true;
+      break;
+    }
+  }
+  const int effective = ArchGrow::EffectiveCurrentGb(probed, st.imgGb, ArchGrow::GrowStateIsComplete(st.state),
+                                                    sizeSoT, growFlag);
+  if (effective > 0) {
+    out->archImgSizeGb = effective;
+    if (out->metaArchGb > 0 && out->metaArchGb < effective) {
+      out->metaArchGb = effective;
+    }
+  }
+}
+
 void mirrorInstallMeta(const LinuxInstallState &state) {
   if (!state.IsReady()) {
     return;
   }
-  bool anyReadable = false;
-  for (const char *path : kInstallMetaPaths) {
-    if (fileExists(path)) {
-      anyReadable = true;
-      break;
-    }
-  }
-  if (anyReadable) {
+  // Prefer durable-corrected archImgSizeGb. NEVER skip when meta already exists —
+  // NEVER-AGAIN 2026-12-18: early-return left arch_gb=100 forever after 150G grow.
+  const int gb = state.archImgSizeGb > 0 ? state.archImgSizeGb
+                                         : (state.metaArchGb > 0 ? state.metaArchGb : 0);
+  if (gb < ArchGrow::kArchGbMin) {
     return;
   }
-  const int gb = state.metaArchGb > 0 ? state.metaArchGb : (state.archImgSizeGb > 0 ? state.archImgSizeGb : 100);
   const char *distro = state.distro.empty() ? "psxitarch" : state.distro.c_str();
   char meta[192];
   std::snprintf(meta, sizeof(meta), "distro=%s\narch_gb=%d\ninstall_complete=1\n", distro, gb);
   const std::string body(meta);
   for (const char *path : kInstallMetaPaths) {
+    // Skip rewrite only when on-disk arch_gb already matches (avoid churn).
+    std::string existing;
+    if (Utility::ReadTextFile(path, existing) && !existing.empty()) {
+      std::string oldGb;
+      if (readMetaField(existing, "arch_gb", &oldGb) && std::atoi(oldGb.c_str()) == gb) {
+        continue;
+      }
+    }
     if (Utility::WriteTextFile(path, body)) {
-      APP_LOG_INFO("Install detect: mirrored meta to %s", path);
+      APP_LOG_INFO("Install detect: synced meta arch_gb=%d → %s", gb, path);
     }
   }
 }
@@ -599,8 +691,9 @@ LinuxInstallState DetectLinuxInstallOnHdd(bool forceDiskRefresh) {
     }
     if (fillReadyFromMetaStatus(meta, status, &out) ||
         (hasMarker && fillReadyFromMetaStatus(marker, status, &out))) {
+      applyDurableArchImageGb(&out);
       APP_LOG_INFO("Install detect: ready from boot markers (Arch.img not statted by Orbis app)");
-      const int showGb = (out.metaArchGb > 0) ? out.metaArchGb : out.archImgSizeGb;
+      const int showGb = out.archImgSizeGb > 0 ? out.archImgSizeGb : ((out.metaArchGb > 0) ? out.metaArchGb : 0);
       const char *distro = out.distro.empty() ? "psxitarch" : out.distro.c_str();
       char buf[240];
       std::snprintf(buf, sizeof(buf),
@@ -624,6 +717,7 @@ LinuxInstallState DetectLinuxInstallOnHdd(bool forceDiskRefresh) {
       out.level = LinuxInstallLevel::Ready;
       out.distro = "psxitarch";
       out.archImgPath = kArchImgPaths[0];
+      applyDurableArchImageGb(&out);
       out.summaryLine = "Linux ready: psxitarch (Arch.img present) — Run from menu";
       mirrorInstallMeta(out);
       return out;
@@ -687,9 +781,10 @@ LinuxInstallState DetectLinuxInstallOnHdd(bool forceDiskRefresh) {
     return out;
   }
 
+  applyDurableArchImageGb(&out);
   mirrorInstallMeta(out);
 
-  const int showGb = (out.metaArchGb > 0) ? out.metaArchGb : out.archImgSizeGb;
+  const int showGb = out.archImgSizeGb > 0 ? out.archImgSizeGb : ((out.metaArchGb > 0) ? out.metaArchGb : 0);
   const char *distro = out.distro.empty() ? "psxitarch" : out.distro.c_str();
   char buf[224];
   std::snprintf(buf, sizeof(buf),

@@ -155,7 +155,7 @@ fi
 ICON_NAMES=(
   ps4-lightshot.png ps4-wifi-tray.png ps4-lan-tray.png bluetooth-tray-white.png
   ps4-sound-tray.png ps4-kb-tray.png ps4-kb-tray-en.png ps4-kb-tray-ua.png
-  ps4-lang-tray.png psxita-tray.png
+  ps4-lang-tray.png psxita-tray.png psxita-tray-start-active.png
 )
 for n in "${ICON_NAMES[@]}"; do
   src=
@@ -228,6 +228,7 @@ cp -f /usr/local/sbin/ps4-jwmrc-failsafe.sh "$HDD/" 2>/dev/null || true
 cp -f /usr/local/share/ps4/ps4-tray.conf "$HDD/" 2>/dev/null || true
 for b in ps4-kb-layout.sh ps4-kb-tray ps4-kb-tray-applet.py ps4-tray-shortcut.sh \
          ps4-tray-order-lock.sh ps4-tray-jwmrc-sot.py ps4-tray-clock.py \
+         ps4-start-easter-egg.py ps4-start-easter-egg \
          ps4-desktop-refresh-ui.sh enable-desktop-refresh-ui-ps4.sh \
          enable-desktop-icon-align-ps4.sh restore-jwm-safe-default-ps4.sh \
          ps4-tray-normalize-shortcut-icons.py; do

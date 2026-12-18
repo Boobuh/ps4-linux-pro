@@ -26,15 +26,22 @@ ICON_DIR_CANDIDATES = [
 
 # Shortcut SoT filenames (ps4-tray-jwmrc-sot.py DEFAULT_LR)
 SHORTCUT_ICONS = (
-    "ps4-lang-tray.png",
-    "ps4-kb-tray.png",
-    "ps4-kb-tray-en.png",
-    "ps4-kb-tray-ua.png",
     "ps4-lightshot.png",
     "ps4-wifi-tray.png",
     "ps4-lan-tray.png",
     "bluetooth-tray-white.png",
     "ps4-sound-tray.png",
+)
+
+# EN/UA are text glyphs — never FILL-normalize (stretch/crush ruins letterforms).
+# Same for lang-tray / kb-tray aliases that mirror those PNGs.
+TEXT_LANG_ICONS = (
+    "ps4-lang-tray.png",
+    "ps4-kb-tray.png",
+    "ps4-kb-tray-en.png",
+    "ps4-kb-tray-ua.png",
+    "ps4-kb-tray-v2.png",
+    "ps4-kb-tray-ua-v2.png",
 )
 
 RESAMPLE = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.LANCZOS)

@@ -109,10 +109,14 @@ health_failed() {
 		ps4_write "$HEALTH" "FAILED"
 		ps4_write "$DATA_HEALTH" "FAILED"
 		ps4_write /ps4hdd/system/boot/ps4-NEED_REPAIR "initramfs watchdog timeout $(date 2>/dev/null)"
+		ps4_write /ps4hdd/system/boot/ps4-arch-e2fsck-force "watchdog-timeout"
+		ps4_write /data/linux/boot/ps4-arch-e2fsck-force "watchdog-timeout"
 	else
 		printf 'FAILED\n' >"$HEALTH" 2>/dev/null || true
 		printf 'FAILED\n' >"$DATA_HEALTH" 2>/dev/null || true
 		echo "initramfs watchdog timeout $(date 2>/dev/null)" >/ps4hdd/system/boot/ps4-NEED_REPAIR 2>/dev/null || true
+		printf 'watchdog-timeout\n' >/ps4hdd/system/boot/ps4-arch-e2fsck-force 2>/dev/null || true
+		printf 'watchdog-timeout\n' >/data/linux/boot/ps4-arch-e2fsck-force 2>/dev/null || true
 	fi
 	if command -v ps4_boot_log >/dev/null 2>&1; then
 		ps4_boot_log fail "initramfs watchdog timeout"

@@ -44,6 +44,8 @@ public:
   bool GetButtonReleased(unsigned int p_Filter);
 
   bool HasAnyInputDevice() const;
+  /// DualShock / standard pad (not TV remote alone).
+  bool HasDualShockPad() const { return m_PadId >= 0 || m_SystemStdPadId >= 0; }
   bool HasTvRemotePad() const { return m_TvRemotePadId >= 0; }
   bool HasUsbKeyboard() const { return m_KeyboardHandle >= 0; }
   unsigned int GetLastStandardRawButtons() const { return m_LastStandardButtons; }

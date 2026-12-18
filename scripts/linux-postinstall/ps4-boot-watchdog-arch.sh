@@ -43,6 +43,8 @@ hard_reboot_orbis() {
   [ -e /run/ps4-linux-boot ] || mkdir -p /run/ps4-linux-boot 2>/dev/null || true
   printf 'FAILED\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
   printf 'FAILED\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
+  printf 'watchdog-timeout\n' >"$HDD/ps4-arch-e2fsck-force" 2>/dev/null || true
+  printf 'watchdog-timeout\n' >/data/linux/boot/ps4-arch-e2fsck-force 2>/dev/null || true
   echo "watchdog timeout $(date -Is 2>/dev/null || date)" >/var/lib/ps4-linux-boot/NEED_REPAIR
   echo "watchdog timeout $(date -Is 2>/dev/null || date)" >/run/ps4-linux-boot/failed
   if [[ -x /usr/local/sbin/ps4-boot-failsafe.sh ]]; then

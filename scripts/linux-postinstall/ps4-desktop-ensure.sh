@@ -78,15 +78,42 @@ fi
 
 ensure_getty_guardrail
 
+x_responsive() {
+  # NEVER-AGAIN (2026-12-18): Xorg+jwm can exist while xset hangs (GPU hang) → KB/mouse dead
+  local xa=/home/psxita/.Xauthority
+  [ -f "$xa" ] || xa=/root/.Xauthority
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 2 env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita xset q >/dev/null 2>&1
+  else
+    env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita xset q >/dev/null 2>&1
+  fi
+}
+
 desktop_up() {
-  # Need live Xorg + socket + WM (orphan jwm without X is NOT up)
+  # Need live Xorg + socket + WM + *responsive* X (orphan / wedged X is NOT up)
   pgrep -x Xorg >/dev/null 2>&1 || return 1
   [ -S /tmp/.X11-unix/X0 ] || return 1
+  x_responsive || return 1
   pgrep -x jwm >/dev/null 2>&1 && return 0
   # rare opt-in mate
   [ -f "$HDD/ps4-want-mate" ] && pgrep -x mate-session >/dev/null 2>&1 && return 0
   return 1
 }
+
+# Wedged X (procs up, input dead): kill heavy wine first, then fall through to reset
+if pgrep -x Xorg >/dev/null 2>&1 && [ -S /tmp/.X11-unix/X0 ] && ! x_responsive; then
+  step "Xorg present but unresponsive — input blocked; recovering"
+  if [ -x /usr/local/sbin/ps4-x-input-watchdog.sh ]; then
+    /usr/local/sbin/ps4-x-input-watchdog.sh check >>"$LOG" 2>&1 || true
+  else
+    # Minimal inline kill (exact comm)
+    ps -eo pid=,comm= 2>/dev/null | while read -r pid comm; do
+      case "$comm" in
+        Wow.exe|wineserver|winedevice.exe) kill -9 "$pid" 2>/dev/null || true ;;
+      esac
+    done
+  fi
+fi
 
 if desktop_up; then
   hold_gettys

@@ -43,6 +43,11 @@ LOOP_COUNT_DATA=/data/linux/boot/ps4-boot-loop-count
 MAX_BOOT_LOOPS=3
 PREV_HEALTH=$(cat "$HEALTH" 2>/dev/null | tr -d ' \n\r\t')
 [ -n "$PREV_HEALTH" ] || PREV_HEALTH=$(cat /data/linux/boot/ps4-boot-health 2>/dev/null | tr -d ' \n\r\t')
+# Save BEFORE health_set BOOTING. e2fsck must not treat this boot's BOOTING as a failed previous boot.
+export PREV_HEALTH
+ps4_write /run/ps4-prev-boot-health "$PREV_HEALTH"
+ps4_write /ps4hdd/system/boot/ps4-prev-boot-health "$PREV_HEALTH"
+ps4_write /data/linux/boot/ps4-prev-boot-health "$PREV_HEALTH"
 LKG=""
 [ -s /ps4hdd/system/boot/initramfs.cpio.gz.known-good ] && LKG=/ps4hdd/system/boot/initramfs.cpio.gz.known-good
 [ -z "$LKG" ] && [ -s /data/linux/boot/initramfs.cpio.gz.known-good ] && LKG=/data/linux/boot/initramfs.cpio.gz.known-good
@@ -200,10 +205,10 @@ if [ ! -f "$PS4_ROOT_IMG" ]; then
 	exec sh /bin/install-HDD.sh
 fi
 
-# Timed e2fsck / optional Arch.img grow (never -f on 100GB in init — hung splash forever).
+# Optional e2fsck / Arch.img grow. The script skips a clean superblock (no scan).
 # Prefer HDD script (UFS-safe grow + resize2fs) — baked /bin copy can lag behind.
-ps4_status "e2fsck ${PS4_ROOT_IMG##*/}..."
-ps4_blog "e2fsck ${PS4_ROOT_IMG}..."
+# Splash stays on "root image" unless the script itself starts a repair.
+ps4_blog "root image ${PS4_ROOT_IMG##*/}..."
 _e2=
 if [ -x /ps4hdd/system/boot/ps4-e2fsck-arch.sh ]; then
 	_e2=/ps4hdd/system/boot/ps4-e2fsck-arch.sh
@@ -211,8 +216,8 @@ elif [ -x /bin/ps4-e2fsck-arch.sh ]; then
 	_e2=/bin/ps4-e2fsck-arch.sh
 fi
 if [ -n "$_e2" ]; then
-	ps4_blog "e2fsck via $_e2"
-	"$_e2" >>"$INIT_LOG" 2>&1 && ps4_blog "e2fsck done" || ps4_blog "e2fsck finished (non-fatal)"
+	ps4_blog "root-image check via $_e2"
+	"$_e2" >>"$INIT_LOG" 2>&1 && ps4_blog "root image ok" || ps4_blog "root image check finished (non-fatal)"
 fi
 unset _e2
 # Splash-first: keep hush through e2fsck/mount; P5 raises console for logs mode.
@@ -356,7 +361,7 @@ GETTY
 			/newroot/var/lib/ps4-linux-boot/known-good/files/usr/local/sbin/ps4-boot-splash.sh 2>/dev/null || true
 	fi
 	# Thin helpers from HDD/initramfs
-	for _hf in ps4-desktop-pre.sh ps4-desktop-launch.sh ps4-startx-once.sh ps4-hush-console.sh; do
+	for _hf in ps4-desktop-pre.sh ps4-desktop-polish.sh ps4-desktop-launch.sh ps4-startx-once.sh ps4-hush-console.sh heal-boot-warnings-ps4.sh ps4-jwmrc-failsafe.sh ps4-boot-failsafe.sh; do
 		_src=
 		[ -f "/bin/$_hf" ] && _src="/bin/$_hf"
 		[ -f "/data/linux/boot/$_hf" ] && _src="/data/linux/boot/$_hf"

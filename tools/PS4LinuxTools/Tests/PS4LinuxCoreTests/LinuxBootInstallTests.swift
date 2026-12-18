@@ -37,6 +37,36 @@ final class ArchGrowLogicTests: XCTestCase {
         XCTAssertFalse(ArchGrowLogic.shouldArmGrow(currentGb: 100, targetGb: 100))
     }
 
+    func testSizeSoTGbToWriteLeavesSoTOnClear00() {
+        XCTAssertEqual(ArchGrowLogic.sizeSoTGbToWrite(currentGb: 0, targetGb: 0, action: .unlink), 0)
+        XCTAssertEqual(ArchGrowLogic.sizeSoTGbToWrite(currentGb: 150, targetGb: 150, action: .unlink), 150)
+        XCTAssertEqual(ArchGrowLogic.sizeSoTGbToWrite(currentGb: 100, targetGb: 150, action: .write(gb: 150)), 150)
+    }
+
+    func testEffectiveCurrentGbTrustsDoneOverSparseProbe() {
+        XCTAssertEqual(
+            ArchGrowLogic.effectiveCurrentGb(probedGb: 100, statusImgGb: 150, statusComplete: true, sizeSoTGb: 150),
+            150
+        )
+        XCTAssertFalse(ArchGrowLogic.shouldArmGrow(currentGb: 150, targetGb: 150))
+        // Stale DONE vs lowered size SoT (reinstall)
+        XCTAssertEqual(
+            ArchGrowLogic.effectiveCurrentGb(probedGb: 100, statusImgGb: 150, statusComplete: true, sizeSoTGb: 100),
+            100
+        )
+        let st = ArchGrowLogic.parseGrowStatusText(
+            """
+            STATE=DONE
+            IMG_GB=150
+            TARGET_GB=150
+            """
+        )
+        XCTAssertEqual(st.state, .done)
+        XCTAssertEqual(st.imgGb, 150)
+        XCTAssertTrue(st.isComplete)
+        XCTAssertTrue(ArchGrowLogic.orbisGrowStatusPaths.contains("/user/system/boot/ps4-arch-grow-status"))
+    }
+
     func testGrowFlagClampsTargetBeforeCompare() {
         // 999 clamps to 512; still > 100 → write 512
         XCTAssertEqual(ArchGrowLogic.growFlagAction(currentGb: 100, targetGb: 999), .write(gb: 512))
@@ -46,8 +76,9 @@ final class ArchGrowLogicTests: XCTestCase {
 
     func testDualOrbisAndInitramfsFlagPaths() {
         XCTAssertEqual(ArchGrowLogic.orbisGrowFlagPaths.count, 2)
+        XCTAssertEqual(ArchGrowLogic.orbisGrowFlagPaths.first, "/data/linux/boot/ps4-arch-grow-gb")
         XCTAssertTrue(ArchGrowLogic.orbisGrowFlagPaths.contains("/user/system/boot/ps4-arch-grow-gb"))
-        XCTAssertTrue(ArchGrowLogic.orbisGrowFlagPaths.contains("/data/linux/boot/ps4-arch-grow-gb"))
+        XCTAssertEqual(ArchGrowLogic.orbisGrowStatusPaths.first, "/data/linux/boot/ps4-arch-grow-status")
         // Initramfs prefers durable size SoT first, then legacy grow-gb
         XCTAssertEqual(ArchGrowLogic.initramfsGrowFlagPaths.first, "/ps4hdd/system/boot/ps4-arch-size-gb")
         XCTAssertTrue(ArchGrowLogic.initramfsGrowFlagPaths.contains("/ps4hdd/system/boot/ps4-arch-grow-gb"))
@@ -146,6 +177,9 @@ final class ArchGrowLogicTests: XCTestCase {
         }
         XCTAssertFalse(badDd, "active dd count=0 command must not remain")
         XCTAssertTrue(text.contains("VERDICT:") || text.contains("grow_status_write"))
+        XCTAssertTrue(text.contains("journal_only"), "unclean shutdown must replay the journal, not walk the disk")
+        XCTAssertTrue(text.contains("e2fsck_decide"))
+        XCTAssertFalse(text.contains("e2fsck preen"), "must not preen on every boot that lacks a done stamp")
     }
 
     func testInitSnippetPrefersHddE2fsck() throws {

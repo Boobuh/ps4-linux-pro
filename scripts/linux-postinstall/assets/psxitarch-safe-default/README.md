@@ -8,7 +8,7 @@ Visual example: [`restoration-example-hdmi.png`](restoration-example-hdmi.png) (
 
 | Piece | Spec |
 |-------|------|
-| Start | Mushroom `psxita-tray` → `root:8`, favorites + nested Applications |
+| Start | Mushroom `psxita-tray` → `root:8`; open menu → PS logo Easter egg (`ps4-start-easter-egg`) |
 | Tray height | 48, **Opacity 1.0** (solid bar); shortcut TrayButtons **width/height 48** |
 | Clock | Mid-tray overlay `ps4-tray-clock` (NOT JWM `<Clock>`), **Yeseva One-21**; weekday/month from **system language** (`/etc/locale.conf` / lang-config) |
 | Shortcuts | lightshot \| wifi \| lan \| bluetooth \| sound — **Segoe Fluent** PNGs (`assets/tray` + `apply-fluent-tray-icons-ps4.sh`) |

@@ -1,0 +1,35 @@
+---
+description: KB/mouse must never stay dead — wedged X / GPU hang must self-recover
+alwaysApply: true
+---
+
+# PS4 Linux — never leave input blocked
+
+**Hard requirement:** USB keyboard/mouse must remain usable, or the session must **auto-recover** (desktop-ensure / x-input-watchdog / soft reboot). Never leave the user with a silent dead desktop after a game/GPU hang.
+
+Also obey: `ps4-never-freeze-linux.mdc`, `docs/PS4-AGENT-NEVER-BREAK.md`, `docs/PS4-BOOT-STATE.md`.
+
+## Incident (2026-12-18)
+
+`Wow.exe` + DXVK → `amdgpu_job_timedout` (ring gfx) → **Xorg+jwm still running** but `xset` hangs → KB/mouse dead. `desktop-ensure` used **pgrep-only** “desktop_up” and skipped recovery.
+
+## Required forever
+
+1. **`desktop_up` / health checks must prove X is responsive** (`timeout 2 xset q` or equivalent) — not only `pgrep Xorg` + socket + jwm.
+2. **`ps4-x-input-watchdog`** enabled (`enable-x-input-watchdog-ps4.sh`): detects wedged X / gfx timeout → kill Wine by **exact comm** → desktop-ensure → **soft reboot** (rate-limited) if still dead. DN GPU hangs cannot be cleared without reboot.
+3. Kill Wine with `ps -eo pid,comm` / `kill -9` on `Wow.exe` / `wineserver` — **never** `pkill -f Wow` (matches SSH/agent scripts and can kill the recovery shell).
+4. Do **not** “fix” dead input with USB `authorized`, xHCI unbind, or recovery getty under live X (`ps4-never-freeze-linux.mdc`).
+
+## Forbidden
+
+| Action | Why |
+|--------|-----|
+| Treating Xorg+jwm pgrep as “desktop OK” without xset | Leaves input dead after GPU hang |
+| Leaving Forever/Wine running after `amdgpu_job_timedout` | Often DN; blocks DRM until reboot |
+| Enabling getty@tty2/3 under desktop to “save” input | Steals seat0 → worse |
+| USB authorized / xHCI thrash | Kills `xhci_aeolia` until power-hold |
+
+## Agent ops
+
+- After any game/RADV/DXVK launch that can hang Gladius: ensure **x-input-watchdog is active** before claiming playable.
+- If input is already dead but SSH lives: run `ps4-x-input-watchdog.sh check` or soft reboot — do not poke USB.

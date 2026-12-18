@@ -2,6 +2,11 @@
 # Timed root-image e2fsck before mount. Never stall boot forever.
 # Requires musl e2fsck + libs in initramfs (/lib/libcom_err, libblkid, libuuid, …).
 #
+# Not every boot. A clean superblock (proper shutdown) skips the scan.
+# Unclean journal (Orbis button, power loss, freeze without sync) → journal replay only.
+# Full repair only for filesystem errors, FORCE, or a previous boot that
+# ended FAILED / still BOOTING / PENDING_LKG (broke or froze before SUCCESS).
+#
 # NEVER-AGAIN: missing musl libs → rc=127 → EXT4 errors forever.
 # NEVER-AGAIN: skip marker must not win over force (corruption repair).
 # Multi-slot: checks active Arch.img or Ubuntu.img (see ps4-linux-slot.sh).
@@ -32,6 +37,7 @@ export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 export LD_LIBRARY_PATH="/lib:/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 [ -f "$IMG" ] || exit 0
+printf 'ps4-linux: e2fsck-arch begin img=%s\n' "$IMG" >/dev/kmsg 2>/dev/null || true
 
 # Boot logs → HDMI + file; anim → file only (splash owns HDMI).
 ps4_e2_logs_mode() {
@@ -206,6 +212,26 @@ grow_read_gb_file() {
 # Durable grow outcome — agents/UI read THIS, not old cur_mb=102400 log lines.
 # Args: STATE IMG_GB TARGET_GB REASON…
 # STATE: DONE | NEEDED | FAILED | RUNNING | SKIP_ALREADY
+# Keep ps4-linux-installed.meta arch_gb in lockstep with real image GB (Orbis + Linux paths).
+# Defined before grow_status_write so DONE can call it.
+grow_meta_arch_gb_write() {
+	_gb=$1
+	[ -n "$_gb" ] && [ "$_gb" -gt 0 ] 2>/dev/null || return 0
+	_meta="distro=psxitarch
+arch_gb=${_gb}
+install_complete=1
+"
+	for _d in /ps4hdd/system/boot /ps4hdd/data/linux/boot /data/linux/boot /user/system/boot; do
+		[ -d "$_d" ] || mkdir -p "$_d" 2>/dev/null || true
+		[ -d "$_d" ] || continue
+		for _f in ps4-linux-installed.meta ps4-linux-installed.meta.txt; do
+			printf '%s' "$_meta" >"$_d/$_f" 2>/dev/null || true
+			chmod 0666 "$_d/$_f" 2>/dev/null || true
+		done
+	done
+	grow_log "meta arch_gb synced → ${_gb}G (installed.meta dual-write)"
+}
+
 grow_status_write() {
 	_st=$1
 	_ig=$2
@@ -244,6 +270,13 @@ ${_verdict}
 		printf '%s' "$_body" >"$_sf" 2>/dev/null || true
 		chmod 0666 "$_sf" 2>/dev/null || true
 	done
+	# NEVER-AGAIN: Orbis sandbox cannot read /user/system/boot — always dual-write /data.
+	# On DONE, also bump install meta arch_gb so launcher never sticks at 100 after grow.
+	case "$_st" in
+	DONE|SKIP_ALREADY)
+		grow_meta_arch_gb_write "$_ig"
+		;;
+	esac
 	# Always mirror the one-line verdict into the boot SoT (grep-friendly).
 	case "$_st" in
 	FAILED) grow_err "$_verdict" ;;
@@ -288,7 +321,7 @@ fi
 grow_size_sot_write() {
 	_gb=$1
 	[ -n "$_gb" ] || return 0
-	for _d in /ps4hdd/system/boot /ps4hdd/data/linux/boot /data/linux/boot; do
+	for _d in /ps4hdd/system/boot /ps4hdd/data/linux/boot /data/linux/boot /user/system/boot; do
 		[ -d "$_d" ] || mkdir -p "$_d" 2>/dev/null || true
 		[ -d "$_d" ] || continue
 		printf '%s\n' "$_gb" >"$_d/ps4-arch-size-gb" 2>/dev/null || true
@@ -297,6 +330,8 @@ grow_size_sot_write() {
 		printf '%s\n' "$_gb" >"$_d/ps4-install-gb.txt" 2>/dev/null || true
 		chmod 0666 "$_d/ps4-install-gb.txt" 2>/dev/null || true
 	done
+	# Do NOT write installed.meta here — SIZE_SOT is desired GB; meta arch_gb is current IMG_GB
+	# (updated only from grow_status_write DONE / SKIP_ALREADY).
 }
 
 # Clear only legacy one-shot grow flag after SUCCESS (keep size SoT).
@@ -452,6 +487,147 @@ if [ -n "$SIZE_SOT" ]; then
 	grow_log ""
 fi
 
+# Previous boot health is captured by init BEFORE health_set BOOTING.
+# Do not read ps4-boot-health here — it is already BOOTING by the time we run.
+e2fsck_read_prev_health() {
+	_h=${PREV_HEALTH:-}
+	if [ -z "$_h" ] && [ -f /run/ps4-prev-boot-health ]; then
+		_h=$(tr -d ' \n\r\t' </run/ps4-prev-boot-health 2>/dev/null) || _h=
+	fi
+	if [ -z "$_h" ] && [ -f /ps4hdd/system/boot/ps4-prev-boot-health ]; then
+		_h=$(tr -d ' \n\r\t' </ps4hdd/system/boot/ps4-prev-boot-health 2>/dev/null) || _h=
+	fi
+	if [ -z "$_h" ] && [ -f /data/linux/boot/ps4-prev-boot-health ]; then
+		_h=$(tr -d ' \n\r\t' </data/linux/boot/ps4-prev-boot-health 2>/dev/null) || _h=
+	fi
+	printf '%s' "$_h"
+}
+
+e2_hex() {
+	if [ -x "$BB" ]; then
+		"$BB" hexdump "$@"
+	else
+		hexdump "$@"
+	fi
+}
+
+# FS_KIND=clean|unclean|errors|unknown from the superblock only (no inode walk).
+e2fsck_probe_fs() {
+	FS_KIND=unknown
+	_out=
+	if [ -x /sbin/tune2fs ]; then
+		_out=$(/sbin/tune2fs -l "$IMG" 2>/dev/null) || _out=
+	elif [ -x /usr/sbin/tune2fs ]; then
+		_out=$(/usr/sbin/tune2fs -l "$IMG" 2>/dev/null) || _out=
+	elif [ -x "$BB" ]; then
+		_out=$("$BB" tune2fs -l "$IMG" 2>/dev/null) || _out=
+	fi
+	if [ -n "$_out" ]; then
+		_st=$(printf '%s\n' "$_out" | sed -n 's/^Filesystem state:[[:space:]]*//p')
+		case "$_st" in
+		*error*) FS_KIND=errors; return 0 ;;
+		esac
+		case "$_out" in
+		*needs_recovery*) FS_KIND=unclean; return 0 ;;
+		esac
+		case "$_st" in
+		clean) FS_KIND=clean; return 0 ;;
+		"") ;;
+		*) FS_KIND=unclean; return 0 ;;
+		esac
+	fi
+	if [ -d /run ] && [ -w /run ]; then
+		_sb=/run/ps4-e2-sb
+	else
+		_sb=/tmp/ps4-e2-sb
+	fi
+	dd if="$IMG" of="$_sb" bs=1024 skip=1 count=1 >/dev/null 2>&1 || return 0
+	_magic=$(e2_hex -s 56 -n 2 -e '1/2 "%u"' "$_sb" 2>/dev/null | tr -cd '0-9') || _magic=
+	[ "$_magic" = "61267" ] || return 0
+	_state=$(e2_hex -s 58 -n 2 -e '1/2 "%u"' "$_sb" 2>/dev/null | tr -cd '0-9') || return 0
+	_inc=$(e2_hex -s 96 -n 4 -e '1/4 "%u"' "$_sb" 2>/dev/null | tr -cd '0-9') || return 0
+	[ -n "$_state" ] && [ -n "$_inc" ] || return 0
+	# EXT2_ERROR_FS=2, EXT2_VALID_FS=1, EXT3_FEATURE_INCOMPAT_RECOVER=4
+	if [ $((_state & 2)) -ne 0 ]; then
+		FS_KIND=errors
+		return 0
+	fi
+	if [ $((_inc & 4)) -ne 0 ] || [ $((_state & 1)) -eq 0 ]; then
+		FS_KIND=unclean
+		return 0
+	fi
+	FS_KIND=clean
+}
+
+e2fsck_splash() {
+	if [ -x /bin/ps4-fbstatus.sh ]; then
+		/bin/ps4-fbstatus.sh set "$*" 2>/dev/null || true
+	fi
+	[ -e /run ] || return 0
+	printf '%s\n' "$*" >/run/ps4-boot-status 2>/dev/null || true
+}
+
+# Sets E2_MODE=skip|journal|full and E2_REASON.
+e2fsck_decide() {
+	E2_MODE=skip
+	E2_REASON=clean
+	_prev=$(e2fsck_read_prev_health)
+	e2fsck_probe_fs
+	if [ -f "$FORCE" ] || [ -f /data/linux/boot/ps4-arch-e2fsck-force ]; then
+		E2_MODE=full
+		E2_REASON=force
+		return 0
+	fi
+	case "$_prev" in
+	FAILED)
+		E2_MODE=full
+		E2_REASON="health=$_prev"
+		return 0
+		;;
+	BOOTING|PENDING_LKG)
+		# ext2 has no journal — treat incomplete boot like unclean without a full walk
+		# unless FORCE / fs-errors. Prefer skip when superblock is clean.
+		if [ "$FS_KIND" = "clean" ]; then
+			E2_MODE=skip
+			E2_REASON="health=$_prev-but-clean"
+			return 0
+		fi
+		E2_MODE=journal
+		E2_REASON="health=$_prev"
+		return 0
+		;;
+	esac
+	case "$FS_KIND" in
+	errors)
+		E2_MODE=full
+		E2_REASON=fs-errors
+		;;
+	unclean)
+		E2_MODE=journal
+		E2_REASON=unclean-shutdown
+		;;
+	clean)
+		E2_MODE=skip
+		E2_REASON=clean
+		;;
+	*)
+		# Superblock unreadable: do not scan every boot.
+		if [ -f "$DONE" ]; then
+			E2_MODE=skip
+			E2_REASON=unreadable-superblock
+		else
+			E2_MODE=journal
+			E2_REASON=never-checked
+		fi
+		;;
+	esac
+}
+
+# /data force (heal / watchdog) must reach the UFS path initramfs actually reads.
+if [ ! -f "$FORCE" ] && [ -f /data/linux/boot/ps4-arch-e2fsck-force ]; then
+	cat /data/linux/boot/ps4-arch-e2fsck-force >"$FORCE" 2>/dev/null || : >"$FORCE" 2>/dev/null || true
+fi
+
 # Force always wins over skip (Mac/heal schedules repair; skip must not block it)
 if [ -f "$FORCE" ]; then
 	rm -f "$SKIP" "$DONE" 2>/dev/null || true
@@ -461,9 +637,14 @@ fi
 lastrc=$(grep 'e2fsck_rc=' "$LOG" 2>/dev/null | tail -1)
 case "$lastrc" in
 *e2fsck_rc=127*)
-	mv -f "$LOG" "${LOG}.broken-libs" 2>/dev/null || true
-	rm -f "$SKIP" "$DONE" 2>/dev/null || true
-	: >"$FORCE" 2>/dev/null || true
+	# A stale rc=127 must not full-scan every later boot once libs work.
+	if [ -x "$E2FSCK" ] && "$E2FSCK" -V >/dev/null 2>&1; then
+		grow_log "e2fsck libs ok — ignore stale rc=127"
+	else
+		mv -f "$LOG" "${LOG}.broken-libs" 2>/dev/null || true
+		rm -f "$SKIP" "$DONE" 2>/dev/null || true
+		: >"$FORCE" 2>/dev/null || true
+	fi
 	;;
 esac
 if [ -f "$LOG" ] && grep -q 'Error loading shared library\|FATAL: e2fsck will not run' "$LOG" 2>/dev/null \
@@ -475,6 +656,15 @@ fi
 
 if [ -f "$SKIP" ]; then
 	echo "skip marker $SKIP" >>"$LOG" 2>/dev/null || true
+	exit 0
+fi
+
+# Decide before touching printk or execing e2fsck. A clean image must not scan.
+e2fsck_decide
+grow_log "e2fsck policy: mode=$E2_MODE reason=$E2_REASON fs=${FS_KIND:-?}"
+printf 'ps4-linux: e2fsck policy mode=%s reason=%s fs=%s\n' "$E2_MODE" "$E2_REASON" "${FS_KIND:-?}" >/dev/kmsg 2>/dev/null || true
+if [ "$E2_MODE" = "skip" ]; then
+	echo "mode=skip reason=$E2_REASON fs=${FS_KIND:-?}" >>"$LOG" 2>/dev/null || true
 	exit 0
 fi
 
@@ -509,20 +699,26 @@ _e2ver=$("$E2FSCK" -V 2>&1 | head -1)
 echo "e2fsck_ok=$_e2ver" >>"$LOG" 2>/dev/null || true
 grow_log "e2fsck: $_e2ver"
 
-# Full -yv when forced (corruption). Else timed preen -pv. Always continue boot.
-# -v = pass/inode detail; -C 0 = % completion (HDMI in Boot logs).
-if [ -f "$FORCE" ]; then
-	grow_banner "e2fsck FORCE — -yv -C0 (max 300s)"
-	grow_stream_cmd "e2fsck" 300 "$E2FSCK" -yv -C 0 "$IMG"
+# Full repair vs journal replay. Always continue boot.
+# -v -C 0 = pass detail + % on HDMI. journal_only does not walk the inode tables.
+case "$E2_MODE" in
+full)
+	e2fsck_splash "e2fsck repair ($E2_REASON)..."
+	grow_banner "e2fsck FULL — -fyv -C0 ($E2_REASON, max 300s)"
+	grow_stream_cmd "e2fsck" 300 "$E2FSCK" -fyv -C 0 "$IMG"
 	rc=${STREAM_RC:-127}
-elif [ ! -f "$DONE" ]; then
-	grow_banner "e2fsck preen — -pv -C0 (max 90s)"
-	grow_stream_cmd "e2fsck" 90 "$E2FSCK" -pv -C 0 "$IMG"
+	;;
+journal)
+	e2fsck_splash "e2fsck journal ($E2_REASON)..."
+	grow_banner "e2fsck journal replay — -p -E journal_only ($E2_REASON, max 90s)"
+	grow_stream_cmd "e2fsck" 90 "$E2FSCK" -p -E journal_only -C 0 "$IMG"
 	rc=${STREAM_RC:-127}
-else
-	echo "mode=skip (touch $FORCE to recheck)" >>"$LOG" 2>/dev/null || true
+	;;
+	*)
+	echo "mode=skip reason=$E2_REASON fs=${FS_KIND:-?}" >>"$LOG" 2>/dev/null || true
 	exit 0
-fi
+	;;
+esac
 
 echo "e2fsck_rc=$rc" >>"$LOG" 2>/dev/null || true
 if [ "$rc" = "0" ] || [ "$rc" = "1" ]; then
@@ -532,7 +728,7 @@ elif [ "$rc" = "127" ]; then
 else
 	grow_warn "e2fsck rc=$rc (boot continues)"
 fi
-rm -f "$FORCE"
+rm -f "$FORCE" /data/linux/boot/ps4-arch-e2fsck-force
 # Only mark done if e2fsck actually ran (not killed before start)
 if [ -n "$rc" ] && [ "$rc" != "127" ]; then
 	touch "$DONE"

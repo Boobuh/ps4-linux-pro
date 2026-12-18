@@ -34,9 +34,7 @@ ICONS=(
   ps4-lan-tray.png ps4-lan-tray-on.png ps4-lan-tray-off.png ps4-lan-tray-master.png
   bluetooth-tray-white.png
   ps4-sound-tray.png
-  ps4-lang-tray.png
-  ps4-kb-tray.png ps4-kb-tray-en.png ps4-kb-tray-ua.png
-  ps4-kb-tray-v2.png ps4-kb-tray-ua-v2.png
+  # Language EN/UA stay as text glyphs (never Fluent language.svg / normalize crush)
 )
 
 n=0

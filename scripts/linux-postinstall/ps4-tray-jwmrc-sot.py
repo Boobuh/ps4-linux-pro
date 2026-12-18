@@ -52,6 +52,7 @@ BUTTONS_END = "<!-- PS4-TRAY-SHORTCUTS-END -->"
 LOCK_LINE = "       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;\n"
 KB_TRAY_LINE = "       /usr/local/bin/ps4-kb-tray &amp;\n"
 CLOCK_LINE = "       /usr/local/bin/ps4-tray-clock &amp;\n"
+START_EASTER_LINE = "       /usr/local/bin/ps4-start-easter-egg &amp;\n"
 
 
 def load_enabled_lr() -> list[tuple[str, str, str]]:
@@ -212,6 +213,13 @@ def patch(text: str) -> str:
     )
     if "<StartupCommand>" in t and "ps4-tray-clock &amp;" not in t:
         t = t.replace("</StartupCommand>", CLOCK_LINE + "    </StartupCommand>", 1)
+    t = re.sub(
+        r"[ \t]*/usr/local/bin/ps4-start-easter-egg(?:\.py)?[ \t]*&amp;[ \t]*\n",
+        "",
+        t,
+    )
+    if "<StartupCommand>" in t and "ps4-start-easter-egg &amp;" not in t:
+        t = t.replace("</StartupCommand>", START_EASTER_LINE + "    </StartupCommand>", 1)
 
     return t
 

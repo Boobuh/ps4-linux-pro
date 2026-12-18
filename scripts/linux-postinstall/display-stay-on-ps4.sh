@@ -349,58 +349,42 @@ chmod 755 /usr/local/sbin/ps4-display-watchdog.sh
 # --- SAFE Bravia heal (replaces looping HPD guard) ---
 cat >/usr/local/sbin/ps4-hdmi-bravia-heal.sh <<'EOF'
 #!/bin/bash
-# Soft-first heal for Bravia Sync / TV input return.
+# Soft-first heal for Bravia Sync / TV input return / game GPU wedge.
 # Baikal has no CEC; ELD often stays 1. We only react to "picture really dead":
 #   xset Monitor Off  OR  xrandr link-status Bad
-# Soft unblank first; HPD (debugfs force) only after soft fails, with long gap.
-# Env: PS4_BRAVIA_ALLOW_HPD=1 (default)  PS4_BRAVIA_HPD_GAP=90
+# Soft unblank first; if still bad → proven 720p↔1080p mode bounce (NOT HPD).
+# NEVER ask for a physical HDMI unplug. Env: PS4_BRAVIA_BOUNCE_GAP=45 (default)
 set -u
 mkdir -p /var/lib/ps4-linux-pro /run
 echo $$ >/run/ps4-hdmi-bravia-heal.pid
-ALLOW_HPD="${PS4_BRAVIA_ALLOW_HPD:-1}"
-HPD_GAP="${PS4_BRAVIA_HPD_GAP:-90}"
+BOUNCE_GAP="${PS4_BRAVIA_BOUNCE_GAP:-45}"
 BAD_NEED=3
 bad=0
 
 export DISPLAY="${DISPLAY:-:0}"
+if [[ -n "${XAUTHORITY:-}" && ! -s "${XAUTHORITY}" ]]; then
+  unset XAUTHORITY
+fi
 for a in /home/psxita/.Xauthority /root/.Xauthority; do
-  [[ -f "$a" ]] && export XAUTHORITY="$a" && break
+  [[ -s "$a" ]] && export XAUTHORITY="$a" && break
 done
+[[ -n "${XAUTHORITY:-}" && -s "${XAUTHORITY}" ]] || unset XAUTHORITY
 
 picture_bad() {
   pgrep -x Xorg >/dev/null 2>&1 || return 1
-  if xset q 2>/dev/null | grep -q 'Monitor is Off'; then
+  if timeout 3 xset q 2>/dev/null | grep -q 'Monitor is Off'; then
     return 0
   fi
   local ls
-  ls=$(xrandr --verbose 2>/dev/null | awk '/link-status:/{print $2; exit}')
+  ls=$(timeout 5 xrandr --verbose 2>/dev/null | awk '/link-status:/{print $2; exit}')
   [[ "$ls" == "Bad" ]] && return 0
   return 1
 }
 
-clock_hot() {
-  local t now
-  t=$(cat /var/lib/ps4-linux-pro/hdmi-clock-fail-ts 2>/dev/null || echo 0)
-  now=$(date +%s)
-  [[ $((now - t)) -lt 45 ]]
-}
-
-mark_clock() {
-  local c pc
-  c=$(dmesg 2>/dev/null | grep -c 'clock recovery failed' || echo 0)
-  pc=$(cat /var/lib/ps4-linux-pro/hdmi-clock-fail-count 2>/dev/null || echo 0)
-  if [[ "$c" =~ ^[0-9]+$ && "$pc" =~ ^[0-9]+$ && "$c" -gt "$pc" ]]; then
-    date +%s >/var/lib/ps4-linux-pro/hdmi-clock-fail-ts
-    echo "$c" >/var/lib/ps4-linux-pro/hdmi-clock-fail-count
-    logger -t ps4-hdmi-bravia "clock recovery failed — skip HPD"
-  fi
-}
-
-last_hpd=0
-logger -t ps4-hdmi-bravia "start soft-first heal (HPD gap=${HPD_GAP}s allow=${ALLOW_HPD})"
+last_bounce=0
+logger -t ps4-hdmi-bravia "start soft-first heal (mode-bounce gap=${BOUNCE_GAP}s; HPD disabled)"
 
 while true; do
-  mark_clock
   /usr/local/sbin/ps4-display-stay-on.sh >/dev/null 2>&1 || true
 
   if picture_bad; then
@@ -413,14 +397,13 @@ while true; do
     logger -t ps4-hdmi-bravia "picture bad ×${bad} — soft unblank"
     /usr/local/sbin/ps4-hdmi-unblank.sh >/dev/null 2>&1 || true
     sleep 3
-    if picture_bad && [[ "$ALLOW_HPD" == "1" ]] && ! clock_hot; then
+    if picture_bad; then
       now=$(date +%s)
-      if [[ $((now - last_hpd)) -ge "$HPD_GAP" ]]; then
-        logger -t ps4-hdmi-bravia "soft failed — one HPD cycle"
-        PS4_HPD_MIN_GAP="$HPD_GAP" PS4_HPD_OFF_SEC=2.5 \
-          /usr/local/sbin/ps4-hdmi-hpd-cycle.sh >/dev/null 2>&1 || true
-        last_hpd=$now
-        echo "$now" >/var/lib/ps4-linux-pro/hdmi-last-bravia-hpd
+      if [[ $((now - last_bounce)) -ge "$BOUNCE_GAP" ]]; then
+        logger -t ps4-hdmi-bravia "soft failed — 720p↔1080p mode bounce"
+        PS4_BOUNCE_FORCE=1 /usr/local/sbin/ps4-hdmi-mode-bounce.sh >/dev/null 2>&1 || true
+        last_bounce=$now
+        echo "$now" >/var/lib/ps4-linux-pro/hdmi-last-bravia-bounce
       fi
     fi
     bad=0

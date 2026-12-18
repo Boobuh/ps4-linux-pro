@@ -139,25 +139,64 @@ ensure_kb_tray() {
   # Alive but not in Dock (or missing) → restart so StatusIcon re-embeds.
   pkill -u "$uid" -f 'ps4-kb-tray-applet.py' 2>/dev/null || true
   sleep 0.3
-  runuser -u "$U" -- env DISPLAY=:0 ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} \
+  runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
     HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-    /usr/local/bin/ps4-kb-tray >/tmp/ps4-kb-tray.log 2>&1 &
+    bash -c 'nohup /usr/local/bin/ps4-kb-tray >>/tmp/ps4-kb-tray.log 2>&1 &'
   sleep 0.5
 }
 
 # Isolated mid-tray clock (own window — must NOT be JWM <Clock>)
+# NEVER-AGAIN: wrapper must stay a bash script; .py must be real Python (≥1KB).
 ensure_tray_clock() {
-  [[ -x /usr/local/bin/ps4-tray-clock || -x /usr/local/bin/ps4-tray-clock.py ]] || return 0
-  if pgrep -u "$uid" -f 'ps4-tray-clock.py' >/dev/null 2>&1; then
+  local py=/usr/local/bin/ps4-tray-clock.py
+  local wrap=/usr/local/bin/ps4-tray-clock
+  # Refuse to "start" a shell one-liner mistakenly installed as .py
+  if [[ -f "$py" ]] && [[ "$(wc -c <"$py" 2>/dev/null || echo 0)" -lt 500 ]]; then
+    log "ensure_tray_clock: $py too small/corrupt — skip"
     return 0
   fi
-  # LC_TIME comes from /etc/locale.conf inside ps4-tray-clock (system language).
-  runuser -u "$U" -- env DISPLAY=:0 ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} \
+  [[ -f "$py" ]] || return 0
+  [[ -x "$wrap" || -x "$py" ]] || return 0
+  if pgrep -u "$uid" -f 'python.*ps4-tray-clock\.py' >/dev/null 2>&1; then
+    return 0
+  fi
+  # Redirect as $U — root>>user log trips set -e and skips start.
+  runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
     HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-    /usr/local/bin/ps4-tray-clock >/tmp/ps4-tray-clock.log 2>&1 &
-  sleep 0.2
+    bash -c 'nohup /usr/local/bin/ps4-tray-clock >>/tmp/ps4-tray-clock.log 2>&1 &'
+  sleep 0.4
+}
+
+# Start mushroom → PS logo while root menu open (overlay; survives empty Xauthority)
+ensure_start_easter_icon() {
+  local dst="/home/psxita/.icons/jwm/psxita-tray-start-active.png"
+  [[ -s "$dst" ]] && return 0
+  local src
+  for src in     /usr/local/share/ps4/psxita-tray-start-active.png     /usr/local/share/icons/psxita-tray-start-active.png     /usr/local/share/ps4/tray-icons/psxita-tray-start-active.png     /ps4hdd/system/boot/psxita-tray-start-active.png; do
+    if [[ -s "$src" ]]; then
+      mkdir -p /home/psxita/.icons/jwm
+      install -m644 -o "$U" -g "$U" "$src" "$dst" 2>/dev/null         || cp -f "$src" "$dst"
+      chown "$U:$U" "$dst" 2>/dev/null || true
+      return 0
+    fi
+  done
+  return 0
+}
+
+ensure_start_easter() {
+  [[ -f /usr/local/bin/ps4-start-easter-egg.py ]] || return 0
+  ensure_start_easter_icon
+  if pgrep -u "$uid" -f 'python.*ps4-start-easter-egg\.py' >/dev/null 2>&1; then
+    return 0
+  fi
+  # Redirect must run as $U — root>>psxita-owned log trips set -e and skips start.
+  runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
+    HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+    bash -c 'nohup /usr/local/bin/ps4-start-easter-egg >>/tmp/ps4-start-easter.log 2>&1 &'
+  sleep 0.5
 }
 
 jwm_reload() {
@@ -210,12 +249,14 @@ if [[ "$MODE" == "watch" ]]; then
     clear_dock_plugs || true
     ensure_kb_tray
     ensure_tray_clock
+    ensure_start_easter
     if ! shortcuts_ok; then
       log "watch: restore shortcuts in jwmrc"
       ensure_shortcuts_jwmrc
       jwm_reload
       ensure_kb_tray
       ensure_tray_clock
+      ensure_start_easter
     fi
     sleep 8
   done
@@ -254,13 +295,14 @@ else
 fi
 ensure_kb_tray
 ensure_tray_clock
+ensure_start_easter
 
 if ! pgrep -u "$uid" -f 'ps4-tray-order-lock.sh watch' >/dev/null 2>&1; then
   nohup /usr/local/sbin/ps4-tray-order-lock.sh watch >/tmp/ps4-tray-order-watch.log 2>&1 9>&- &
 fi
 
 if shortcuts_ok; then
-  log "once: OK shortcuts + language StatusIcon + overlay clock"
+  log "once: OK shortcuts + language StatusIcon + overlay clock + start easter"
   date +%s >"/run/user/$uid/ps4-tray-order-ok.ts" 2>/dev/null || true
   exec 9>&-
   exit 0

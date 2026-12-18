@@ -74,8 +74,11 @@ class KbTray(Gtk.StatusIcon):
         self.set_visible(True)
         self.connect("activate", self.on_left)
         self.connect("popup-menu", self.on_right)
+        self.connect("size-changed", self._on_size_changed)
         self._label = ""
         self._stamp = 0.0
+        self._path: str | None = None
+        self._icon_px = 48
         self.refresh(force=True)
         GLib.timeout_add(250, self.poll)
 
@@ -88,6 +91,35 @@ class KbTray(Gtk.StatusIcon):
             except OSError:
                 return 0.0
 
+    def _on_size_changed(self, _icon, size: int) -> bool:
+        # JWM Dock reports a size — re-rasterize to that px so letters stay sharp.
+        size = int(size) if size and size > 0 else 48
+        size = max(24, min(64, size))
+        if size != self._icon_px:
+            self._icon_px = size
+            self._apply_icon(self._path)
+        return True
+
+    def _apply_icon(self, path: str | None) -> None:
+        try:
+            if path:
+                from gi.repository import GdkPixbuf
+
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_size(
+                    path, self._icon_px, self._icon_px
+                )
+                self.set_from_pixbuf(pb)
+            else:
+                self.set_from_icon_name("preferences-desktop-keyboard")
+        except Exception:
+            try:
+                if path:
+                    self.set_from_file(path)
+                else:
+                    self.set_from_icon_name("preferences-desktop-keyboard")
+            except Exception:
+                self.set_from_icon_name("preferences-desktop-keyboard")
+
     def refresh(self, force: bool = False) -> bool:
         lab = current_label()
         stamp = self._stamp_mtime()
@@ -96,13 +128,8 @@ class KbTray(Gtk.StatusIcon):
         self._label = lab
         self._stamp = stamp
         path = resolve_icon(lab)
-        try:
-            if path:
-                self.set_from_file(path)
-            else:
-                self.set_from_icon_name("preferences-desktop-keyboard")
-        except Exception:
-            self.set_from_icon_name("preferences-desktop-keyboard")
+        self._path = path
+        self._apply_icon(path)
         self.set_tooltip_text(f"Keyboard: {lab} — click or Ctrl+Space to toggle")
         return True
 

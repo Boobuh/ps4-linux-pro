@@ -226,48 +226,69 @@ struct PS4LinuxTestRunner {
         return errors.isEmpty ? 0 : 1
     }
 
-    static func ftpReachable(host: String, port: String) -> Bool {
+    /// Curl FTP can ignore `-m` when PASV hangs; always hard-kill after wall timeout.
+    static func runCurl(_ args: [String], wallTimeoutSeconds: Double) -> (status: Int32, stdout: Data) {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
-        task.arguments = ["-s", "--connect-timeout", "3", "-m", "5", "ftp://\(host):\(port)/"]
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        task.standardError = pipe
-        try? task.run()
-        task.waitUntilExit()
-        return task.terminationStatus == 0
+        task.arguments = args
+        let out = Pipe()
+        let err = Pipe()
+        task.standardOutput = out
+        task.standardError = err
+        do {
+            try task.run()
+        } catch {
+            return (1, Data())
+        }
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global().async {
+            task.waitUntilExit()
+            group.leave()
+        }
+        if group.wait(timeout: .now() + wallTimeoutSeconds) == .timedOut {
+            task.terminate()
+            _ = group.wait(timeout: .now() + 2)
+            if task.isRunning {
+                kill(task.processIdentifier, SIGKILL)
+            }
+            return (124, Data())
+        }
+        return (task.terminationStatus, out.fileHandleForReading.readDataToEndOfFile())
+    }
+
+    static func ftpReachable(host: String, port: String) -> Bool {
+        let (status, _) = runCurl(
+            ["-s", "--connect-timeout", "3", "-m", "5", "ftp://\(host):\(port)/"],
+            wallTimeoutSeconds: 8
+        )
+        return status == 0
     }
 
     static func ftpList(host: String, port: String, path: String) -> String? {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
-        task.arguments = ["-s", "--connect-timeout", "5", "-m", "15", "ftp://\(host):\(port)\(path)"]
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        try? task.run()
-        task.waitUntilExit()
-        guard task.terminationStatus == 0 else { return nil }
-        return String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)
+        let (status, data) = runCurl(
+            ["-s", "--connect-timeout", "5", "-m", "15", "ftp://\(host):\(port)\(path)"],
+            wallTimeoutSeconds: 20
+        )
+        guard status == 0 else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     static func ftpFileExists(host: String, port: String, path: String) -> Bool {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
-        task.arguments = ["-s", "--connect-timeout", "5", "-m", "20", "-f", "ftp://\(host):\(port)\(path)", "-o", "/dev/null"]
-        try? task.run()
-        task.waitUntilExit()
-        return task.terminationStatus == 0
+        // HEAD-ish: size only — avoid downloading large logs for existence checks.
+        let (status, _) = runCurl(
+            ["-s", "--connect-timeout", "5", "-m", "15", "-I", "ftp://\(host):\(port)\(path)"],
+            wallTimeoutSeconds: 20
+        )
+        return status == 0
     }
 
     static func ftpDownload(host: String, port: String, path: String) -> String? {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
-        task.arguments = ["-s", "--connect-timeout", "5", "-m", "30", "ftp://\(host):\(port)\(path)"]
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        try? task.run()
-        task.waitUntilExit()
-        guard task.terminationStatus == 0 else { return nil }
-        return String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)
+        let (status, data) = runCurl(
+            ["-s", "--connect-timeout", "5", "-m", "30", "ftp://\(host):\(port)\(path)"],
+            wallTimeoutSeconds: 35
+        )
+        guard status == 0 else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 }

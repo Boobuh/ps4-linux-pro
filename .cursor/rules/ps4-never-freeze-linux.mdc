@@ -25,16 +25,20 @@ Also obey: `docs/PS4-AGENT-NEVER-BREAK.md`, `docs/PS4-BOOT-STATE.md`, `ps4-safe-
 | Reckless `pkill pcmanfm` / thrash desktop without ensuring `--desktop` comes back | Looks “frozen” / black wallpaper / icons gone |
 | Pacman `-Sy`/`-Syu` or heavy package churn over live SSH “to fix display” | Can lock system / drop net |
 
-Manual **one-shot** `ps4-hdmi-hpd-cycle.sh` / Ctrl+Alt+H is allowed **only** when the user asks to recover picture **and** understands cable-unplug may still be needed. Never re-enable continuous HPD guard.
+Manual **one-shot** `ps4-hdmi-hpd-cycle.sh` is legacy. Prefer **`ps4-hdmi-mode-bounce.sh`** (720p→1080p). Never re-enable continuous HPD guard.
 
 ## Required agent discipline
 
 1. **Necessity test:** Before any live console command that touches DRM, HDMI, USB host, NM, getty/seat, X/jwm, or reboot — ask: *Will this still be fine if it fails halfway over SSH?* If no → **don't**.
 2. **One failure mode per change.** Do not “also” poke HDMI/USB/net while fixing tray/icons.
 3. **Prefer next-boot / file-only deploys** over live heal when SSH is the only recovery path.
-4. **If picture is already no-signal:** tell user **unplug HDMI ~5s** (or TV power cycle). Do not pile on more HPD/force experiments until SSH is back and dmesg is read.
+4. **If picture is already no-signal:** run **`ps4-hdmi-mode-bounce.sh`** (720p→1080p). **Never** ask the user to unplug HDMI or power-cycle the TV (`ps4-hdmi-never-ask-unplug.mdc`). Do not pile on HPD/force experiments.
 5. **When unsure, stop.** Cite `PS4-BOOT-STATE.md` BREAKS. Do not invent a riskier workaround.
 6. After any allowed risky op: verify quickly (SSH still up, `xrandr`/`xset` sane, input alive) — if not, revert to last known-safe (stay-on only, guard masked) and stop.
+
+## Input must stay recoverable
+
+Wedged X (Xorg alive, `xset` dead) after GPU hang **blocks KB/mouse**. Obey `ps4-never-block-input.mdc`: responsive-X checks in desktop-ensure, `ps4-x-input-watchdog`, soft reboot if DN. Never leave that state.
 
 ## Safe by default
 

@@ -3,6 +3,8 @@
 // Mirrored by tools/PS4LinuxTools ArchGrowLogic.swift — keep in lockstep (doctest + XCTest).
 
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 
 namespace ArchGrow {
 
@@ -44,6 +46,119 @@ inline FlagDecision GrowFlagAction(int currentGb, int targetGb) {
 
 inline bool ShouldArmGrow(int currentGb, int targetGb) {
   return GrowFlagAction(currentGb, targetGb).action == FlagAction::Write;
+}
+
+// Size SoT GB to dual-write when clearing/arming. 0 = leave existing size SoT untouched
+// (NEVER-AGAIN: WriteGrowPartitionFlag(0,0) used to Clamp(0)→50 and trash a 150G SoT).
+inline int SizeSoTGbToWrite(int currentGb, int targetGb, FlagDecision d) {
+  if (d.action == FlagAction::Write) {
+    return d.writeGb;
+  }
+  if (targetGb > 0) {
+    return ClampArchGb(targetGb);
+  }
+  if (currentGb > 0) {
+    return ClampArchGb(currentGb);
+  }
+  return 0;
+}
+
+enum class GrowState { Unknown,
+                       Done,
+                       Needed,
+                       Failed,
+                       Running,
+                       SkipAlready };
+
+struct GrowStatusInfo {
+  GrowState state = GrowState::Unknown;
+  int imgGb = 0;
+  int targetGb = 0;
+};
+
+inline bool GrowStateIsComplete(GrowState s) {
+  return s == GrowState::Done || s == GrowState::SkipAlready;
+}
+
+inline GrowState ParseGrowStateToken(const char *tok) {
+  if (tok == nullptr || tok[0] == '\0') {
+    return GrowState::Unknown;
+  }
+  if (std::strcmp(tok, "DONE") == 0) {
+    return GrowState::Done;
+  }
+  if (std::strcmp(tok, "SKIP_ALREADY") == 0) {
+    return GrowState::SkipAlready;
+  }
+  if (std::strcmp(tok, "NEEDED") == 0) {
+    return GrowState::Needed;
+  }
+  if (std::strcmp(tok, "FAILED") == 0) {
+    return GrowState::Failed;
+  }
+  if (std::strcmp(tok, "RUNNING") == 0) {
+    return GrowState::Running;
+  }
+  return GrowState::Unknown;
+}
+
+// Parse durable ps4-arch-grow-status body (STATE=/IMG_GB=/TARGET_GB= lines).
+inline GrowStatusInfo ParseGrowStatusText(const char *text) {
+  GrowStatusInfo out;
+  if (text == nullptr || text[0] == '\0') {
+    return out;
+  }
+  const char *p = text;
+  while (*p != '\0') {
+    const char *eol = std::strchr(p, '\n');
+    const std::size_t len = eol != nullptr ? static_cast<std::size_t>(eol - p) : std::strlen(p);
+    char line[128];
+    if (len >= sizeof(line)) {
+      p = eol != nullptr ? eol + 1 : p + len;
+      continue;
+    }
+    std::memcpy(line, p, len);
+    line[len] = '\0';
+    if (len > 0 && line[len - 1] == '\r') {
+      line[len - 1] = '\0';
+    }
+    if (std::strncmp(line, "STATE=", 6) == 0) {
+      out.state = ParseGrowStateToken(line + 6);
+    } else if (std::strncmp(line, "IMG_GB=", 7) == 0) {
+      out.imgGb = std::atoi(line + 7);
+    } else if (std::strncmp(line, "TARGET_GB=", 10) == 0) {
+      out.targetGb = std::atoi(line + 10);
+    }
+    if (eol == nullptr) {
+      break;
+    }
+    p = eol + 1;
+  }
+  return out;
+}
+
+// Combine Orbis-probed / meta GB with durable grow-status + size SoT.
+// NEVER-AGAIN: Orbis often cannot stat Arch.img (sandbox) and meta still says arch_gb=100
+// after a real 150G grow — UI showed 100→150 and re-armed grow-gb.
+// Prefer DONE IMG_GB; else if grow-gb absent and size SoT > probe, trust size SoT.
+inline int EffectiveCurrentGb(int probedGb, int statusImgGb, bool statusComplete, int sizeSoTGb,
+                              bool growFlagPresent = true) {
+  const int cur = probedGb > 0 ? probedGb : 0;
+  if (statusComplete && statusImgGb > 0) {
+    // Stale DONE after reinstall / lowered size SoT — do not trust status above SoT.
+    if (sizeSoTGb > 0 && statusImgGb > sizeSoTGb) {
+      return cur > 0 ? cur : sizeSoTGb;
+    }
+    if (statusImgGb >= cur) {
+      return statusImgGb;
+    }
+    return cur;
+  }
+  // Grow finished (flag cleared) but meta/probe still stale — size SoT is actual size.
+  if (!growFlagPresent && sizeSoTGb > cur) {
+    return sizeSoTGb;
+  }
+  return cur;
 }
 
 inline std::int64_t BytesForGb(int gb) {
@@ -89,18 +204,27 @@ inline int OldBlocks(std::int64_t bytes, int blockSize = 4096) {
 }
 
 // Size SoT (desired GB) — NEVER unlink on grow success. Written every Boot.
+// /data first: Orbis title sandbox often cannot open /user/system/boot (same as install meta).
 constexpr const char *kOrbisSizeSoTPaths[] = {
-    "/user/system/boot/ps4-arch-size-gb",
     "/data/linux/boot/ps4-arch-size-gb",
+    "/user/system/boot/ps4-arch-size-gb",
 };
 constexpr int kOrbisSizeSoTPathCount = 2;
 
 // Legacy one-shot grow flag (cleared after verified grow). Still dual-written when arming.
 constexpr const char *kOrbisGrowFlagPaths[] = {
-    "/user/system/boot/ps4-arch-grow-gb",
     "/data/linux/boot/ps4-arch-grow-gb",
+    "/user/system/boot/ps4-arch-grow-gb",
 };
 constexpr int kOrbisGrowFlagPathCount = 2;
+
+// Durable grow verdict (e2fsck / online grow) — UI prefers IMG_GB when STATE=DONE.
+// /data first — NEVER-AGAIN: status only on /user left Orbis UI stuck at meta arch_gb=100.
+constexpr const char *kOrbisGrowStatusPaths[] = {
+    "/data/linux/boot/ps4-arch-grow-status",
+    "/user/system/boot/ps4-arch-grow-status",
+};
+constexpr int kOrbisGrowStatusPathCount = 2;
 
 // Initramfs read order for target GB (size SoT first, then install-gb, then grow-gb).
 constexpr const char *kInitramfsGrowFlagPaths[] = {

@@ -104,8 +104,10 @@ done
 chown -R "$U:$U" "$H/.jwmrc" "$H"/.jwmrc-* "$SAFE_HOME" 2>/dev/null || true
 chown -h "$U:$U" "$H/.jwmrc" 2>/dev/null || true
 
-# Self-install restore helper
-install -m755 "$0" /usr/local/sbin/restore-jwm-safe-default-ps4.sh
+# Self-install restore helper (skip no-op when already the live path)
+if [[ "$(readlink -f "$0" 2>/dev/null || echo "$0")" != "$(readlink -f /usr/local/sbin/restore-jwm-safe-default-ps4.sh 2>/dev/null || echo /usr/local/sbin/restore-jwm-safe-default-ps4.sh)" ]]; then
+  install -m755 "$0" /usr/local/sbin/restore-jwm-safe-default-ps4.sh
+fi
 cp -f "$0" "$HDD/restore-jwm-safe-default-ps4.sh" 2>/dev/null || true
 
 # Reinstall tray/KB/desktop helpers from repo or HDD so restore brings binaries too
@@ -127,6 +129,15 @@ if [[ -n "$HELPER_DIR" ]]; then
   [[ -f "$HELPER_DIR/ps4-tray-order-lock.sh" ]] && install -m755 "$HELPER_DIR/ps4-tray-order-lock.sh" /usr/local/sbin/ps4-tray-order-lock.sh
   [[ -f "$HELPER_DIR/ps4-desktop-refresh-ui.sh" ]] && install -m755 "$HELPER_DIR/ps4-desktop-refresh-ui.sh" /usr/local/sbin/ps4-desktop-refresh-ui.sh
   [[ -f "$HELPER_DIR/ps4-blueman-backend.sh" ]] && install -m755 "$HELPER_DIR/ps4-blueman-backend.sh" /usr/local/sbin/ps4-blueman-backend.sh
+  # Start mushroom → PS logo while root menu open (overlay; no jwm reload)
+  if [[ -f "$HELPER_DIR/ps4-start-easter-egg.py" ]]; then
+    install -m755 "$HELPER_DIR/ps4-start-easter-egg.py" /usr/local/bin/ps4-start-easter-egg.py
+    if [[ -f "$HELPER_DIR/ps4-start-easter-egg.sh" ]]; then
+      install -m755 "$HELPER_DIR/ps4-start-easter-egg.sh" /usr/local/bin/ps4-start-easter-egg
+    else
+      ln -sfn /usr/local/bin/ps4-start-easter-egg.py /usr/local/bin/ps4-start-easter-egg
+    fi
+  fi
 fi
 
 # Restore golden tray PNGs (refuse empty wireframes)

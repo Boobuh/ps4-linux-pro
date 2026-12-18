@@ -337,8 +337,9 @@ bool LinuxBootConfig::WriteBootFiles() const {
 
 bool LinuxBootConfig::WriteGrowPartitionFlag(int currentGb, int targetGb) const {
   // Size SoT durable; legacy grow-gb only when extend still needed.
+  // NEVER-AGAIN: (0,0) clear must not Clamp(0)→50 over a completed size SoT.
   const ArchGrow::FlagDecision d = ArchGrow::GrowFlagAction(currentGb, targetGb);
-  const int sizeGb = (d.action == ArchGrow::FlagAction::Write) ? d.writeGb : ArchGrow::ClampArchGb(targetGb);
+  const int sizeGb = ArchGrow::SizeSoTGbToWrite(currentGb, targetGb, d);
   bool ok = false;
   if (sizeGb > 0) {
     const std::string sizeLine = std::to_string(sizeGb) + "\n";

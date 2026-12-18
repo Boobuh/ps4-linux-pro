@@ -230,6 +230,8 @@ cmd_repair() {
 cmd_mark_failed() {
   echo "${1:-boot failed}" >"$RUN/failed"
   health_set FAILED
+  printf 'boot-failed\n' >"$HDD_BOOT/ps4-arch-e2fsck-force" 2>/dev/null || true
+  printf 'boot-failed\n' >/data/linux/boot/ps4-arch-e2fsck-force 2>/dev/null || true
   ps4_ensure_dir /var/lib/ps4-linux-boot
   echo "${1:-boot failed}" >"$NEED_REPAIR_DISK"
   # Persist reason

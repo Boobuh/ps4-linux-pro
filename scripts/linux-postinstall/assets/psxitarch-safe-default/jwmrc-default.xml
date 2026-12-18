@@ -81,8 +81,7 @@ pcmanfm --desktop &amp;
     <!-- Tray at the bottom. -->
     <Tray height="48" x="0" y="0" autohide="off">
 
-        <TrayButton icon="psxita-tray.png">root:8</TrayButton>
-  
+        <TrayButton width="48" height="48" icon="psxita-tray.png">root:8</TrayButton>
         <Spacer width="2"/>
 
         <Pager labeled="true"/>

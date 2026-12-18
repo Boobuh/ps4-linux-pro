@@ -148,6 +148,21 @@ ${verdict}
     printf '%s' "$body" >"$sf" 2>/dev/null || true
     chmod 0666 "$sf" 2>/dev/null || true
   done
+  # NEVER-AGAIN: keep installed.meta arch_gb = real IMG_GB (Orbis cannot stat Arch.img).
+  if [[ "$st" == "DONE" ]]; then
+    local meta="distro=psxitarch
+arch_gb=${FINAL_GB}
+install_complete=1
+"
+    for d in /ps4hdd/system/boot /ps4hdd/data/linux/boot /data/linux/boot /user/system/boot; do
+      [ -e "$d" ] || mkdir -p "$d" 2>/dev/null || true
+      [ -d "$d" ] || continue
+      printf '%s' "$meta" >"$d/ps4-linux-installed.meta" 2>/dev/null || true
+      printf '%s' "$meta" >"$d/ps4-linux-installed.meta.txt" 2>/dev/null || true
+      chmod 0666 "$d/ps4-linux-installed.meta" "$d/ps4-linux-installed.meta.txt" 2>/dev/null || true
+    done
+    blog "meta arch_gb synced → ${FINAL_GB}G"
+  fi
   blog "$verdict"
 }
 

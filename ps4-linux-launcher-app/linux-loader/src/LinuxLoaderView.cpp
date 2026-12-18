@@ -15,6 +15,7 @@
 #include "Controller.h"
 #include "FailSafe.h"
 #include "Graphics.h"
+#include "ArchGrowLogic.h"
 #include "LinuxBootConfig.h"
 #include "BootDisplayMode.h"
 #include "InitramfsSelect.h"
@@ -153,17 +154,47 @@ static int chipWidth(Graphics *g, Resource *res, const std::string &text) {
   g->SetFontSize(res->m_Typefaces, DEFAULT_FONT_SIZE - 4);
   FontSize ts {};
   g->GetTextSize(text, res->m_Typefaces, &ts);
-  return ts.width + PS4LINUX_CHIP_PAD_X * 2;
+  // Pill ends add full height diameter beyond text pad.
+  return ts.width + PS4LINUX_CHIP_PAD_X * 2 + (PS4LINUX_CHIP_H - 2);
+}
+
+static void fillDisk(Graphics *g, int cx, int cy, int r, Color c) {
+  if (r <= 0) {
+    return;
+  }
+  const int r2 = r * r;
+  for (int dy = -r; dy <= r; ++dy) {
+    for (int dx = -r; dx <= r; ++dx) {
+      if (dx * dx + dy * dy <= r2) {
+        g->DrawPixel(cx + dx, cy + dy, c);
+      }
+    }
+  }
+}
+
+/// Mockup pill chip (border-radius: 999px) — rounded caps, not square boxes.
+static void fillHPill(Graphics *g, int x, int y, int w, int h, Color c) {
+  if (w <= 0 || h <= 0) {
+    return;
+  }
+  const int r = h / 2;
+  if (w <= h) {
+    fillDisk(g, x + w / 2, y + r, r, c);
+    return;
+  }
+  fillDisk(g, x + r, y + r, r, c);
+  fillDisk(g, x + w - r - 1, y + r, r, c);
+  g->DrawRectangle(x + r, y, w - 2 * r, h, c);
 }
 
 static void drawChip(Graphics *g, Resource *res, int x, int y, const std::string &text, Color fg, bool ok) {
   const int chipW = chipWidth(g, res, text);
   const Color border = ok ? PS4LINUX_CHIP_OK_BORDER : PS4LINUX_CHIP_BORDER;
-  g->DrawRectangle(x, y, chipW, PS4LINUX_CHIP_H, border);
-  g->DrawRectangle(x + 1, y + 1, chipW - 2, PS4LINUX_CHIP_H - 2, PS4LINUX_CHIP_BG);
+  fillHPill(g, x, y, chipW, PS4LINUX_CHIP_H, border);
+  fillHPill(g, x + 1, y + 1, chipW - 2, PS4LINUX_CHIP_H - 2, PS4LINUX_CHIP_BG);
   g->SetFontSize(res->m_Typefaces, DEFAULT_FONT_SIZE - 4);
   const int ty = textBaselineYInBox(y, PS4LINUX_CHIP_H, DEFAULT_FONT_SIZE - 4);
-  g->DrawText(text, res->m_Typefaces, x + PS4LINUX_CHIP_PAD_X, ty, PS4LINUX_CHIP_BG, fg);
+  g->DrawText(text, res->m_Typefaces, x + PS4LINUX_CHIP_PAD_X + (PS4LINUX_CHIP_H / 2 - 2), ty, PS4LINUX_CHIP_BG, fg);
 }
 
 static void drawSectionLabel(Graphics *g, Resource *res, int x, int y, int w, const char *title) {
@@ -240,16 +271,85 @@ void LinuxLoaderView::SeedManualArchGbText(int gb) {
   m_ManualArchGbFresh = true;
 }
 
+static int readFirstPositiveGbFile(const char *const *paths, int pathCount) {
+  for (int i = 0; i < pathCount; ++i) {
+    std::string raw;
+    if (!Utility::ReadTextFile(paths[i], raw) || raw.empty()) {
+      continue;
+    }
+    int digits = 0;
+    for (char c : raw) {
+      if (c >= '0' && c <= '9') {
+        digits = digits * 10 + (c - '0');
+        if (digits > ArchGrow::kArchGbMax * 10) {
+          break;
+        }
+      } else if (digits > 0) {
+        break;
+      }
+    }
+    if (digits > 0) {
+      return ArchGrow::ClampArchGb(digits);
+    }
+  }
+  return 0;
+}
+
+static ArchGrow::GrowStatusInfo readGrowStatusFromDisk() {
+  for (int i = 0; i < ArchGrow::kOrbisGrowStatusPathCount; ++i) {
+    std::string raw;
+    if (!Utility::ReadTextFile(ArchGrow::kOrbisGrowStatusPaths[i], raw) || raw.empty()) {
+      continue;
+    }
+    const ArchGrow::GrowStatusInfo st = ArchGrow::ParseGrowStatusText(raw.c_str());
+    if (st.state != ArchGrow::GrowState::Unknown || st.imgGb > 0) {
+      return st;
+    }
+  }
+  return {};
+}
+
+static bool growFlagPresentOnDisk() {
+  for (int i = 0; i < ArchGrow::kOrbisGrowFlagPathCount; ++i) {
+    if (pathReadable(ArchGrow::kOrbisGrowFlagPaths[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static int readSizeSoTGb() {
+  static constexpr const char *kInstallGbPaths[] = {
+      "/data/linux/boot/ps4-install-gb.txt",
+      "/user/system/boot/ps4-install-gb.txt",
+  };
+  const int fromSoT = readFirstPositiveGbFile(ArchGrow::kOrbisSizeSoTPaths, ArchGrow::kOrbisSizeSoTPathCount);
+  if (fromSoT > 0) {
+    return fromSoT;
+  }
+  return readFirstPositiveGbFile(kInstallGbPaths, 2);
+}
+
 int LinuxLoaderView::ActiveSlotCurrentGb() const {
   if (!m_Install.IsReady()) {
     return 0;
   }
-  const int slotGb = (m_Config.activeSlot == DistroKind::Ubuntu) ? m_Install.disk.UbuntuLogicalGbCeil()
-                                                                 : m_Install.disk.ArchLogicalGbCeil();
-  if (slotGb > 0) {
-    return slotGb;
+  const bool ubuntu = m_Config.activeSlot == DistroKind::Ubuntu;
+  const int slotGb = ubuntu ? m_Install.disk.UbuntuLogicalGbCeil() : m_Install.disk.ArchLogicalGbCeil();
+  int probed = slotGb > 0 ? slotGb : (m_Install.archImgSizeGb > 0 ? m_Install.archImgSizeGb : 0);
+  // Arch grow-status is for Arch.img only (Orbis often cannot stat /user/home/Arch.img).
+  if (ubuntu) {
+    return probed;
   }
-  return m_Install.archImgSizeGb > 0 ? m_Install.archImgSizeGb : 0;
+  const ArchGrow::GrowStatusInfo st = readGrowStatusFromDisk();
+  const int sizeSoT = readSizeSoTGb();
+  const int effective = ArchGrow::EffectiveCurrentGb(probed, st.imgGb, ArchGrow::GrowStateIsComplete(st.state),
+                                                    sizeSoT, growFlagPresentOnDisk());
+  if (effective != probed) {
+    APP_LOG_INFO("ActiveSlotCurrentGb: probed=%d status=%d/%d sot=%d flag=%d -> %d", probed, st.imgGb,
+                 static_cast<int>(st.state), sizeSoT, growFlagPresentOnDisk() ? 1 : 0, effective);
+  }
+  return effective > 0 ? effective : probed;
 }
 
 int LinuxLoaderView::MinAllowedArchGb() const {
@@ -368,6 +468,30 @@ void LinuxLoaderView::RefreshPaths(bool forceDiskRefresh) {
   m_HardwareLine = hw;
   if (!m_Install.archImgPath.empty()) {
     APP_LOG_INFO("Install arch path: %s", m_Install.archImgPath.c_str());
+  }
+
+  // Autodetect default size = durable current GB. No grow pending → lock archGb to cur
+  // (NEVER-AGAIN: config/meta stuck at 100 while image is 150 left a fake "change/grow" row).
+  if (m_Install.IsReady()) {
+    const int curGb = ActiveSlotCurrentGb();
+    if (curGb > 0) {
+      const bool pendingGrow =
+          ArchGrow::ShouldArmGrow(curGb, m_Config.archGb) || growFlagPresentOnDisk();
+      if (!pendingGrow) {
+        if (m_Config.archGb != curGb) {
+          APP_LOG_INFO("RefreshPaths: autodetect archGb %d -> %d (default = image size)", m_Config.archGb,
+                       curGb);
+          m_Config.archGb = curGb;
+          (void)m_Config.Save();
+        }
+        (void)m_Config.WriteGrowPartitionFlag(curGb, curGb);
+      } else if (m_Config.archGb < curGb) {
+        APP_LOG_INFO("RefreshPaths: bump archGb %d -> %d (image already larger)", m_Config.archGb, curGb);
+        m_Config.archGb = curGb;
+        (void)m_Config.Save();
+        (void)m_Config.WriteGrowPartitionFlag(curGb, m_Config.archGb);
+      }
+    }
   }
 
   RefreshKernelOptions();
@@ -583,6 +707,8 @@ void LinuxLoaderView::BuildMenuParts(int index, std::string &outLabel, std::stri
       char runTitle[96];
       std::snprintf(runTitle, sizeof(runTitle), "Boot Linux — %s", m_Config.DistroLabel().c_str());
       outLabel = runTitle;
+      // ASCII play affordance — Orbis fonts often lack U+25B6 ▶.
+      outValue = ">";
       return;
     } else if (m_Install.IsPartial()) {
       outLabel = "Setup new install (fix partial)";
@@ -614,10 +740,13 @@ void LinuxLoaderView::BuildMenuParts(int index, std::string &outLabel, std::stri
   case MainMenuAction::InstallGb: {
     const int curGb = ActiveSlotCurrentGb();
     if (m_Install.IsReady() && curGb > 0) {
-      outLabel = std::string("Grow ") + imgName;
       if (m_Config.archGb > curGb) {
-        std::snprintf(detail, sizeof(detail), "%d → %d GB", curGb, m_Config.archGb);
+        outLabel = std::string("Grow ") + imgName;
+        // ASCII arrow — U+2192 → often missing in Orbis typefaces (showed as blank).
+        std::snprintf(detail, sizeof(detail), "%d -> %d GB", curGb, m_Config.archGb);
       } else {
+        // Already at size — show as fact, not a grow/change affordance.
+        outLabel = std::string(imgName) + " size";
         std::snprintf(detail, sizeof(detail), "%d GB", curGb);
       }
       outValue = detail;
@@ -1427,7 +1556,7 @@ bool LinuxLoaderView::LaunchLinuxPayload(LaunchIntent intent) {
     const int curGb = ActiveSlotCurrentGb();
     if (curGb > 0 && m_Config.archGb > curGb) {
       char growLine[128];
-      std::snprintf(growLine, sizeof(growLine), "Arming offline partition grow (%d → %d GB) + boot files…", curGb,
+      std::snprintf(growLine, sizeof(growLine), "Arming offline partition grow (%d -> %d GB) + boot files…", curGb,
                     m_Config.archGb);
       m_LaunchPhaseLine = growLine;
     }
@@ -1745,7 +1874,7 @@ int LinuxLoaderView::Render() {
       chipOk.push_back(false);
     }
 
-    const int chipGap = 8;
+    const int chipGap = PS4LINUX_CHIP_GAP;
     const int chipY = 122;
     int totalW = 0;
     for (size_t i = 0; i < chips.size(); i++) {
@@ -1780,13 +1909,15 @@ int LinuxLoaderView::Render() {
     y += rowStep;
   }
 
-  // Single compact footer line (mockup) — no stacked hint bars.
+  // Single compact footer (mockup pad legend). DualShock wins over USB KB when both present.
   {
-    const char *nav = "Up/Down · Cross OK · Circle Back · Square refresh";
-    if (m_App->Ctrl->HasUsbKeyboard()) {
-      nav = "Arrows/WASD · Enter OK · Esc Back · R/F5 refresh";
+    const char *nav = PS4LINUX_PAD_LEGEND;
+    if (m_App->Ctrl->HasDualShockPad()) {
+      nav = PS4LINUX_PAD_LEGEND;
     } else if (m_App->Ctrl->HasTvRemotePad()) {
-      nav = "Up/Down · Right OK · Left Back · Square refresh";
+      nav = PS4LINUX_TV_LEGEND;
+    } else if (m_App->Ctrl->HasUsbKeyboard()) {
+      nav = PS4LINUX_KB_LEGEND;
     }
     char footer[192];
     std::snprintf(footer, sizeof(footer), "%s  ·  v%s APP %s", nav, PS4_LINUX_PKG_VERSION, PS4_LINUX_PKG_APP_VER);

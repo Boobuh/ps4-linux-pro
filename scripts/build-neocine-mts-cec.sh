@@ -26,9 +26,10 @@ echo "FIRMWARE_MOUNT=$FW"
 
 # One build at a time — shared kernel tree cannot be built by two containers.
 docker rm -f ps4-neocine-mts-cec-build >/dev/null 2>&1 || true
+# Kernel source is read-only bind; build happens on container-local /work/kbuild.
 docker run --rm --name ps4-neocine-mts-cec-build --platform=linux/amd64 \
   --memory=6g --memory-swap=8g --cpus=4 \
-  -v "$KSRC:/work/kernel:rw" \
+  -v "$KSRC:/work/kernel:ro" \
   -v "$MTS:/work/mts:ro" \
   -v "$CEC:/work/cec:ro" \
   -v "${ROOT}/tmp/ps4-running-config:/work/running.config:ro" \
@@ -36,7 +37,7 @@ docker run --rm --name ps4-neocine-mts-cec-build --platform=linux/amd64 \
   -v "$INNER:/work/build-inner.sh:ro" \
   -v "$FW:/work/firmware:ro" \
   -e DEBIAN_FRONTEND=noninteractive \
-  -e PS4_MAKE_JOBS=2 \
+  -e "PS4_MAKE_JOBS=${PS4_MAKE_JOBS:-2}" \
   "$IMG" bash /work/build-inner.sh
 
 echo "OK → $OUT/bzImage (not activated — use activate helpers after you choose to flash)"

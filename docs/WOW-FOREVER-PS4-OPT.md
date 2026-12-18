@@ -152,11 +152,11 @@ Success criterion: **outdoor open world ≥30 FPS average**, city best-effort �
 
 ## Repo follow-ups (todo)
 
-Tracked in session todos + here:
-
-1. [ ] Confirm `vulkaninfo --summary` lists **Gladius** (not only ICD files / not llvmpipe as default)
-2. [ ] `scripts/linux-postinstall/wow-forever-launch-ps4.sh` — game env ≠ BN soft-GL; prefer DXVK/GE-Proton
-3. [ ] `scripts/linux-postinstall/wow-forever-potato-config.sh` — safe `_forever_/WTF/Config.wtf` seed (D3D11, 720p, GI off, FPS 30)
-4. [ ] Install/verify DXVK in battlenet prefix **or** launch Forever via GE-Proton
-5. [ ] MemAvailable / swap gate before Play (pause Agent, exit BN)
+1. [x] Download complete (2026-12-18): **48 GiB** `…/World of Warcraft/Data` + `_forever_/Wow.exe`; BN shows **Play** (Data size stable 20 s)
+2. [x] `wow-forever-launch-ps4.sh` + `enable-wow-forever-ps4.sh` — RADV/DXVK env; **never** BN soft-GL (`LIBGL_ALWAYS_SOFTWARE`)
+3. [x] `wow-forever-potato-config.sh` — Config.wtf seeded (D3D11, 720p, `giQuality=0`, FPS 30)
+4. [~] DXVK: `d3d11.dll` present in battlenet prefix; ICD `radeon_icd.x86_64.json` on disk (`vulkaninfo` pkg not installed)
+5. [ ] **Before Play:** quit Battle.net completely (MemAvailable was ~0.5 GiB with BN open) — then Desktop → **WoW Forever**
 6. [ ] After first playable session: Lightshot + HUD → update `docs/PS4-BOOT-STATE.md` if ≥30 FPS proven
+
+**NEVER-AGAIN:** Battle.net **Play** on this box forces soft-GL → *"Your graphics card is not supported"*. Use **`wow-forever`** / Desktop **WoW Forever** instead.
