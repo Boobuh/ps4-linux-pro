@@ -131,18 +131,40 @@ kb_tray_embedded() {
 }
 
 ensure_kb_tray() {
-  [[ -x /usr/local/bin/ps4-kb-tray ]] || return 0
-  if pgrep -u "$uid" -f 'ps4-kb-tray-applet.py' >/dev/null 2>&1 \
-    && kb_tray_embedded; then
+  local wrap=/usr/local/bin/ps4-kb-tray
+  local py=/usr/local/bin/ps4-kb-tray-applet.py
+  # Prefer wrapper; fall back to python -u applet if wrap missing.
+  if [[ ! -x "$wrap" && ! -f "$py" ]]; then
     return 0
+  fi
+  if [[ -f "$py" ]] && [[ "$(wc -c <"$py" 2>/dev/null || echo 0)" -lt 500 ]]; then
+    log "ensure_kb_tray: $py too small/corrupt — skip"
+    return 0
+  fi
+  # xdotool must run as $U with DISPLAY — root often can't see Dock plugs.
+  if pgrep -u "$uid" -f 'python.*ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
+    if runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
+      HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
+      bash -c 'command -v xdotool >/dev/null && id=$(xdotool search --name "Keyboard layout" 2>/dev/null | head -1) && [[ -n "$id" ]] && g=$(xdotool getwindowgeometry "$id" 2>/dev/null) && echo "$g" | grep -qE "Geometry: 4[0-9]x4[0-9]|Geometry: 48x48"' 2>/dev/null; then
+      return 0
+    fi
   fi
   # Alive but not in Dock (or missing) → restart so StatusIcon re-embeds.
   pkill -u "$uid" -f 'ps4-kb-tray-applet.py' 2>/dev/null || true
+  rm -f /run/user/"$uid"/ps4-kb-tray.lock 2>/dev/null || true
   sleep 0.3
-  runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
-    HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
-    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-    bash -c 'nohup /usr/local/bin/ps4-kb-tray >>/tmp/ps4-kb-tray.log 2>&1 &'
+  # 9>&- : never inherit once/watch flock
+  if [[ -x "$wrap" ]]; then
+    runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
+      HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+      bash -c 'nohup /usr/local/bin/ps4-kb-tray >>/tmp/ps4-kb-tray.log 2>&1 &' 9>&-
+  else
+    runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
+      HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+      bash -c 'nohup /usr/bin/python3 -u /usr/local/bin/ps4-kb-tray-applet.py >>/tmp/ps4-kb-tray.log 2>&1 &' 9>&-
+  fi
   sleep 0.5
 }
 
@@ -162,10 +184,11 @@ ensure_tray_clock() {
     return 0
   fi
   # Redirect as $U — root>>user log trips set -e and skips start.
+  # 9>&- : never inherit once/watch flock (python held lock forever → once busy)
   runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
     HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-    bash -c 'nohup /usr/local/bin/ps4-tray-clock >>/tmp/ps4-tray-clock.log 2>&1 &'
+    bash -c 'nohup /usr/local/bin/ps4-tray-clock >>/tmp/ps4-tray-clock.log 2>&1 &' 9>&-
   sleep 0.4
 }
 
@@ -192,10 +215,11 @@ ensure_start_easter() {
     return 0
   fi
   # Redirect must run as $U — root>>psxita-owned log trips set -e and skips start.
+  # 9>&- : never inherit once/watch flock (python held lock forever → once busy)
   runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
     HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-    bash -c 'nohup /usr/local/bin/ps4-start-easter-egg >>/tmp/ps4-start-easter.log 2>&1 &'
+    bash -c 'nohup /usr/local/bin/ps4-start-easter-egg >>/tmp/ps4-start-easter.log 2>&1 &' 9>&-
   sleep 0.5
 }
 
@@ -266,7 +290,9 @@ fi
 # once
 exec 9>"$ONCE_LOCK"
 flock -n 9 || { log "once: lock busy"; exit 0; }
-python3 -c 'import fcntl; fcntl.fcntl(9, fcntl.F_SETFD, fcntl.FD_CLOEXEC)' 2>/dev/null || true
+# CLOEXEC in *this* shell (python -c only fixed the child — egg/clock inherited fd 9).
+python3 -c 'import fcntl,os; fcntl.fcntl(9, fcntl.F_SETFD, fcntl.FD_CLOEXEC)' 2>/dev/null || true
+# Belt-and-suspenders: children also started with 9>&- in ensure_* below.
 
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   pgrep -u "$uid" -x jwm >/dev/null 2>&1 && break
@@ -298,7 +324,9 @@ ensure_tray_clock
 ensure_start_easter
 
 if ! pgrep -u "$uid" -f 'ps4-tray-order-lock.sh watch' >/dev/null 2>&1; then
-  nohup /usr/local/sbin/ps4-tray-order-lock.sh watch >/tmp/ps4-tray-order-watch.log 2>&1 9>&- &
+  # Log as $U — root>>psxita log → Permission denied under set -e paths.
+  runuser -u "$U" -- bash -c 'nohup /usr/local/sbin/ps4-tray-order-lock.sh watch >>/tmp/ps4-tray-order-watch.log 2>&1 &' 9>&- \
+    || nohup /usr/local/sbin/ps4-tray-order-lock.sh watch >>/tmp/ps4-tray-order-watch.log 2>&1 9>&- &
 fi
 
 if shortcuts_ok; then

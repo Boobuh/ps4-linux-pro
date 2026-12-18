@@ -1,0 +1,53 @@
+---
+description: For UI motion/timing claims (Start egg, tray flash, animations) — record then review frames
+alwaysApply: true
+---
+
+# Lightshot / HDMI — record motion, don’t guess snappiness
+
+Still PNGs alone are **not enough** when the user cares about **how it looks over time** or **how fast** something changes (Start mushroom↔PS, tray flicker, menu open, icon swap).
+
+Also obey: `ps4-lightshot-verify.mdc`, `ps4-lightshot-always-doublecheck.mdc`, `ps4-lightshot-before-after.mdc`, `ps4-ui-screenshot-validate.mdc`.
+
+## When (mandatory)
+
+- Easter egg / Start icon swap timing or consistency
+- “not snappy”, “flickers”, “black square then logo”, “inconsistent”
+- Any tray/desktop animation or open→hold→close behavior
+- Before claiming a motion fix is done
+
+## Record (Arch console — ffmpeg x11grab)
+
+Prefer a short clip of the **Start corner** (or full HDMI if needed), then pull to Mac:
+
+```bash
+export PATH="/Users/Shared/dev/ps4-linux-pro/tools/bin:$HOME/.local/bin:$PATH"
+KEY=~/.ssh/ps4_linux_ed25519
+HOST=psxita@10.0.1.11
+
+# On console: ~5–8s @ 30fps, Start corner; ffmpeg MUST use -nostdin (heredoc stdin).
+ssh -i "$KEY" -o StrictHostKeyChecking=no "$HOST" 'bash -s' <<'REMOTE'
+sudo -u psxita env -u XAUTHORITY DISPLAY=:0 HOME=/home/psxita \
+  ffmpeg -nostdin -y -loglevel error -f x11grab -video_size 160x100 -framerate 30 -i :0.0+0,0 \
+    -t 6 -c:v libx264 -pix_fmt yuv420p -preset ultrafast /tmp/ps4-ui-motion.mp4 </dev/null
+REMOTE
+scp -i "$KEY" -o StrictHostKeyChecking=no "$HOST:/tmp/ps4-ui-motion.mp4" \
+  /Users/Shared/dev/ps4-linux-pro/tmp/ps4-ui-motion.mp4
+```
+
+Full-screen fallback: `bash scripts/macos-ps4-ffmpeg-preview.sh --host 10.0.1.11 --secs 5`.
+
+While recording, drive the UI. For Start egg: **click then move the pointer away** so JWM hover does not restack the mushroom over the overlay (`xdotool mousemove 24 24 click 1 mousemove 500 300` / `Escape`).
+
+## Review (you must do this)
+
+1. Extract frames (`ffmpeg -nostdin -i … f%04d.png`) and **read key frames with vision** (open / hold / closed).
+2. Classify Start cell by **magenta pixel count** (mushroom ≫0, PS ≈0) — not “white count” (PS logo is white too).
+3. Measure delay: first frame of new state vs prior; 1 frame @30fps ≈ 33ms.
+4. Only then claim snappy / consistent / fixed.
+
+## Forbidden
+
+- Claiming “snappy” or “consistent” from a single still PNG or from `snap_ms` logs alone without a recording review
+- Using a recording from **before** the fix as proof after
+- Skipping frame/vision review because ffmpeg exited 0

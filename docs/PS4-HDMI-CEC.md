@@ -35,8 +35,9 @@ Gladius DP ──► MN864729 (DP→HDMI) ──► HDMI plug (+ CEC wire)
 | Recovery today | `ps4-hdmi-mode-bounce.sh` (720p↔1080p) — never ask to unplug |
 | Probe (read-only) | `scripts/linux-postinstall/ps4-hdmi-cec-probe.sh` → `tmp/ps4-hdmi-cec-probe.txt` |
 | ICC bus | **`i2c-0` = `icc`** (2026-12-18). SMBus **0x3d** ACKs (f0f `0x7A>>1`); CEC regs read `0x00` (idle/empty). `0x10`/`0x50` EIO |
-| Driver scaffold | `vendor/ps4-mn864729-cec/` |
-| Build hook | `scripts/build-neocine-mts-cec.sh` → `-neocine-1.1-mts-cec` |
+| Driver | `vendor/ps4-mn864729-cec/` — RX poll (f0f 0x61–63) + TX via writable 0x50 window (module params) |
+| Built (Mac) | **2026-12-18** clean rebuild: `bzImage-neocine-1.1-mts-cec` + `cec-mod/{cec,ps4-cec}.ko` — `CFLAGS_ps4-cec.o += -Werror`, `CLEAN_ps4_cec=1`, `check-ps4-cec-build.sh` OK — **not flashed yet** |
+| Build | `scripts/build-neocine-mts-cec.sh` (docker volume kbuild; kmod/depmod; virtiofs-safe) |
 
 ## Implementation ladder (same discipline as LAN)
 

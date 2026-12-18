@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
-"""Start-menu Easter egg: mushroom → PS logo while the JWM root menu is open.
+"""Start-menu Easter egg: mushroom → PS logo while JWM root menu is open.
 
-Keeps the native `<TrayButton …>root:8</TrayButton>` Start button. A tiny
-click-through overlay covers the mushroom with the PS glyph for as long as the
-popup menu is mapped, then hides so the mushroom shows again.
+Pure X11 overlay (no Gtk): one persistent override-redirect window, Map/Unmap
+only. Listens for MapNotify on the root so the swap is snappy; short poll as
+backup. Click-through via XShape input. No jwm -reload.
 
-No jwm -reload / -restart.
+If the overlay XID is destroyed (BadWindow), recreate it — never stick in
+mapped=True with a dead window. While the menu is open, re-raise + repaint each
+poll so JWM hover redraw cannot leave the mushroom on top.
 """
 from __future__ import annotations
 
 import os
 import sys
+import time
 
-import gi
-
-gi.require_version("Gtk", "3.0")
-gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GLib, Gtk
+from PIL import Image
+from Xlib import X, display
+from Xlib.error import BadWindow
+from Xlib.ext import shape
 
 UID = os.getuid() or 1000
 HOME = os.path.expanduser("~")
@@ -27,150 +29,34 @@ ICON_ACTIVE = [
     "/usr/local/share/ps4/tray-icons/psxita-tray-start-active.png",
     "/usr/local/share/ps4-linux-pro/tray-icons/psxita-tray-start-active.png",
 ]
-TRAY_H = 48
-ICON = 46
-POLL_MS = 100
-# JWM root menu under Start (observed ~+2+15, ~170×446). Not the desktop.
-MENU_Y_MIN = 8
-MENU_Y_MAX = 60
-MENU_X_MAX = 40
-MENU_MIN_H = 120
-MENU_MAX_H = 900
-MENU_MIN_W = 100
-MENU_MAX_W = 480
+CELL = 48
+BG = (0x29, 0x35, 0x3B, 255)
+# Menu under Start (observed ~170×446+0+47)
+MENU_Y_MIN, MENU_Y_MAX = 8, 70
+MENU_X_MAX = 48
+MENU_MIN_H, MENU_MAX_H = 100, 900
+MENU_MIN_W, MENU_MAX_W = 90, 520
+# Hide after N consecutive misses (~50–75ms @ 25ms poll)
+HIDE_MISS = 2
+POLL_S = 0.025
 
 
 def resolve_icon() -> str | None:
     for p in ICON_ACTIVE:
-        if os.path.isfile(p):
+        if os.path.isfile(p) and os.path.getsize(p) > 200:
             return p
     return None
 
 
-def root_menu_open() -> bool:
-    """True when a JWM popup menu is visible under the Start corner."""
-    try:
-        import subprocess
-
-        out = subprocess.check_output(
-            ["xwininfo", "-root", "-tree"],
-            text=True,
-            stderr=subprocess.DEVNULL,
-            timeout=1.5,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return False
-
-    for line in out.splitlines():
-        # e.g. 0x601e3a (has no name): ()  170x446+2+15  +2+15
-        if "pcmanfm" in line.lower() or "ps4-" in line.lower():
-            continue
-        if "(has no name)" not in line:
-            continue
-        if "x" not in line or "+" not in line:
-            continue
-        try:
-            parts = line.strip().split()
-            geom = None
-            for p in parts:
-                if "x" in p and p.count("+") >= 2 and p[0].isdigit():
-                    geom = p
-                    break
-            if not geom:
-                continue
-            wh, _, rest = geom.partition("+")
-            w_s, _, h_s = wh.partition("x")
-            bits = rest.replace(" ", "").split("+")
-            if len(bits) < 2:
-                continue
-            x, y = int(bits[0]), int(bits[1])
-            w, h = int(w_s), int(h_s)
-        except (ValueError, IndexError):
-            continue
-        if y < MENU_Y_MIN or y > MENU_Y_MAX:
-            continue
-        if x > MENU_X_MAX:
-            continue
-        if not (MENU_MIN_H <= h <= MENU_MAX_H):
-            continue
-        if not (MENU_MIN_W <= w <= MENU_MAX_W):
-            continue
-        return True
-    return False
-
-
-class StartEaster(Gtk.Window):
-    def __init__(self, icon_path: str) -> None:
-        super().__init__(type=Gtk.WindowType.POPUP)
-        self.set_title("ps4-start-easter")
-        self.set_decorated(False)
-        self.set_accept_focus(False)
-        self.set_resizable(False)
-        self.set_keep_above(True)
-        self.set_skip_taskbar_hint(True)
-        self.set_skip_pager_hint(True)
-        self.set_app_paintable(True)
-        self.set_type_hint(Gdk.WindowTypeHint.NOTIFICATION)
-        self.stick()
-
-        # Tray Start mushroom sits at top-left of the 48px bar.
-        self.set_default_size(ICON, ICON)
-        self.move(1, 1)
-
-        # Match JWM TrayStyle background so the PS glyph replaces the mushroom cleanly.
-        css = Gtk.CssProvider()
-        css.load_from_data(
-            b"""
-            window {
-              background-color: #29353B;
-            }
-            """
-        )
-        self.get_style_context().add_provider(
-            css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        )
-
-        img = Gtk.Image.new_from_file(icon_path)
-        img.set_pixel_size(ICON)
-        self.add(img)
-
-        self.connect("realize", self._on_realize)
-        self._visible_egg = False
-        GLib.timeout_add(POLL_MS, self._poll)
-
-    def _on_realize(self, *_a):
-        # Click-through so Start TrayButton / menu still receive events.
-        try:
-            gdk_win = self.get_window()
-            if gdk_win is not None:
-                region = cairo_empty_region()
-                if region is not None:
-                    gdk_win.input_shape_combine_region(region, 0, 0)
-        except Exception:
-            pass
-        return False
-
-    def _poll(self) -> bool:
-        open_ = root_menu_open()
-        if open_ and not self._visible_egg:
-            self.show_all()
-            self.move(1, 1)
-            self._visible_egg = True
-        elif not open_ and self._visible_egg:
-            self.hide()
-            self._visible_egg = False
-        return True
-
-
-def cairo_empty_region():
-    try:
-        import cairo
-        from gi.repository import Gdk
-
-        # Empty cairo region → no input
-        return cairo.Region()
-    except Exception:
-        return None
+def _fix_xauth() -> None:
+    os.environ.setdefault("DISPLAY", ":0")
+    xa = os.environ.get("XAUTHORITY", "")
+    if xa and (not os.path.isfile(xa) or os.path.getsize(xa) == 0):
+        os.environ.pop("XAUTHORITY", None)
+        return
+    default = os.path.join(HOME, ".Xauthority")
+    if not xa and os.path.isfile(default) and os.path.getsize(default) == 0:
+        os.environ.pop("XAUTHORITY", None)
 
 
 def already_running() -> bool:
@@ -189,7 +75,6 @@ def already_running() -> bool:
             raw = open(f"/proc/{pid}/cmdline", "rb").read()
         except OSError:
             continue
-        # Ignore shells/ssh that merely mention the script name in argv.
         if "python" not in exe:
             continue
         if needle in raw:
@@ -197,18 +82,241 @@ def already_running() -> bool:
     return False
 
 
-def _fix_xauth() -> None:
-    """Empty ~/.Xauthority after reboot breaks Gtk; local :0 needs it unset."""
-    os.environ.setdefault("DISPLAY", ":0")
-    xa = os.environ.get("XAUTHORITY", "")
-    if xa and (not os.path.isfile(xa) or os.path.getsize(xa) == 0):
-        os.environ.pop("XAUTHORITY", None)
-        return
-    default = os.path.join(HOME, ".Xauthority")
-    if not xa and os.path.isfile(default) and os.path.getsize(default) == 0:
-        # Gdk may still pick up empty default — point at /dev/null is worse;
-        # just ensure env has no XAUTHORITY and DISPLAY is set.
-        os.environ.pop("XAUTHORITY", None)
+def load_rgba(path: str) -> bytes:
+    im = Image.open(path).convert("RGBA")
+    if im.size != (CELL, CELL):
+        try:
+            resample = Image.Resampling.LANCZOS
+        except AttributeError:
+            resample = Image.LANCZOS  # type: ignore[attr-defined]
+        im = im.resize((CELL, CELL), resample)
+    # Ensure opaque tray bg behind logo (no accidental full-transparent)
+    bg = Image.new("RGBA", (CELL, CELL), BG)
+    bg.alpha_composite(im)
+    return bg.tobytes()
+
+
+def geom_is_root_menu(x: int, y: int, w: int, h: int) -> bool:
+    if y < MENU_Y_MIN or y > MENU_Y_MAX:
+        return False
+    if x > MENU_X_MAX:
+        return False
+    if not (MENU_MIN_H <= h <= MENU_MAX_H):
+        return False
+    if not (MENU_MIN_W <= w <= MENU_MAX_W):
+        return False
+    return True
+
+
+class EasterX:
+    def __init__(self, icon_path: str) -> None:
+        self.d = display.Display()
+        self._win_dead = False
+
+        def _on_xerr(err, _req=None):
+            # Flag our overlay if it vanishes; ignore races on short-lived menus.
+            try:
+                rid = int(getattr(err, "resource_id", 0) or 0)
+            except Exception:
+                rid = 0
+            if self.win is not None and rid == int(self.win.id):
+                self._win_dead = True
+            return None
+
+        self.d.set_error_handler(_on_xerr)
+        self.screen = self.d.screen()
+        self.root = self.screen.root
+        self.rgba = load_rgba(icon_path)
+        self.bgrx = self._rgba_to_bgrx(self.rgba)
+        self.win = None
+        self.gc = None
+        self.pixmap = None
+        self.mapped = False
+        self.miss = 0
+        self._create_overlay()
+        # Fast path: MapNotify/UnmapNotify on children of root
+        self.root.change_attributes(event_mask=X.SubstructureNotifyMask)
+        self.d.flush()
+
+    @staticmethod
+    def _rgba_to_bgrx(rgba: bytes) -> bytes:
+        bgrx = bytearray(CELL * CELL * 4)
+        for i in range(CELL * CELL):
+            o = i * 4
+            bgrx[o] = rgba[o + 2]  # B
+            bgrx[o + 1] = rgba[o + 1]  # G
+            bgrx[o + 2] = rgba[o]  # R
+            bgrx[o + 3] = 0
+        return bytes(bgrx)
+
+    def _create_overlay(self) -> None:
+        # Persistent override-redirect window — Map/Unmap only (snappy).
+        self.win = self.root.create_window(
+            0,
+            0,
+            CELL,
+            CELL,
+            0,
+            self.screen.root_depth,
+            X.InputOutput,
+            X.CopyFromParent,
+            override_redirect=1,
+            background_pixel=self.screen.black_pixel,
+            event_mask=X.ExposureMask,
+        )
+        self.win.set_wm_name("ps4-start-easter")
+        self.win.set_wm_class("ps4-start-easter", "ps4-start-easter")
+        self.gc = self.win.create_gc()
+        self.pixmap = self.win.create_pixmap(CELL, CELL, self.screen.root_depth)
+        depth = self.screen.root_depth
+        self.pixmap.put_image(
+            self.gc, 0, 0, CELL, CELL, X.ZPixmap, depth, 0, self.bgrx
+        )
+        # Click-through so Start TrayButton still receives presses
+        if self.d.has_extension("SHAPE"):
+            try:
+                self.win.shape_rectangles(
+                    shape.SO.Set, shape.SK.Input, 0, 0, 0, []
+                )
+            except Exception:
+                pass
+        self._win_dead = False
+        self.mapped = False
+        self.d.flush()
+
+    def _ensure_win(self) -> bool:
+        if self._win_dead or self.win is None:
+            try:
+                self._create_overlay()
+            except Exception as e:
+                print(f"ps4-start-easter: recreate failed: {e}", file=sys.stderr)
+                return False
+        return self.win is not None
+
+    def _paint(self) -> None:
+        if not self._ensure_win():
+            return
+        try:
+            self.win.copy_area(self.gc, self.pixmap, 0, 0, CELL, CELL, 0, 0)
+            self.d.flush()
+        except BadWindow:
+            self._win_dead = True
+
+    def _is_viewable(self) -> bool:
+        if not self._ensure_win():
+            return False
+        try:
+            attrs = self.win.get_attributes()
+            self.d.sync()
+            if self._win_dead:
+                return False
+            return attrs.map_state == X.IsViewable
+        except BadWindow:
+            self._win_dead = True
+            return False
+        except Exception:
+            return False
+
+    def show(self) -> None:
+        if not self._ensure_win():
+            return
+        # Always raise + paint while menu open (JWM hover can restack tray above us).
+        try:
+            self.win.configure(
+                x=0, y=0, width=CELL, height=CELL, stack_mode=X.Above
+            )
+            if not self.mapped or not self._is_viewable():
+                self.win.map()
+            self._paint()
+            self.d.sync()
+            if self._win_dead:
+                self.mapped = False
+                return
+            self.mapped = self._is_viewable()
+            self.miss = 0
+            self.d.flush()
+        except BadWindow:
+            self._win_dead = True
+            self.mapped = False
+
+    def hide(self) -> None:
+        if not self.mapped and not self._is_viewable():
+            self.mapped = False
+            return
+        if not self._ensure_win():
+            self.mapped = False
+            return
+        try:
+            self.win.unmap()
+            self.d.flush()
+        except BadWindow:
+            self._win_dead = True
+        self.mapped = False
+        self.miss = 0
+
+    def menu_open_scan(self) -> bool:
+        """Backup scan of root children (cheap vs spawning xwininfo)."""
+        try:
+            tree = self.root.query_tree()
+        except Exception:
+            return False
+        my_id = int(self.win.id) if self.win is not None else -1
+        for ch in tree.children:
+            if int(ch.id) == my_id:
+                continue
+            try:
+                attrs = ch.get_attributes()
+                if attrs.map_state != X.IsViewable:
+                    continue
+                g = ch.get_geometry()
+            except Exception:
+                continue
+            if geom_is_root_menu(g.x, g.y, g.width, g.height):
+                return True
+        return False
+
+    def handle_event(self, ev) -> None:
+        et = ev.type
+        if et == X.Expose and self.win is not None and ev.window.id == self.win.id:
+            self._paint()
+            return
+        if et == X.DestroyNotify and self.win is not None and ev.window.id == self.win.id:
+            self._win_dead = True
+            self.mapped = False
+            return
+        if et == X.MapNotify:
+            try:
+                g = ev.window.get_geometry()
+            except Exception:
+                return
+            if geom_is_root_menu(g.x, g.y, g.width, g.height):
+                self.show()
+            return
+        if et == X.UnmapNotify or et == X.DestroyNotify:
+            # Don't hide immediately — poll confirms; avoids flicker on transient unmaps
+            return
+
+    def run(self) -> None:
+        last_poll = 0.0
+        while True:
+            while self.d.pending_events() > 0:
+                self.handle_event(self.d.next_event())
+
+            now = time.monotonic()
+            if now - last_poll >= POLL_S:
+                last_poll = now
+                if self.menu_open_scan():
+                    self.show()
+                else:
+                    if self.mapped:
+                        self.miss += 1
+                        if self.miss >= HIDE_MISS:
+                            self.hide()
+                    else:
+                        self.miss = 0
+
+            if self.d.pending_events() == 0:
+                time.sleep(0.004)
 
 
 def main() -> int:
@@ -219,7 +327,6 @@ def main() -> int:
     if not icon:
         print("ps4-start-easter: no PS logo PNG", file=sys.stderr)
         return 1
-    # Single-instance lock
     lock = f"/run/user/{UID}/ps4-start-easter.lock"
     try:
         os.makedirs(f"/run/user/{UID}", exist_ok=True)
@@ -227,16 +334,16 @@ def main() -> int:
         import fcntl
 
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # Keep fd open for lock lifetime; close on exit via process end.
+        os.write(fd, f"{os.getpid()}\n".encode())
     except OSError:
         return 0
 
     try:
-        StartEaster(icon)
+        EasterX(icon).run()
     except Exception as e:
-        print(f"ps4-start-easter: start failed: {e}", file=sys.stderr)
+        print(f"ps4-start-easter: {e}", file=sys.stderr)
         return 1
-    # Starts hidden — _poll shows overlay only while the root menu is mapped.
-    Gtk.main()
     return 0
 
 

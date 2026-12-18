@@ -26,7 +26,8 @@ echo "FIRMWARE_MOUNT=$FW"
 
 # One build at a time — shared kernel tree cannot be built by two containers.
 docker rm -f ps4-neocine-mts-cec-build >/dev/null 2>&1 || true
-# Kernel source is read-only bind; build happens on container-local /work/kbuild.
+docker volume create ps4-neocine-kbuild-cec >/dev/null
+# Kernel bind is read-only; compile on named volume (virtiofs-safe).
 docker run --rm --name ps4-neocine-mts-cec-build --platform=linux/amd64 \
   --memory=6g --memory-swap=8g --cpus=4 \
   -v "$KSRC:/work/kernel:ro" \
@@ -36,9 +37,14 @@ docker run --rm --name ps4-neocine-mts-cec-build --platform=linux/amd64 \
   -v "$OUT:/work/out:rw" \
   -v "$INNER:/work/build-inner.sh:ro" \
   -v "$FW:/work/firmware:ro" \
+  -v ps4-neocine-kbuild-cec:/work/kbuild \
   -e DEBIAN_FRONTEND=noninteractive \
-  -e "PS4_MAKE_JOBS=${PS4_MAKE_JOBS:-2}" \
+  -e "PS4_MAKE_JOBS=${PS4_MAKE_JOBS:-4}" \
+  -e "PS4_CEC_FAST=${PS4_CEC_FAST:-0}" \
   "$IMG" bash /work/build-inner.sh
 
 echo "OK → $OUT/bzImage (not activated — use activate helpers after you choose to flash)"
-ls -la "$OUT/bzImage" "$OUT/config" 2>/dev/null || true
+ls -la "$OUT/bzImage" "$OUT/config" "$OUT/cec-mod" 2>/dev/null || true
+# Host-side gate: ps4-cec must exist; log must show CLEAN marker
+[[ -f "$OUT/cec-mod/ps4-cec.ko" ]] || { echo "missing ps4-cec.ko"; exit 1; }
+[[ -f "$OUT/cec-mod/cec.ko" ]] || { echo "missing cec.ko"; exit 1; }

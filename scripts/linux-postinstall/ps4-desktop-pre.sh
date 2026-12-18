@@ -64,6 +64,7 @@ step "begin $(date -Is 2>/dev/null || date)"
 for _hf in \
   ps4-desktop-pre.sh ps4-desktop-polish.sh ps4-desktop-polish.service \
   ps4-desktop-prep.service heal-boot-warnings-ps4.sh ps4-jwmrc-failsafe.sh \
+  ps4-ui-boot-heal.sh \
   ps4-boot-failsafe.sh ps4-desktop-ensure.sh
 do
   _src=
@@ -226,13 +227,29 @@ unset _rt
 
 # NEVER-AGAIN: tray = TrayButtons only (+ language StatusIcon). Forbid blueman-tray,
 # nm-applet, pasystray, lan/wifi/lightshot Dock applets (see docs/PS4-TRAY.md).
+# Boot-speed: full dock-forbid is ~30s; skip when stamp already present (reap only).
 step "tray dock-forbid (shortcuts-only; no foreign StatusIcons)"
-if [ -x /usr/local/sbin/ps4-tray-dock-forbid.sh ]; then
+if [ -f /usr/local/share/ps4/PS4-TRAY-SHORTCUTS-ONLY ]; then
+  step "skip dock-forbid install (stamp ok) — reap only"
+  _uid=$(id -u psxita 2>/dev/null || echo 1000)
+  for _m in pasystray nm-applet blueman-tray; do
+    pkill -u "$_uid" -x "$_m" 2>/dev/null || true
+  done
+  unset _uid _m
+elif [ -x /usr/local/sbin/ps4-tray-dock-forbid.sh ]; then
   /usr/local/sbin/ps4-tray-dock-forbid.sh >>"$HDD/ps4-boot.log" 2>&1 || true
 elif [ -x "$HDD/ps4-tray-dock-forbid.sh" ]; then
   bash "$HDD/ps4-tray-dock-forbid.sh" >>"$HDD/ps4-boot.log" 2>&1 || true
 elif [ -x /usr/local/sbin/ps4-blueman-divert-tray.sh ]; then
   /usr/local/sbin/ps4-blueman-divert-tray.sh >>"$HDD/ps4-boot.log" 2>&1 || true
+fi
+
+# Fast UI heal (tray/Start/desktop helpers + jwmrc) — hard ≤10s via size cache
+step "ui boot heal ≤10s (tray/Start/desktop files)"
+if [ -x /usr/local/sbin/ps4-ui-boot-heal.sh ]; then
+  timeout 10 /usr/local/sbin/ps4-ui-boot-heal.sh boot >>"$HDD/ps4-boot.log" 2>&1 || true
+elif [ -x "$HDD/ps4-ui-boot-heal.sh" ]; then
+  timeout 10 bash "$HDD/ps4-ui-boot-heal.sh" boot >>"$HDD/ps4-boot.log" 2>&1 || true
 fi
 
 # Start-menu failsafe BEFORE launch only (polish must not thrash jwmrc on critical path)

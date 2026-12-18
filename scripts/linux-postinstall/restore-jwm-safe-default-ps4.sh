@@ -110,32 +110,65 @@ if [[ "$(readlink -f "$0" 2>/dev/null || echo "$0")" != "$(readlink -f /usr/loca
 fi
 cp -f "$0" "$HDD/restore-jwm-safe-default-ps4.sh" 2>/dev/null || true
 
-# Reinstall tray/KB/desktop helpers from repo or HDD so restore brings binaries too
+# Reinstall tray/KB/clock/egg helpers — prefer golden snapshot bin, then repo/HDD
 HELPER_DIR=""
 for d in \
+  "$SAFE_HOME/bin" \
   /home/psxita/dev/ps4-linux-pro/scripts/linux-postinstall \
   "$SCRIPT_DIR" \
   "$HDD"
 do
-  [[ -f "$d/ps4-tray-order-lock.sh" ]] && HELPER_DIR=$d && break
+  [[ -f "$d/ps4-tray-order-lock.sh" || -f "$d/ps4-tray-clock.py" ]] && HELPER_DIR=$d && break
 done
 if [[ -n "$HELPER_DIR" ]]; then
   echo "helpers from: $HELPER_DIR"
   [[ -f "$HELPER_DIR/ps4-kb-layout.sh" ]] && install -m755 "$HELPER_DIR/ps4-kb-layout.sh" /usr/local/bin/ps4-kb-layout.sh
-  [[ -f "$HELPER_DIR/ps4-kb-tray-applet.py" ]] && install -m755 "$HELPER_DIR/ps4-kb-tray-applet.py" /usr/local/bin/ps4-kb-tray-applet.py
-  [[ -f "$HELPER_DIR/ps4-tray-clock.py" ]] && install -m755 "$HELPER_DIR/ps4-tray-clock.py" /usr/local/bin/ps4-tray-clock.py
-  ln -sfn /usr/local/bin/ps4-tray-clock.py /usr/local/bin/ps4-tray-clock 2>/dev/null || true
+  # Language StatusIcon — applet + real wrapper (never symlink wrap→py).
+  if [[ -f "$HELPER_DIR/ps4-kb-tray-applet.py" ]]; then
+    install -m755 "$HELPER_DIR/ps4-kb-tray-applet.py" /usr/local/bin/ps4-kb-tray-applet.py
+    rm -f /usr/local/bin/ps4-kb-tray
+    if [[ -f "$HELPER_DIR/ps4-kb-tray" && ! -L "$HELPER_DIR/ps4-kb-tray" ]]; then
+      install -m755 "$HELPER_DIR/ps4-kb-tray" /usr/local/bin/ps4-kb-tray
+    elif [[ -f "$HELPER_DIR/ps4-kb-tray.sh" ]]; then
+      install -m755 "$HELPER_DIR/ps4-kb-tray.sh" /usr/local/bin/ps4-kb-tray
+    else
+      printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 -u /usr/local/bin/ps4-kb-tray-applet.py "$@"' \
+        >/usr/local/bin/ps4-kb-tray
+      chmod 755 /usr/local/bin/ps4-kb-tray
+    fi
+  fi
+  # NEVER symlink wrap→py: writing a #!/bin/sh launcher through the link
+  # overwrites the Python file (SyntaxError → no datetime after reboot).
+  if [[ -f "$HELPER_DIR/ps4-tray-clock.py" ]]; then
+    install -m755 "$HELPER_DIR/ps4-tray-clock.py" /usr/local/bin/ps4-tray-clock.py
+    rm -f /usr/local/bin/ps4-tray-clock
+    if [[ -f "$HELPER_DIR/ps4-tray-clock" && ! -L "$HELPER_DIR/ps4-tray-clock" ]]; then
+      install -m755 "$HELPER_DIR/ps4-tray-clock" /usr/local/bin/ps4-tray-clock
+    elif [[ -f "$HELPER_DIR/ps4-tray-clock.sh" ]]; then
+      install -m755 "$HELPER_DIR/ps4-tray-clock.sh" /usr/local/bin/ps4-tray-clock
+    else
+      printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 -u /usr/local/bin/ps4-tray-clock.py "$@"' \
+        >/usr/local/bin/ps4-tray-clock
+      chmod 755 /usr/local/bin/ps4-tray-clock
+    fi
+  fi
   [[ -f "$HELPER_DIR/ps4-lightshot-tray-applet.py" ]] && install -m755 "$HELPER_DIR/ps4-lightshot-tray-applet.py" /usr/local/bin/ps4-lightshot-tray-applet.py
   [[ -f "$HELPER_DIR/ps4-tray-order-lock.sh" ]] && install -m755 "$HELPER_DIR/ps4-tray-order-lock.sh" /usr/local/sbin/ps4-tray-order-lock.sh
   [[ -f "$HELPER_DIR/ps4-desktop-refresh-ui.sh" ]] && install -m755 "$HELPER_DIR/ps4-desktop-refresh-ui.sh" /usr/local/sbin/ps4-desktop-refresh-ui.sh
   [[ -f "$HELPER_DIR/ps4-blueman-backend.sh" ]] && install -m755 "$HELPER_DIR/ps4-blueman-backend.sh" /usr/local/sbin/ps4-blueman-backend.sh
+  [[ -f "$HELPER_DIR/ps4-ui-boot-heal.sh" ]] && install -m755 "$HELPER_DIR/ps4-ui-boot-heal.sh" /usr/local/sbin/ps4-ui-boot-heal.sh
   # Start mushroom → PS logo while root menu open (overlay; no jwm reload)
   if [[ -f "$HELPER_DIR/ps4-start-easter-egg.py" ]]; then
     install -m755 "$HELPER_DIR/ps4-start-easter-egg.py" /usr/local/bin/ps4-start-easter-egg.py
-    if [[ -f "$HELPER_DIR/ps4-start-easter-egg.sh" ]]; then
+    rm -f /usr/local/bin/ps4-start-easter-egg
+    if [[ -f "$HELPER_DIR/ps4-start-easter-egg" && ! -L "$HELPER_DIR/ps4-start-easter-egg" ]]; then
+      install -m755 "$HELPER_DIR/ps4-start-easter-egg" /usr/local/bin/ps4-start-easter-egg
+    elif [[ -f "$HELPER_DIR/ps4-start-easter-egg.sh" ]]; then
       install -m755 "$HELPER_DIR/ps4-start-easter-egg.sh" /usr/local/bin/ps4-start-easter-egg
     else
-      ln -sfn /usr/local/bin/ps4-start-easter-egg.py /usr/local/bin/ps4-start-easter-egg
+      printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 -u /usr/local/bin/ps4-start-easter-egg.py "$@"' \
+        >/usr/local/bin/ps4-start-easter-egg
+      chmod 755 /usr/local/bin/ps4-start-easter-egg
     fi
   fi
 fi
@@ -241,6 +274,7 @@ if [[ "$RESTART_JWM" == "1" ]]; then
       nohup /usr/local/sbin/ps4-tray-order-lock.sh watch >/tmp/ps4-tray-order-lock.log 2>&1 &
       pgrep -f ps4-kb-tray-applet >/dev/null || nohup /usr/local/bin/ps4-kb-tray >/dev/null 2>&1 &
       pgrep -f ps4-tray-clock >/dev/null || nohup /usr/local/bin/ps4-tray-clock >/dev/null 2>&1 &
+      pgrep -f ps4-start-easter-egg >/dev/null || nohup /usr/local/bin/ps4-start-easter-egg >/dev/null 2>&1 &
       /usr/local/bin/ps4-kb-layout.sh apply-default >/dev/null 2>&1 || true
       /usr/local/sbin/ps4-tray-order-lock.sh once >/dev/null 2>&1 || true' || true
   # Soft desktop refresh (Windows view revalidate) — never jwm -restart again

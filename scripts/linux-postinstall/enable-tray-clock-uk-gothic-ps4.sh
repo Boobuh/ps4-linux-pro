@@ -33,11 +33,16 @@ fc-list | grep -qi 'Yeseva One' || {
   exit 1
 }
 
-# Install overlay
+# Install overlay — wrap must be a real file (never symlink to .py).
 install -m 755 "$SCRIPT_DIR/ps4-tray-clock.py" /usr/local/bin/ps4-tray-clock.py
-printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 /usr/local/bin/ps4-tray-clock.py "$@"' \
-  >/usr/local/bin/ps4-tray-clock
-chmod 755 /usr/local/bin/ps4-tray-clock
+rm -f /usr/local/bin/ps4-tray-clock
+if [[ -f "$SCRIPT_DIR/ps4-tray-clock.sh" ]]; then
+  install -m 755 "$SCRIPT_DIR/ps4-tray-clock.sh" /usr/local/bin/ps4-tray-clock
+else
+  printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 -u /usr/local/bin/ps4-tray-clock.py "$@"' \
+    >/usr/local/bin/ps4-tray-clock
+  chmod 755 /usr/local/bin/ps4-tray-clock
+fi
 
 # Drop legacy forced-uk LC_TIME from .xprofile (clock follows system language).
 XP="$H/.xprofile"

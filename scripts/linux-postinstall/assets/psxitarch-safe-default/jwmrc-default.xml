@@ -14,6 +14,7 @@ pcmanfm --desktop &amp;
        /usr/local/sbin/ps4-desktop-icons-failsafe.sh watch &amp;
            /usr/local/bin/ps4-kb-tray &amp;
            /usr/local/bin/ps4-tray-clock &amp;
+           /usr/local/bin/ps4-start-easter-egg &amp;
     </StartupCommand>
 
         <!-- The root menu. -->

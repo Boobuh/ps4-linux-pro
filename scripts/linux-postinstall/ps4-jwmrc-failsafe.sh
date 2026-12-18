@@ -420,6 +420,33 @@ restore_all() {
   reapply_tray_after_restore
 }
 
+# Boot-speed: any one good profile can heal the others — never full RESTORE+reload
+# (~55–90s). Boot C: clock overlay broke main while locales stayed OK.
+heal_jwmrcs_from_any_good() {
+  local src="" f
+  for f in "$H/.jwmrc" "$H"/.jwmrc-en_US "$H"/.jwmrc-uk_UA; do
+    [[ -e "$f" ]] || continue
+    if is_good_jwmrc "$f"; then
+      src=$f
+      break
+    fi
+  done
+  [[ -n "$src" ]] || return 1
+  is_good_tray_conf || return 1
+  for f in "$H/.jwmrc" "$H"/.jwmrc-en_US "$H"/.jwmrc-uk_UA; do
+    [[ -e "$f" ]] || continue
+    if is_good_jwmrc "$f"; then
+      continue
+    fi
+    cp -a "$src" "$f" 2>/dev/null || continue
+    chown "$U:$U" "$f" 2>/dev/null || true
+    log "HEAL $f ← $src (no jwm reload)"
+  done
+  return 0
+}
+# Compat alias
+heal_locale_jwmrcs_from_main() { heal_jwmrcs_from_any_good; }
+
 cmd_check() {
   local bad=0 f
   for f in "$H/.jwmrc" "$H"/.jwmrc-en_US "$H"/.jwmrc-uk_UA; do
@@ -546,6 +573,11 @@ case "$CMD" in
   snapshot) snapshot_good; write_status >/dev/null || true ;;
   *)
     if ! cmd_check; then
+      # Prefer cheap copy from any good profile (main or locale) — no RESTORE/reload
+      if heal_jwmrcs_from_any_good && cmd_check; then
+        snapshot_good >/dev/null || true
+        exit 0
+      fi
       restore_all
     else
       # Keep saved default in sync with known-good live menu+tray

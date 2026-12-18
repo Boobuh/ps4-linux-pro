@@ -759,7 +759,8 @@ void LinuxLoaderView::BuildMenuParts(int index, std::string &outLabel, std::stri
   }
   case MainMenuAction::Vram:
     outLabel = "Linux RAM";
-    std::snprintf(detail, sizeof(detail), "%d MB", m_Config.vramMb);
+    std::snprintf(detail, sizeof(detail), "%d MB%s", m_Config.vramMb,
+                  m_Config.vramMb >= 4096 ? " (max)" : "");
     outValue = detail;
     return;
   case MainMenuAction::Advanced:
@@ -1380,7 +1381,14 @@ int LinuxLoaderView::RenderSubScreen() {
                       kArchPresets[i] == LinuxBootConfig::kArchGbDefault ? " (default)" : "");
       }
     } else {
-      std::snprintf(label, sizeof(label), "%d MB%s", kVramOptions[i], kVramOptions[i] == 1024 ? " (Baikal Pro)" : "");
+      // 4096 is the highest allowedVramMb and ~Pro GPU VRAM ceiling — label as max.
+      const char *vramNote = "";
+      if (kVramOptions[i] == 1024) {
+        vramNote = " (Baikal Pro)";
+      } else if (kVramOptions[i] == 4096) {
+        vramNote = " (max)";
+      }
+      std::snprintf(label, sizeof(label), "%d MB%s", kVramOptions[i], vramNote);
     }
     pickerLines.emplace_back(label);
   }
@@ -1869,7 +1877,8 @@ int LinuxLoaderView::Render() {
         chips.emplace_back(buf);
         chipOk.push_back(false);
       }
-      std::snprintf(buf, sizeof(buf), "Size %d GB · RAM %d MB", m_Config.archGb, m_Config.vramMb);
+      std::snprintf(buf, sizeof(buf), "Size %d GB · RAM %d MB%s", m_Config.archGb, m_Config.vramMb,
+                    m_Config.vramMb >= 4096 ? " (max)" : "");
       chips.emplace_back(buf);
       chipOk.push_back(false);
     }

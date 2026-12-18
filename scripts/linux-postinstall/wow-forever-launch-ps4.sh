@@ -36,14 +36,18 @@ unset LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER MESA_GL_VERSION_OVERRIDE MESA_GLSL_VE
 # Prefer RADV ICD over llvmpipe
 export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/radeon_icd.x86_64.json}"
 export DXVK_HUD="${DXVK_HUD:-fps}"
-# Cap present rate — reduces Gladius IMMEDIATE thrash that wedged X (2026-12-18)
+# Cap present rate — Gladius IMMEDIATE + first present → black client + gfx hang (2026-12-18)
 export DXVK_FRAME_RATE="${DXVK_FRAME_RATE:-30}"
 export MESA_VK_WSI_PRESENT_MODE="${MESA_VK_WSI_PRESENT_MODE:-fifo}"
-# Liverpool/Gladius: disable risky compression paths (common RADV hang mitigations)
-export RADV_DEBUG="${RADV_DEBUG:-nodcc,nohiz}"
+# Single compiler thread — fewer simultaneous CS submits into fragile Liverpool rings
+export DXVK_CONFIG="${DXVK_CONFIG:-dxvk.numCompilerThreads = 1}"
+# Liverpool/Gladius Mesa ~21: HiZ/DCC + ACO have hung Wow on first draw (amdgpu_job_timedout
+# ring gfx / dxvk-submit). Prefer LLVM + disable HiZ/DCC/NGG; zerovram helps some AMD hangs.
+export RADV_DEBUG="${RADV_DEBUG:-nodcc,nohiz,nongg,llvm,zerovram}"
 # PS4 RADV (mesa ~21) is Vulkan 1.2 — DXVK 2.1+ needs 1.3. Use DXVK ≤1.10.3 in the prefix.
 unset DXVK_ASYNC
-export WINEESYNC="${WINEESYNC:-1}"
+# esync can amplify submit storms on this kernel — default off for Forever on Gladius
+export WINEESYNC="${WINEESYNC:-0}"
 # Enable DXVK d3d11; force winevulkan (BN soft-GL sets winevulkan=disable + vulkan-1=native)
 export WINEDLLOVERRIDES="mscoree,mshtml,locationapi=d;vulkan-1,winevulkan=b;d3d11,dxgi,d3d10,d3d10_1,d3d10core,d3d9=n,b"
 
@@ -79,12 +83,24 @@ if ((${#EXTRA[@]} == 0)); then
   EXTRA=(-d3d11)
 fi
 
-CMD=("$WINE" "$WOW_EXE" "${EXTRA[@]}")
-if command -v gamemoderun >/dev/null 2>&1; then
+# Wine virtual desktop isolates grab/focus; BN already uses this pattern.
+# Skip if caller already passed explorer /desktop=…
+USE_VDESK=1
+for a in "${EXTRA[@]}"; do
+  [[ "$a" == *"/desktop="* ]] && USE_VDESK=0
+done
+
+if ((USE_VDESK)); then
+  CMD=("$WINE" explorer "/desktop=WoWForever,960x540" "$WOW_EXE" "${EXTRA[@]}")
+else
+  CMD=("$WINE" "$WOW_EXE" "${EXTRA[@]}")
+fi
+# gamemoderun optional — skip by default on Gladius (extra scheduling noise during hang)
+if [[ "${PS4_WOW_GAMEMODE:-0}" == "1" ]] && command -v gamemoderun >/dev/null 2>&1; then
   CMD=(gamemoderun "${CMD[@]}")
 fi
-# Leave ~700MiB+ for X/desktop — 3200M left too little headroom last hang.
+# Leave headroom for X — heavy games that hang DRM take the whole session with them.
 if [[ -x /usr/local/bin/ps4-run-heavy ]]; then
-  exec /usr/local/bin/ps4-run-heavy 2800M -- "${CMD[@]}"
+  exec /usr/local/bin/ps4-run-heavy 2400M -- "${CMD[@]}"
 fi
 exec "${CMD[@]}"

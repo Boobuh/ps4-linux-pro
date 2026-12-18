@@ -573,10 +573,16 @@ e2fsck_decide() {
 	E2_REASON=clean
 	_prev=$(e2fsck_read_prev_health)
 	e2fsck_probe_fs
+	# Stale FORCE after a SUCCESS boot must not full-scan forever (2026-12-15 force-perms+ext4).
 	if [ -f "$FORCE" ] || [ -f /data/linux/boot/ps4-arch-e2fsck-force ]; then
-		E2_MODE=full
-		E2_REASON=force
-		return 0
+		if [ "$_prev" = "SUCCESS" ] && [ "$FS_KIND" = "clean" ]; then
+			grow_log "e2fsck: clear stale FORCE (prev=SUCCESS, fs=clean)"
+			rm -f "$FORCE" /data/linux/boot/ps4-arch-e2fsck-force 2>/dev/null || true
+		else
+			E2_MODE=full
+			E2_REASON=force
+			return 0
+		fi
 	fi
 	case "$_prev" in
 	FAILED)

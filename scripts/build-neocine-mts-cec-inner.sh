@@ -6,23 +6,28 @@ set -euo pipefail
 export PATH=/usr/lib/ccache:$PATH
 apt-get update -qq
 apt-get install -y -qq build-essential bc bison flex libssl-dev libelf-dev \
-  gcc-11 g++-11 ccache xz-utils rsync python3 >/tmp/apt.log 2>&1 || { tail -40 /tmp/apt.log; exit 1; }
+  gcc-11 g++-11 ccache xz-utils rsync python3 kmod >/tmp/apt.log 2>&1 || { tail -40 /tmp/apt.log; exit 1; }
 update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-11 110
 update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-11 110
 update-alternatives --install /usr/bin/cc cc /usr/bin/gcc-11 110
 
-echo "=== rsync kernel → /work/kbuild (local ext4) ==="
-rm -rf /work/kbuild
+echo "=== rsync kernel → /work/kbuild (docker volume / local ext4) ==="
 mkdir -p /work/kbuild
-# Exclude heavy/irrelevant trees; keep drivers/ps4, amdgpu, media, net.
-rsync -a --info=stats1 \
+# Incremental sync into persistent volume when present; still copies updates.
+rsync -a --delete --info=stats1 \
   --exclude '.git/' \
   --exclude 'tools/testing/' \
   /work/kernel/ /work/kbuild/
 
 cd /work/kbuild
-make mrproper >/dev/null 2>&1 || true
-cp /work/running.config .config
+if [[ "${PS4_CEC_FAST:-0}" == "1" && -f .config ]]; then
+  echo "FAST: skip mrproper (incremental)"
+else
+  make mrproper >/dev/null 2>&1 || true
+  cp /work/running.config .config
+fi
+# Always refresh .config from running when not present
+[[ -f .config ]] || cp /work/running.config .config
 
 for P in \
     /work/mts/patches/5.4.247-bpcie-glue-read32-and-gbe-wiring.patch \
@@ -51,6 +56,10 @@ fi
 cp -f /work/cec/driver/ps4_cec.c drivers/ps4/ps4-cec.c
 if ! grep -q "PS4_CEC" drivers/ps4/Makefile; then
   printf '\nobj-$(CONFIG_PS4_CEC) += ps4-cec.o\n' >> drivers/ps4/Makefile
+fi
+# Treat our new driver as hard-fail on any unused/warning.
+if ! grep -q 'CFLAGS_ps4-cec.o' drivers/ps4/Makefile; then
+  printf '\n# ps4-cec: zero-warning gate (incl. unused)\nCFLAGS_ps4-cec.o += -Werror -Wunused -Wunused-parameter\n' >> drivers/ps4/Makefile
 fi
 if ! grep -q "config PS4_CEC" drivers/media/Kconfig; then
   cat >> drivers/media/Kconfig <<'EOF'
@@ -97,10 +106,27 @@ grep -E "CONFIG_PS4_GBE|CONFIG_PS4_CEC|CONFIG_CEC_CORE|CONFIG_MEDIA_CEC|CONFIG_L
 JOBS="${PS4_MAKE_JOBS:-4}"
 echo "firmware mrvl files: $(ls /work/firmware/mrvl 2>/dev/null | wc -l)"
 echo "=== building bzImage (gcc $(gcc -dumpversion), -j${JOBS}) ==="
-make -j"${JOBS}" bzImage
-make -j"${JOBS}" modules
+# Capture compile output for the CEC gate
+make -j"${JOBS}" bzImage 2>&1 | tee /tmp/make-bzImage.log
+make -j"${JOBS}" modules 2>&1 | tee /tmp/make-modules.log
+# Fail if our driver emitted any warning (should be impossible with -Werror, belt+suspenders)
+if grep -E 'ps4-cec\.[cso].*warning:|warning:.*ps4-cec' /tmp/make-bzImage.log /tmp/make-modules.log; then
+  echo "FAIL: ps4-cec compiler warnings"
+  exit 1
+fi
+if ! grep -q 'ps4-cec\.o' /tmp/make-modules.log && ! grep -q 'ps4-cec\.ko' /tmp/make-modules.log; then
+  # Incremental make may be quiet if already up to date — force one file
+  make drivers/ps4/ps4-cec.o 2>&1 | tee /tmp/make-ps4-cec.log
+  if grep -E 'warning:|error:' /tmp/make-ps4-cec.log; then
+    echo "FAIL: ps4-cec rebuild unclean"
+    exit 1
+  fi
+fi
+
 rm -rf /work/out/modules /work/out/cec-mod
 make INSTALL_MOD_PATH=/work/out/modules modules_install
+depmod -b /work/out/modules -a 5.4.247-neocine-1.1-mts-cec 2>/dev/null || \
+  depmod -b /work/out/modules -a 2>/dev/null || true
 
 cp -f arch/x86/boot/bzImage /work/out/bzImage
 cp -f .config /work/out/config
@@ -110,4 +136,8 @@ mkdir -p /work/out/cec-mod
 find /work/out/modules -name 'ps4-cec.ko' -exec cp -f {} /work/out/cec-mod/ \;
 find /work/out/modules -name 'cec.ko' -exec cp -f {} /work/out/cec-mod/ \;
 ls -la /work/out/bzImage /work/out/cec-mod/
-echo "BUILT $(stat -c%s /work/out/bzImage) bytes LOCALVERSION=-neocine-1.1-mts-cec"
+# Final gate
+test -f /work/out/cec-mod/ps4-cec.ko
+test -f /work/out/cec-mod/cec.ko
+test -s /work/out/bzImage
+echo "BUILT $(stat -c%s /work/out/bzImage) bytes LOCALVERSION=-neocine-1.1-mts-cec CLEAN_ps4_cec=1"

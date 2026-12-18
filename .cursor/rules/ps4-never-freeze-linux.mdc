@@ -8,7 +8,7 @@ alwaysApply: true
 **Default: do not touch anything that can freeze, hang, blank HDMI, kill input, or drop the live session.**  
 Only do a freeze-risk action when the **user explicitly asks** for that exact fix **and** there is no safer alternative. Prefer observe / file upload / next-boot-only changes.
 
-Also obey: `docs/PS4-AGENT-NEVER-BREAK.md`, `docs/PS4-BOOT-STATE.md`, `ps4-safe-boot.mdc`, `ps4-net-failsafe.mdc`, `ps4-display-first.mdc`.
+Also obey: `docs/PS4-AGENT-NEVER-BREAK.md`, `docs/PS4-BOOT-STATE.md`, `ps4-safe-boot.mdc`, `ps4-net-failsafe.mdc`, `ps4-display-first.mdc`, **`ps4-never-reboot-without-allow.mdc`** (no Orbis↔Arch reboot unless the user explicitly allows it that turn — “upload PKG” / “await SSH” is not permission).
 
 ## Freeze-class actions — FORBIDDEN unless user explicitly requires that risk
 

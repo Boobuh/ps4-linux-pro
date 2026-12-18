@@ -185,7 +185,10 @@ fi
 # Spacer placeholder + /usr/local/bin/ps4-tray-clock overlay paints only its text.
 step "jwm tray isolated overlay clock (no JWM Clock)"
 JWMRC=/home/psxita/.jwmrc
-if [ -f "$JWMRC" ]; then
+# Boot-speed: skip rewrite when slot already present (Boot C: patch broke main → RESTORE ~62s)
+if [ -f "$JWMRC" ] && grep -q 'PS4-TRAY-CLOCK-BEGIN' "$JWMRC" 2>/dev/null; then
+  step "skip overlay clock jwmrc patch (stamp ok)"
+elif [ -f "$JWMRC" ]; then
   if grep -q '<TaskList' "$JWMRC" && grep -q '<Dock/>' "$JWMRC"; then
     cp -a "$JWMRC" "$JWMRC.bak-date-tray" 2>/dev/null || true
     python3 - <<'PY' || true
@@ -231,6 +234,17 @@ if t2 != t:
     p.write_text(t2, encoding="utf-8")
     print("jwmrc: overlay clock slot OK")
 PY
+    # If patch invalidated start-menu gate, revert immediately (no RESTORE storm)
+    if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
+      if ! /usr/local/sbin/ps4-jwmrc-failsafe.sh check psxita >/dev/null 2>&1; then
+        if [ -f "$JWMRC.bak-date-tray" ]; then
+          cp -a "$JWMRC.bak-date-tray" "$JWMRC"
+          chown psxita:psxita "$JWMRC" 2>/dev/null || true
+          step "overlay clock patch reverted (kept valid jwmrc)"
+        fi
+        /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-boot.log" 2>&1 || true
+      fi
+    fi
   fi
   chown psxita:psxita "$JWMRC" 2>/dev/null || true
 fi
@@ -241,96 +255,58 @@ for src in \
   /home/psxita/dev/ps4-linux-pro/scripts/linux-postinstall/ps4-tray-clock.py; do
   if [ -f "$src" ]; then
     install -m 755 "$src" /usr/local/bin/ps4-tray-clock.py 2>/dev/null || true
-    printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 /usr/local/bin/ps4-tray-clock.py "$@"' \
-      >/usr/local/bin/ps4-tray-clock 2>/dev/null || true
-    chmod 755 /usr/local/bin/ps4-tray-clock 2>/dev/null || true
+    # NEVER write launcher through a wrap→py symlink (clobbers Python → no clock).
+    rm -f /usr/local/bin/ps4-tray-clock 2>/dev/null || true
+    if [ -f /ps4hdd/system/boot/ps4-tray-clock ]; then
+      install -m 755 /ps4hdd/system/boot/ps4-tray-clock /usr/local/bin/ps4-tray-clock 2>/dev/null || true
+    elif [ -f /home/psxita/dev/ps4-linux-pro/scripts/linux-postinstall/ps4-tray-clock.sh ]; then
+      install -m 755 /home/psxita/dev/ps4-linux-pro/scripts/linux-postinstall/ps4-tray-clock.sh \
+        /usr/local/bin/ps4-tray-clock 2>/dev/null || true
+    else
+      printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 -u /usr/local/bin/ps4-tray-clock.py "$@"' \
+        >/usr/local/bin/ps4-tray-clock 2>/dev/null || true
+      chmod 755 /usr/local/bin/ps4-tray-clock 2>/dev/null || true
+    fi
     break
   fi
 done
 
 # Sound / Wi‑Fi / LAN / Lightshot / BT Dock icons FORBIDDEN — TrayButtons only.
-# (Replaces old single-instance pasystray/nm-applet/lightshot that still started StatusIcons.)
+# Boot-speed: if shortcuts-only stamp exists, only reap (full install was ~15–30s).
 step "forbid Dock applets (pasystray nm-applet lightshot lan wifi blueman-tray)"
-for _d in /etc/xdg/autostart /home/psxita/.config/autostart /usr/local/bin /usr/local/share/ps4; do
-  [ -e "$_d" ] || [ -d "$_d" ] || mkdir -p "$_d" >/dev/null 2>&1 || true
-done
-# Install repo noops if present, then force exit-0 wrappers
-for pair in   "ps4-pasystray.sh:/usr/local/bin/ps4-pasystray"   "ps4-nm-applet.sh:/usr/local/bin/ps4-nm-applet"
-do
-  src_name=${pair%%:*}
-  dest=${pair##*:}
-  for src in "$HDD/$src_name" /usr/local/share/ps4/$src_name "$(dirname "$0")/$src_name"; do
-    [ -f "$src" ] || continue
-    install -m755 "$src" "$dest"
-    cp -f "$src" "/usr/local/share/ps4/$src_name" 2>/dev/null || true
-    cp -f "$src" "$HDD/$src_name" 2>/dev/null || true
-    break
-  done
-done
-printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-pasystray
-printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-nm-applet
-printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-lightshot-tray
-printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-lan-tray
-printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-wifi-tray
-chmod 755 /usr/local/bin/ps4-pasystray /usr/local/bin/ps4-nm-applet   /usr/local/bin/ps4-lightshot-tray /usr/local/bin/ps4-lan-tray /usr/local/bin/ps4-wifi-tray
-# Still install .py sources (they self-exit under shortcuts-only flag) for reference
-for src in "$HDD/ps4-lightshot-tray-applet.py" "$(dirname "$0")/ps4-lightshot-tray-applet.py"; do
-  [ -f "$src" ] || continue
-  install -m755 "$src" /usr/local/bin/ps4-lightshot-tray-applet.py
-  break
-done
-for src in "$HDD/ps4-lan-tray-applet.py" "$(dirname "$0")/ps4-lan-tray-applet.py"; do
-  [ -f "$src" ] || continue
-  install -m755 "$src" /usr/local/bin/ps4-lan-tray-applet.py
-  break
-done
-for src in "$HDD/ps4-wifi-tray-applet.py" "$(dirname "$0")/ps4-wifi-tray-applet.py"; do
-  [ -f "$src" ] || continue
-  install -m755 "$src" /usr/local/bin/ps4-wifi-tray-applet.py
-  break
-done
-cat >/etc/xdg/autostart/pasystray.desktop <<'EOF'
-[Desktop Entry]
-Name=PulseAudio System Tray
-Comment=Disabled — PS4 tray uses TrayButton shortcuts only
-Hidden=true
-X-GNOME-Autostart-enabled=false
-Type=Application
-EOF
-cat >/etc/xdg/autostart/nm-applet.desktop <<'EOF'
-[Desktop Entry]
-Name=Network
-Comment=Disabled — PS4 tray uses TrayButton shortcuts only
-Hidden=true
-X-GNOME-Autostart-enabled=false
-Type=Application
-EOF
-cat >/home/psxita/.config/autostart/pasystray.desktop <<'EOF'
-[Desktop Entry]
-Name=PulseAudio System Tray
-Hidden=true
-X-GNOME-Autostart-enabled=false
-Type=Application
-EOF
-cat >/home/psxita/.config/autostart/nm-applet.desktop <<'EOF'
-[Desktop Entry]
-Name=Network
-Hidden=true
-X-GNOME-Autostart-enabled=false
-Type=Application
-EOF
-chown psxita:psxita /home/psxita/.config/autostart/pasystray.desktop   /home/psxita/.config/autostart/nm-applet.desktop 2>/dev/null || true
-# Kill ALL foreign Dock applets (never NetworkManager / pulse / blueman-applet / kb-tray)
 pkill -u psxita -x pasystray 2>/dev/null || true
 pkill -u psxita -x nm-applet 2>/dev/null || true
 pkill -u psxita -x blueman-tray 2>/dev/null || true
 pkill -u psxita -f 'ps4-lightshot-tray-applet\.py' 2>/dev/null || true
 pkill -u psxita -f 'ps4-lan-tray-applet\.py' 2>/dev/null || true
 pkill -u psxita -f 'ps4-wifi-tray-applet\.py' 2>/dev/null || true
-if [ -x /usr/local/sbin/ps4-tray-dock-forbid.sh ]; then
-  /usr/local/sbin/ps4-tray-dock-forbid.sh >>"$HDD/ps4-boot.log" 2>&1 || true
-elif [ -x "$HDD/ps4-tray-dock-forbid.sh" ]; then
-  bash "$HDD/ps4-tray-dock-forbid.sh" >>"$HDD/ps4-boot.log" 2>&1 || true
+if [ -f /usr/local/share/ps4/PS4-TRAY-SHORTCUTS-ONLY ]; then
+  step "skip dock-forbid install (stamp ok)"
+else
+  for _d in /etc/xdg/autostart /home/psxita/.config/autostart /usr/local/bin /usr/local/share/ps4; do
+    [ -e "$_d" ] || [ -d "$_d" ] || mkdir -p "$_d" >/dev/null 2>&1 || true
+  done
+  for pair in "ps4-pasystray.sh:/usr/local/bin/ps4-pasystray" "ps4-nm-applet.sh:/usr/local/bin/ps4-nm-applet"; do
+    src_name=${pair%%:*}
+    dest=${pair##*:}
+    for src in "$HDD/$src_name" /usr/local/share/ps4/$src_name "$(dirname "$0")/$src_name"; do
+      [ -f "$src" ] || continue
+      install -m755 "$src" "$dest"
+      break
+    done
+  done
+  printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-pasystray
+  printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-nm-applet
+  printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-lightshot-tray
+  printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-lan-tray
+  printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-wifi-tray
+  chmod 755 /usr/local/bin/ps4-pasystray /usr/local/bin/ps4-nm-applet \
+    /usr/local/bin/ps4-lightshot-tray /usr/local/bin/ps4-lan-tray /usr/local/bin/ps4-wifi-tray
+  if [ -x /usr/local/sbin/ps4-tray-dock-forbid.sh ]; then
+    /usr/local/sbin/ps4-tray-dock-forbid.sh >>"$HDD/ps4-boot.log" 2>&1 || true
+  elif [ -x "$HDD/ps4-tray-dock-forbid.sh" ]; then
+    bash "$HDD/ps4-tray-dock-forbid.sh" >>"$HDD/ps4-boot.log" 2>&1 || true
+  fi
 fi
 
 # One language (EN/UA) tray only — same rule as pasystray
@@ -364,24 +340,13 @@ fi
 rm -f /etc/systemd/user/ps4-kb-tray-applet.service /etc/xdg/systemd/user/ps4-kb-tray-applet.service 2>/dev/null || true
 # Boot-speed: never wait on user bus (was ~85s). File removal above is enough.
 rm -f /home/psxita/.config/systemd/user/ps4-kb-tray-applet.service 2>/dev/null || true
-for j in /home/psxita/.jwmrc /home/psxita/.jwmrc-*; do
-  [ -f "$j" ] || continue
-  sed -i 's|/usr/local/bin/ps4-kb-tray-applet.py|/usr/local/bin/ps4-kb-tray|g' "$j" 2>/dev/null || true
-  python3 - "$j" <<'PY' 2>/dev/null || true
-import re, sys
-from pathlib import Path
-p = Path(sys.argv[1])
-t = p.read_text(encoding="utf-8", errors="replace")
-t2 = re.sub(
-    r"<!-- PS4-KB-BEGIN -->.*?<!-- PS4-KB-END -->",
-    "<!-- PS4-KB-BEGIN --><!-- tray via ps4-kb-tray (single instance) --><!-- PS4-KB-END -->",
-    t, count=1, flags=re.S,
-)
-if t2 != t:
-    p.write_text(t2, encoding="utf-8")
-PY
-  chown psxita:psxita "$j" 2>/dev/null || true
-done
+# Boot-speed 2026-12-18: do NOT sed/python rewrite every .jwmrc-* here.
+# That broke .jwmrc-uk_UA → failsafe RESTORE + jwm -reload (~90s after WM).
+# Language is Dock StatusIcon; wrappers above are enough. Heal locales cheaply:
+if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
+  /usr/local/sbin/ps4-jwmrc-failsafe.sh check psxita >/dev/null 2>&1 \
+    || /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-boot.log" 2>&1 || true
+fi
 if command -v pgrep >/dev/null 2>&1; then
   _pids=$(pgrep -u psxita -f 'ps4-kb-tray-applet\.py' 2>/dev/null || true)
   _keep=$(printf '%s\n' $_pids | awk 'NR==1{print; exit}')

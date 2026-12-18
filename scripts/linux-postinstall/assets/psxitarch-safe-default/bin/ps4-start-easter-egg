@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/python3 -u /usr/local/bin/ps4-start-easter-egg.py "$@"

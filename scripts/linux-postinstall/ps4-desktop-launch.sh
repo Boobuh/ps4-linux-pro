@@ -259,6 +259,10 @@ start_session_helpers_bg() {
     elif ! pgrep -u "$UID_U" -f 'pcmanfm --desktop' >/dev/null 2>&1; then
       run_as_user pcmanfm --desktop >/tmp/ps4-pcmanfm-desktop.log 2>&1 &
     fi
+    # Fast file+applet heal after jwm (≤10s) — size cache restores corrupt helpers
+    if [ -x /usr/local/sbin/ps4-ui-boot-heal.sh ]; then
+      run_bounded 10 /usr/local/sbin/ps4-ui-boot-heal.sh boot
+    fi
     if pgrep -u "$UID_U" -x jwm >/dev/null 2>&1 \
       && [ -x /usr/local/sbin/ps4-tray-order-lock.sh ]; then
       run_as_user /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once.log 2>&1 &

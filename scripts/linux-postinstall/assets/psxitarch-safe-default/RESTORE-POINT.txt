@@ -1,0 +1,8 @@
+PS4 Linux Pro — golden restore point
+label=golden-desktop-start-tray-datetime
+date=2026-12-18
+covers=Start menu, tray (Fluent shortcuts + language Dock), gothic datetime overlay, desktop icons/wallpaper, Start→PS easter egg
+example=restoration-example-hdmi.png
+restore=sudo /usr/local/sbin/restore-jwm-safe-default-ps4.sh
+restore_alt=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh
+resnapshot=sudo /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh

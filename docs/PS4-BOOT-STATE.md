@@ -77,6 +77,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Consumer Control left as second core pointer | Mouse feels broken / jumpy |
 | USB `authorized` toggle / reckless xHCI unbind on live host | `xhci_aeolia` HC died; KB/mouse gone until **power-hold** |
 | Forever/DXVK `amdgpu_job_timedout` left running | Xorg+jwm still “up” but `xset` hangs → KB/mouse dead; ensure skipped on pgrep-only (2026-12-18) |
+| Forever black client then hard freeze | Window+in-game cursor OK, client black → `ring gfx timeout` / `dxvk-submit`; Gladius often no GPU reset → whole box dead until reboot. Reconfirmed 2026-12-18 post-reboot: `/var/log/ps4-wow-gpu-hang.log` + `gx.log` Dx11 OK on `RADV LIVERPOOL (ACO)` then silence; DXVK log ended after present (IMMEDIATE→FIFO, 5 compiler threads — pre-hardened launch) |
 | Soft `systemctl reboot` when rootfs/`reboot.target` I/O-broken | Access denied / unit error — need power-hold to Orbis |
 | Trust Mac FTP `/data` health alone | Dual-slot lie; heal uses `/user` when present |
 | Boot-time SSH / dropbear / early-ssh | Forbidden (net failsafe + policy) |
@@ -121,7 +122,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 |------|------|--------|
 | A | Mode-bounce recovery (Space+Enter / `ps4-hdmi-mode-bounce.sh`) | **Works** — current SoT |
 | B | Probe `/dev/cec*` + ICC `i2c` + ELD | `scripts/linux-postinstall/ps4-hdmi-cec-probe.sh` |
-| C | Kernel: `ps4_cec` on MN864729 via ICC I2C (same pipeline as `ps4_gbe`) | **Scaffold** — `vendor/ps4-mn864729-cec/`; see `docs/PS4-HDMI-CEC.md` |
+| C | Kernel: `ps4_cec` on MN864729 via ICC I2C (same pipeline as `ps4_gbe`) | **bzImage built** 2026-12-18 (`-neocine-1.1-mts-cec` + `cec-mod/*.ko`) — **not on console yet**; see `docs/PS4-HDMI-CEC.md` |
 | D | Userspace: `cec-ctl` Active Source / Image View On after link-up | Blocked on working C |
 | E | Optional: soft “input changed” heuristics (ELD/monitor_name flip) → bounce | Partial; bounce remains the hard recovery |
 

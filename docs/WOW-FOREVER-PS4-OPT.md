@@ -160,3 +160,27 @@ Success criterion: **outdoor open world ≥30 FPS average**, city best-effort �
 6. [ ] After first playable session: Lightshot + HUD → update `docs/PS4-BOOT-STATE.md` if ≥30 FPS proven
 
 **NEVER-AGAIN:** Battle.net **Play** on this box forces soft-GL → *"Your graphics card is not supported"*. Use **`wow-forever`** / Desktop **WoW Forever** instead.
+
+---
+
+## Black client → hard freeze (2026-12-18, proven)
+
+**Symptom:** Forever window opens, cursor becomes in-game, **client area stays black**, then **whole session freezes** (SSH dies / `xset` hangs / KB-mouse dead).
+
+**Kernel (dmesg):**
+```text
+[drm:amdgpu_job_timedout] *ERROR* ring gfx timeout …
+Process information: process Wow.exe … thread dxvk-submit …
+```
+Wow can stick in `DN` (unkillable). On Gladius, GPU reset often **does not** recover → soft reboot / power-hold.
+
+**Game/DXVK before hang:** `Dx11 Device Create Successful` on `AMD RADV LIVERPOOL (ACO)`; swapchain presents (e.g. 960×540) then first real frames wedge the gfx ring.
+
+**Mitigations in `wow-forever-launch-ps4.sh` (try in order):**
+1. Potato Config: D3D11, `giQuality=0`, compute off, ≤960×540, FIFO present, FPS 30  
+2. `RADV_DEBUG=nodcc,nohiz,nongg,llvm,zerovram` (HiZ/ACO hangs are a known AMD+WoW class)  
+3. `DXVK_FRAME_RATE=30`, `dxvk.numCompilerThreads = 1`, `WINEESYNC=0`  
+4. Wine `explorer /desktop=WoWForever,960x540`  
+5. Longer-term: **patched Mesa** sidecar for Gladius ([rtyker](https://deepwiki.com/rtyker/ps4-linux-baikal/6-graphics-stack-mesa-patching-for-gladiusliverpool-gpu)) — next-boot only  
+
+**Do not** keep relaunching Forever while SSH is refused after a black client — GPU is already wedged.

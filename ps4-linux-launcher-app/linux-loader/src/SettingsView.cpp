@@ -42,7 +42,7 @@ void SettingsView::RebuildMainMenu() {
   m_MainItems.push_back({"Firmware", m_Platform.firmwareLine, SettingKind::Info, false});
 
   std::string vram;
-  Utility::StrSprintf(vram, "%d MB", m_Config.vramMb);
+  Utility::StrSprintf(vram, "%d MB%s", m_Config.vramMb, m_Config.vramMb >= 4096 ? " (max)" : "");
   m_MainItems.push_back({"Loader VRAM", vram, SettingKind::Vram, true});
 
   m_MainItems.push_back({"Kexec payload", m_Config.PayloadProfileLabel(), SettingKind::Payload, true});
@@ -77,7 +77,7 @@ void SettingsView::OpenPicker(SettingKind kind) {
   switch (kind) {
   case SettingKind::Vram:
     m_PickerTitle = "Loader VRAM";
-    m_PickerLabels = {"512 MB", "1024 MB (recommended Baikal Pro)", "2048 MB", "4096 MB"};
+    m_PickerLabels = {"512 MB", "1024 MB (recommended Baikal Pro)", "2048 MB", "4096 MB (max)"};
     for (size_t i = 0; i < m_PickerLabels.size(); i++) {
       const int v[] = {512, 1024, 2048, 4096};
       if (v[i] == m_Config.vramMb) {

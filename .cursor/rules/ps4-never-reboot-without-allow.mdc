@@ -1,0 +1,30 @@
+---
+description: NEVER soft/hard reboot Orbis↔Arch unless the user explicitly allows it that turn
+alwaysApply: true
+---
+
+# NEVER reboot without explicit allow (hard)
+
+**Incident 2026-12-18:** Agent ran `ps4-orbis-reboot.sh` during “upload fresh pkg await for ssh” while the user was still on Arch doing other work. Unauthorized. Never again.
+
+## Required
+
+- **Do not** soft-reboot, hard-reboot, `sysrq`, `reboot`, `ps4-orbis-reboot.sh`, power-hold suggestions, or any Orbis↔Arch transition unless the user **explicitly** says to reboot / soft-reboot / return to Orbis / power-cycle **in that message**.
+- “Upload PKG”, “await SSH”, “FTP down”, “need Orbis”, or implied install cycles are **not** permission to reboot.
+- If GoldHEN FTP is down and PKG upload needs Orbis: **wait / poll / say blocked** — do not reboot to get FTP.
+- If Arch SSH is up: leave the session alone unless the user asks for a live change that does not require reboot.
+
+## Forbidden inferences
+
+| User said | Agent must NOT do |
+|-----------|-------------------|
+| upload pkg / await SSH | soft-reboot to Orbis |
+| FTP down | reboot to bring GoldHEN up |
+| Boot when ready | trigger reboot yourself |
+| “cycle” without “reboot” | call orbis-reboot / sysrq |
+
+## Allowed
+
+- Poll FTP / SSH and report status
+- Build + upload PKG **when FTP is already up**
+- Ask once: “FTP is down — reboot to Orbis when you want the upload?”

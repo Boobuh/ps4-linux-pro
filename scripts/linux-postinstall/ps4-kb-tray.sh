@@ -1,6 +1,6 @@
-#!/bin/bash
-# Single-instance language (EN/UA) tray icon (same pattern as ps4-pasystray).
-# JWM StartupCommand + systemd --user + tray-order-lock must not stack N "EN" icons.
+#!/usr/bin/env bash
+# Single-instance language (EN/UA) StatusIcon for JWM <Dock/>.
+# NEVER install this as ps4-kb-tray-applet.py (same trap as tray-clock).
 set -euo pipefail
 
 uid="$(id -u)"
@@ -8,30 +8,32 @@ bin="${PS4_KB_TRAY_BIN:-/usr/local/bin/ps4-kb-tray-applet.py}"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$uid}"
 mkdir -p "$XDG_RUNTIME_DIR"
 
-if [[ ! -x "$bin" ]]; then
-  exit 0
+[[ -f "$bin" ]] || exit 0
+
+export DISPLAY="${DISPLAY:-:0}"
+# NEVER-AGAIN: empty ~/.Xauthority after reboot breaks Gtk StatusIcon.
+if [[ -n "${XAUTHORITY:-}" ]] && [[ ! -s "${XAUTHORITY}" ]]; then
+  unset XAUTHORITY
+fi
+default_xa="${HOME:-/home/psxita}/.Xauthority"
+if [[ -z "${XAUTHORITY:-}" ]] && [[ -f "$default_xa" ]] && [[ ! -s "$default_xa" ]]; then
+  unset XAUTHORITY
 fi
 
-# Count real python applet PIDs only (never match this shell / ssh command line).
+# Real python applet only (never match this shell / ssh argv).
 alive() {
-  local p cmd
-  for p in /proc/[0-9]*; do
-    [[ -r "$p/cmdline" ]] || continue
-    [[ "$(stat -c %u "$p" 2>/dev/null || echo x)" == "$uid" ]] || continue
-    cmd=$(tr '\0' ' ' <"$p/cmdline" 2>/dev/null || true)
-    case "$cmd" in
-      *python*"ps4-kb-tray-applet.py"*|*"ps4-kb-tray-applet.py"*) return 0 ;;
-    esac
-  done
-  return 1
+  pgrep -u "$uid" -f '/usr/bin/python3 .*/ps4-kb-tray-applet\.py|python3 .*/ps4-kb-tray-applet\.py' >/dev/null 2>&1
 }
 
-# Already have a live tray icon → do nothing.
 if alive; then
   exit 0
 fi
 
-# MUST match applet lock dir — never /tmp vs /run/user (that stacked icons).
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  [[ -S /tmp/.X11-unix/X0 ]] && break
+  sleep 0.4
+done
+
 lock="$XDG_RUNTIME_DIR/ps4-kb-tray.lock"
 exec 9>"$lock"
 if ! flock -n 9; then
@@ -41,4 +43,5 @@ if alive; then
   exit 0
 fi
 
-exec "$bin" "$@"
+trap '' HUP
+exec /usr/bin/python3 -u "$bin" "$@"

@@ -145,17 +145,17 @@ fix_regulatory_link_only() {
 }
 
 schedule_e2fsck_if_needed() {
-  # Only if kernel already reported EXT4/ext2 errors this boot — do not force every heal
-  if dmesg 2>/dev/null | grep -qiE 'EXT4-fs error|EXT2-fs error|ext4.*error'; then
-    echo "-- EXT4 errors seen — schedule e2fsck next initramfs"
+  # Boot-speed: do NOT full-FORCE on soft-reboot unclean (e2fsck_decide already
+  # does journal/full from superblock). Only arm FORCE for real fs error spam.
+  # NEVER-AGAIN: broad 'ext4.*error' + wiping DONE/SKIP made every next boot slow.
+  if dmesg 2>/dev/null | grep -qE 'EXT4-fs error|EXT2-fs error'; then
+    echo "-- EXT[24]-fs error in dmesg — schedule e2fsck FORCE next initramfs"
     echo "scheduled $(date -Is 2>/dev/null || date)" >/ps4hdd/system/boot/ps4-arch-e2fsck-force
-    # Force must win over skip (never-again: skip blocked repair forever)
-    rm -f /ps4hdd/system/boot/ps4-arch-e2fsck-done \
-          /ps4hdd/system/boot/ps4-arch-e2fsck-skip 2>/dev/null || true
     mkdir -p /data/linux/boot 2>/dev/null || true
     echo "scheduled $(date -Is 2>/dev/null || date)" >/data/linux/boot/ps4-arch-e2fsck-force 2>/dev/null || true
+    # Leave DONE/SKIP — e2fsck FORCE path clears them when it actually runs
   else
-    echo "-- no EXT4 errors in dmesg — skip force e2fsck"
+    echo "-- no EXT[24]-fs error in dmesg — skip force e2fsck"
   fi
 }
 
@@ -175,6 +175,16 @@ fix_dual_net_files_only
 fix_regulatory_link_only
 schedule_e2fsck_if_needed
 fix_journal_soft
+
+# Fast UI file heal (tray/Start/desktop helpers) — hard ≤10s, file-size cache.
+# Safe here: restores files only; skips live applets until jwm exists.
+if [[ -x /usr/local/sbin/ps4-ui-boot-heal.sh ]]; then
+  echo "-- ui-boot-heal (≤10s)"
+  timeout 10 /usr/local/sbin/ps4-ui-boot-heal.sh boot || true
+elif [[ -x /ps4hdd/system/boot/ps4-ui-boot-heal.sh ]]; then
+  echo "-- ui-boot-heal from HDD (≤10s)"
+  timeout 10 bash /ps4hdd/system/boot/ps4-ui-boot-heal.sh boot || true
+fi
 
 # Boot-speed: avoid daemon-reload unless units actually changed (file edits above are rare).
 # systemctl daemon-reload 2>/dev/null || true

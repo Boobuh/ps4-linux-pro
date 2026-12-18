@@ -30,7 +30,7 @@ install -d /usr/local/sbin /usr/local/bin /usr/local/share/ps4 \
 install -d "$HDD" "$HDD/tray-icons" "$HDD/file-manager-actions" \
   "$HDD/desktop-ui" 2>/dev/null || true
 install -d "$SAFE_HOME" "$SAFE_HOME/tray-icons" "$SAFE_HOME/file-manager-actions" \
-  "$SAFE_HOME/desktop-ui" 2>/dev/null || true
+  "$SAFE_HOME/desktop-ui" "$SAFE_HOME/bin" 2>/dev/null || true
 
 _inst() {
   local src=$1 dest=$2 mode=${3:-755}
@@ -51,10 +51,27 @@ _inst "$SCRIPT_DIR/ps4-kb-layout.sh" /usr/local/bin/ps4-kb-layout.sh
 _inst "$SCRIPT_DIR/ps4-kb-tray-applet.py" /usr/local/bin/ps4-kb-tray-applet.py
 _inst "$SCRIPT_DIR/ps4-kb-tray.sh" /usr/local/bin/ps4-kb-tray
 _inst "$SCRIPT_DIR/ps4-tray-clock.py" /usr/local/bin/ps4-tray-clock.py
+# Real shell wrapper — never symlink wrap→py (writing the launcher nukes the .py)
+if [[ -f "$SCRIPT_DIR/ps4-tray-clock.sh" ]]; then
+  _inst "$SCRIPT_DIR/ps4-tray-clock.sh" /usr/local/bin/ps4-tray-clock
+else
+  printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 -u /usr/local/bin/ps4-tray-clock.py "$@"' \
+    >/usr/local/bin/ps4-tray-clock
+  chmod 755 /usr/local/bin/ps4-tray-clock
+fi
+_inst "$SCRIPT_DIR/ps4-start-easter-egg.py" /usr/local/bin/ps4-start-easter-egg.py
+if [[ -f "$SCRIPT_DIR/ps4-start-easter-egg.sh" ]]; then
+  _inst "$SCRIPT_DIR/ps4-start-easter-egg.sh" /usr/local/bin/ps4-start-easter-egg
+else
+  printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 -u /usr/local/bin/ps4-start-easter-egg.py "$@"' \
+    >/usr/local/bin/ps4-start-easter-egg
+  chmod 755 /usr/local/bin/ps4-start-easter-egg
+fi
 _inst "$SCRIPT_DIR/ps4-desktop-refresh-ui.sh" /usr/local/sbin/ps4-desktop-refresh-ui.sh
 _inst "$SCRIPT_DIR/enable-desktop-refresh-ui-ps4.sh" /usr/local/sbin/enable-desktop-refresh-ui-ps4.sh
 _inst "$SCRIPT_DIR/enable-desktop-icon-align-ps4.sh" /usr/local/sbin/enable-desktop-icon-align-ps4.sh
 _inst "$SCRIPT_DIR/restore-jwm-safe-default-ps4.sh" /usr/local/sbin/restore-jwm-safe-default-ps4.sh
+_inst "$SCRIPT_DIR/ps4-ui-boot-heal.sh" /usr/local/sbin/ps4-ui-boot-heal.sh
 
 # Normalize live jwmrc to SoT wiring before snapshot
 python3 /usr/local/sbin/ps4-tray-jwmrc-sot.py \
@@ -200,10 +217,12 @@ fi
 # Enrich manifest with desktop coverage
 {
   echo "snapshot=$(date -Is 2>/dev/null || date)"
-  echo "covers=start-menu,tray-sot,tray-icons-fluent,lang-statusicon,gothic-clock-system-locale,desktop-items,pcmanfm,libfm,fm-actions-align,fm-actions-refresh-ui"
+  echo "covers=start-menu,tray-sot,tray-icons-fluent,lang-statusicon,gothic-clock-system-locale,start-easter-egg,desktop-items,pcmanfm,libfm,fm-actions-align,fm-actions-refresh-ui,ui-boot-heal"
   echo "golden=2026-12-18"
+  echo "label=golden-desktop-start-tray-datetime"
   echo "tray_icons=Segoe Fluent (MIT) via assets/tray + apply-fluent-tray-icons-ps4.sh"
-  echo "clock=Yeseva One 21; weekday/month from /etc/locale.conf (lang-config)"
+  echo "clock=Yeseva One 21 overlay ps4-tray-clock; weekday/month from /etc/locale.conf (lang-config)"
+  echo "start_egg=ps4-start-easter-egg X11 Map/Unmap PS logo while root menu open"
   echo "tray_opacity=1.0"
   echo "desktop_sort=none"
   echo "refresh_ui=DES-EMA ps4-refresh-ui.desktop → ps4-desktop-refresh-ui.sh"
@@ -213,25 +232,42 @@ fi
 } | tee "$SAFE_HOME/TRAY-SAFE-MANIFEST.txt" | tee "$HDD/TRAY-SAFE-MANIFEST.txt" >/dev/null 2>&1 \
   || cat >"$SAFE_HOME/TRAY-SAFE-MANIFEST.txt"
 
+# Freeze helper binaries into SAFE_HOME/bin (restore can reinstall without repo)
+for b in \
+  ps4-tray-clock.py ps4-tray-clock ps4-kb-tray-applet.py ps4-kb-tray \
+  ps4-kb-layout.sh ps4-start-easter-egg.py ps4-start-easter-egg \
+  ps4-tray-shortcut.sh ps4-tray-order-lock.sh ps4-tray-jwmrc-sot.py \
+  ps4-tray-normalize-shortcut-icons.py ps4-desktop-refresh-ui.sh \
+  restore-jwm-safe-default-ps4.sh ps4-jwmrc-failsafe.sh ps4-ui-boot-heal.sh
+do
+  for d in /usr/local/bin /usr/local/sbin; do
+    [[ -f "$d/$b" ]] || continue
+    cp -f "$d/$b" "$SAFE_HOME/bin/$b"
+    cp -f "$d/$b" "$HDD/$b" 2>/dev/null || true
+    break
+  done
+done
+
 # Repo asset tree (when shared/dev is mounted on console)
 if [[ -d "$REPO_ASSET" ]]; then
   cp -a "$H/.jwmrc" "$REPO_ASSET/jwmrc-default.xml"
   cp -a /usr/local/share/ps4/ps4-tray.conf "$REPO_ASSET/ps4-tray.conf" 2>/dev/null || true
   cp -f "$SAFE_HOME/TRAY-SAFE-MANIFEST.txt" "$REPO_ASSET/TRAY-SAFE-MANIFEST.txt"
-  mkdir -p "$REPO_ASSET/tray-icons" "$REPO_ASSET/desktop-ui" "$REPO_ASSET/file-manager-actions"
+  mkdir -p "$REPO_ASSET/tray-icons" "$REPO_ASSET/desktop-ui" "$REPO_ASSET/file-manager-actions" "$REPO_ASSET/bin"
   cp -a "$SAFE_HOME/tray-icons/." "$REPO_ASSET/tray-icons/" 2>/dev/null || true
   cp -a "$SAFE_HOME/desktop-ui/." "$REPO_ASSET/desktop-ui/" 2>/dev/null || true
   cp -a "$SAFE_HOME/file-manager-actions/." "$REPO_ASSET/file-manager-actions/" 2>/dev/null || true
+  cp -a "$SAFE_HOME/bin/." "$REPO_ASSET/bin/" 2>/dev/null || true
 fi
 
 cp -f /usr/local/sbin/ps4-jwmrc-failsafe.sh "$HDD/" 2>/dev/null || true
 cp -f /usr/local/share/ps4/ps4-tray.conf "$HDD/" 2>/dev/null || true
 for b in ps4-kb-layout.sh ps4-kb-tray ps4-kb-tray-applet.py ps4-tray-shortcut.sh \
-         ps4-tray-order-lock.sh ps4-tray-jwmrc-sot.py ps4-tray-clock.py \
+         ps4-tray-order-lock.sh ps4-tray-jwmrc-sot.py ps4-tray-clock.py ps4-tray-clock \
          ps4-start-easter-egg.py ps4-start-easter-egg \
          ps4-desktop-refresh-ui.sh enable-desktop-refresh-ui-ps4.sh \
          enable-desktop-icon-align-ps4.sh restore-jwm-safe-default-ps4.sh \
-         ps4-tray-normalize-shortcut-icons.py; do
+         ps4-tray-normalize-shortcut-icons.py ps4-ui-boot-heal.sh; do
   [[ -e /usr/local/bin/$b ]] && cp -f "/usr/local/bin/$b" "$HDD/" 2>/dev/null || true
   [[ -e /usr/local/sbin/$b ]] && cp -f "/usr/local/sbin/$b" "$HDD/" 2>/dev/null || true
 done
@@ -239,8 +275,8 @@ _inst "$0" /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh
 cp -f /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh "$HDD/" 2>/dev/null || true
 chown -R "$U:$U" "$SAFE_HOME" 2>/dev/null || true
 
-echo "OK — golden desktop+Start+tray frozen everywhere."
-echo "  safe:  $SAFE_HOME/"
+echo "OK — golden desktop+Start+tray+datetime frozen everywhere."
+echo "  safe:  $SAFE_HOME/ (.jwmrc tray-icons desktop-ui bin/)"
 echo "  hdd:   $HDD/{jwmrc-safe-default.xml,tray-icons,desktop-ui,file-manager-actions}"
 echo "  share: /usr/local/share/ps4-linux-pro/"
 echo "Restore: sudo ps4-jwmrc-failsafe.sh   OR   sudo restore-jwm-safe-default-ps4.sh"
