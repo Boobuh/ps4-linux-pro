@@ -76,6 +76,23 @@ else
   err "desktop-ensure missing single-probe, 3-strike miss threshold, or final overload fail-safe"
 fi
 
+# desktop-launch must NEVER unbind the framebuffer console (echo 0 → vtcon*/bind).
+# Unbinding fbcon causes the kernel to rebind dummy console → Xorg dies with
+# "VT_ACTIVATE failed: Input/output error" (NEVER-AGAIN 2026-12-18).
+if grep -qE "frame buffer.*echo 0 >.*bind" "$LAUNCH"; then
+  err "ps4-desktop-launch.sh unbinds framebuffer console (causes Xorg VT_ACTIVATE EIO)"
+else
+  pass "desktop-launch keeps framebuffer console bound (no VT_ACTIVATE EIO)"
+fi
+OVERLAY_LAUNCH="$REPO/downloads/ps4-linux-baikal/overlays/bin/ps4-desktop-launch.sh"
+if [[ -f "$OVERLAY_LAUNCH" ]]; then
+  if grep -qE "frame buffer.*echo 0 >.*bind" "$OVERLAY_LAUNCH"; then
+    err "overlays/bin/ps4-desktop-launch.sh still unbinds framebuffer console"
+  else
+    pass "overlays/bin/ps4-desktop-launch.sh keeps framebuffer console bound"
+  fi
+fi
+
 # ---------------------------------------------------------------------------
 # 2) Behavioral unit tests (isolated tmpdir with mocked system commands)
 # ---------------------------------------------------------------------------
@@ -301,6 +318,30 @@ if bash -c "source '$TMP/ens_load.sh'; machine_overloaded"; then
   pass "unit: desktop-ensure machine_overloaded(unreadable) = fail-safe true"
 else
   err "unit: desktop-ensure machine_overloaded(unreadable) did not fail safe"
+fi
+
+# Test 14: desktop-launch release_console_for_x() binds framebuffer=1 and dummy=0
+python3 - "$LAUNCH" "$TMP/launch_vt.sh" <<'PY'
+import pathlib, re, sys
+src = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+m = re.search(r"^release_console_for_x\(\) \{.*?^\}", src, flags=re.M | re.S)
+if not m:
+    raise SystemExit("could not extract release_console_for_x() from desktop-launch")
+pathlib.Path(sys.argv[2]).write_text(m.group(0) + "\n", encoding="utf-8")
+PY
+mkdir -p "$TMP/vt/vtcon0" "$TMP/vt/vtcon1" "$TMP/fb0"
+echo "(S) dummy device" >"$TMP/vt/vtcon0/name"
+echo "1" >"$TMP/vt/vtcon0/bind"
+echo "(M) frame buffer device" >"$TMP/vt/vtcon1/name"
+echo "0" >"$TMP/vt/vtcon1/bind"
+echo "1" >"$TMP/fb0/blank"
+sed "s|/sys/class/vtconsole|$TMP/vt|g; s|/sys/class/graphics/fb0|$TMP/fb0|g" \
+  "$TMP/launch_vt.sh" >"$TMP/launch_vt_iso.sh"
+bash -c "chvt() { :; }; source '$TMP/launch_vt_iso.sh'; release_console_for_x"
+if [[ "$(cat "$TMP/vt/vtcon0/bind")" == "0" && "$(cat "$TMP/vt/vtcon1/bind")" == "1" && "$(cat "$TMP/fb0/blank")" == "0" ]]; then
+  pass "unit: release_console_for_x sets dummy=0, framebuffer=1, fb0/blank=0"
+else
+  err "unit: release_console_for_x produced dummy=$(cat "$TMP/vt/vtcon0/bind") fb=$(cat "$TMP/vt/vtcon1/bind") blank=$(cat "$TMP/fb0/blank")"
 fi
 
 if [[ "$fail" -ne 0 ]]; then

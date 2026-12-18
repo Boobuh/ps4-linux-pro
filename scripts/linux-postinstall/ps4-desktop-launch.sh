@@ -389,16 +389,38 @@ done
 # Boot-speed: brief reap only (was sleep 1 → ~1s every launch)
 sleep 0.2
 
-# Dummy off; release fbcon so root X can take DRM master
-for v in /sys/class/vtconsole/vtcon*; do
-  [ -e "$v/name" ] || continue
-  case "$(cat "$v/name" 2>/dev/null)" in
-    *dummy*) echo 0 >"$v/bind" 2>/dev/null || true ;;
-    *'frame buffer'*) echo 0 >"$v/bind" 2>/dev/null || true ;;
-  esac
-done
-echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
-chvt 1 2>/dev/null || true
+# NEVER-AGAIN 2026-12-18: unbinding the framebuffer console makes the kernel
+# rebind the dummy console. X then dies with
+# "VT_ACTIVATE failed: Input/output error" and the desktop never stays up.
+# Keep the real framebuffer bound. Only the dummy console is turned off.
+release_console_for_x() {
+  local v name
+  for v in /sys/class/vtconsole/vtcon*; do
+    [ -e "$v/name" ] || continue
+    name=$(cat "$v/name" 2>/dev/null || true)
+    case "$name" in
+      *dummy*) echo 0 >"$v/bind" 2>/dev/null || true ;;
+      *'frame buffer'*) echo 1 >"$v/bind" 2>/dev/null || true ;;
+    esac
+  done
+  echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
+  chvt 1 2>/dev/null || true
+}
+# If X fails to open the VT, put the real framebuffer back and keep dummy off
+# so the next launch is not stuck on a dead console.
+restore_text_console() {
+  local v name
+  for v in /sys/class/vtconsole/vtcon*; do
+    [ -e "$v/name" ] || continue
+    name=$(cat "$v/name" 2>/dev/null || true)
+    case "$name" in
+      *dummy*) echo 0 >"$v/bind" 2>/dev/null || true ;;
+      *'frame buffer'*) echo 1 >"$v/bind" 2>/dev/null || true ;;
+    esac
+  done
+  chvt 1 2>/dev/null || true
+}
+release_console_for_x
 
 rm -f /run/user/1000/ps4-startx-attempted /tmp/ps4-startx-attempted-1000 2>/dev/null || true
 rm -f /tmp/.X0-lock /tmp/.X1-lock /tmp/.X11-unix/X0 /tmp/.X11-unix/X1 2>/dev/null || true
@@ -416,6 +438,9 @@ fi
 step "starting root Xorg ${XDISP} vt1"
 # CLOEXEC before fork so Xorg cannot pin the launch lock
 lock_cloexec
+# Dummy can rebind in the gap after the earlier release. Drop it again
+# immediately before X opens vt1.
+release_console_for_x
 # NEVER-AGAIN (2026-12-18): auto-preloading libllvm_oldctor.so into Xorg wedged Xorg
 # (xset q hang → desktop-ensure 60s kill/relaunch loop on 3 consecutive boots).
 # Keep strictly opt-in via /ps4hdd/system/boot/ps4-want-llvm-oldctor-xorg.
@@ -442,15 +467,21 @@ for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
       XDISP=:1
       XSOCK=X1
       rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true
+      release_console_for_x
       env LD_PRELOAD="$XORG_LD_PRELOAD" "$XBIN" "$XDISP" vt1 -nolisten tcp -logfile /tmp/Xorg.ps4.log >/tmp/Xorg.ps4.out 2>&1 &
       XPID=$!
       continue
     fi
+    restore_text_console
     exit 1
   fi
   sleep 1
 done
-[ "$ok" = 1 ] || { step "Xorg socket timeout"; exit 1; }
+if [ "$ok" != 1 ]; then
+  step "Xorg socket timeout"
+  restore_text_console
+  exit 1
+fi
 chmod a+rw /tmp/.X11-unix/"$XSOCK" 2>/dev/null || true
 echo "$XDISP" >/run/ps4-x11-display 2>/dev/null || true
 step "Xorg up pid=$XPID display=$XDISP"

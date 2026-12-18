@@ -79,7 +79,8 @@ for _hf in \
   ps4-desktop-pre.sh ps4-desktop-polish.sh ps4-desktop-polish.service \
   ps4-desktop-prep.service heal-boot-warnings-ps4.sh ps4-jwmrc-failsafe.sh \
   ps4-ui-boot-heal.sh \
-  ps4-boot-failsafe.sh ps4-desktop-ensure.sh
+  ps4-boot-failsafe.sh ps4-desktop-ensure.sh \
+  ps4-desktop-launch.sh ps4-x-input-watchdog.sh
 do
   # Prefer the newer readable copy. /ps4hdd can return EIO on new dirents
   # while /data/linux/boot still accepts the upload (2026-12-18).

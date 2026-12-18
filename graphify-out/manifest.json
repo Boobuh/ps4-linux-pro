@@ -892,9 +892,9 @@
     "semantic_hash": "3a91d306f8f15ab5108b5242cc73d8de"
   },
   "scripts/linux-postinstall/fix-jwm-console-ps4.sh": {
-    "mtime": 1797581447.5043693,
-    "seen": 1797581468.640633,
-    "ast_hash": "670243d6dd93f66ab5a7b0b4f4c41ec9",
+    "mtime": 1797594110.733927,
+    "seen": 1797595530.561103,
+    "ast_hash": "322152a83f4115908dee9bba0dfba8b4",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/fix-psxita-permissions-ps4.sh": {
@@ -1138,9 +1138,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-launch.sh": {
-    "mtime": 1797589757.8253903,
-    "seen": 1797589782.986719,
-    "ast_hash": "cdca47c4e66bee41c763ea26c3e8a34a",
+    "mtime": 1797594976.3262749,
+    "seen": 1797595530.5611498,
+    "ast_hash": "7cf2b548484922ff4e4803f4bb68ce06",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-mark-success.sh": {
@@ -1150,9 +1150,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-pre.sh": {
-    "mtime": 1797590930.004108,
-    "seen": 1797591401.795895,
-    "ast_hash": "077df49c4f0c3c05c9fbfdce6117b793",
+    "mtime": 1797595510.7642457,
+    "seen": 1797595530.561153,
+    "ast_hash": "0559f24d5de5574802aa8bf970ca277a",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-start.sh": {
@@ -1474,9 +1474,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/restore-jwm-start-menu-ps4.sh": {
-    "mtime": 1797545812.7195027,
-    "seen": 1797545878.8999648,
-    "ast_hash": "4ebbcbfcbca9f62bd1c841b37f08c5ee",
+    "mtime": 1797594110.0336301,
+    "seen": 1797595530.5612211,
+    "ast_hash": "c1c2136990084841f4af6b0336806573",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/restore-psxitarch-ui-stock-ps4.sh": {
@@ -2836,9 +2836,9 @@
     "semantic_hash": ""
   },
   "scripts/check-x-input-watchdog-no-boot-reboot.sh": {
-    "mtime": 1797593111.690236,
-    "seen": 1797593120.145092,
-    "ast_hash": "4a38b1c3076bf984a2295b0b95d87bac",
+    "mtime": 1797595519.8817852,
+    "seen": 1797595530.561036,
+    "ast_hash": "ee3ad8f3caac65c58a27e6cac88e3515",
     "semantic_hash": ""
   },
   "scripts/check-boot-speed-skip.sh": {
