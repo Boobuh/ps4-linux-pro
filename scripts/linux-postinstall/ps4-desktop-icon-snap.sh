@@ -43,9 +43,10 @@ mkdir -p "$CFGDIR" "/run/user/$UID_U" 2>/dev/null || true
 # PCManFM x,y = icon top-left. Place at cell top (no vertical center pad) so
 # drop lands where the pointer aimed — NEVER-AGAIN: oy=(ch-ih)/2 pulled icons
 # below the cursor after every snap.
-# 2026-12-18: tightened 152×140 → 120×112 (still clears 48px icon + 2-line label).
-CELL_W=120
-CELL_H=112
+# 2026-12-18: tightened 152×140 → 120×112; then half the lattice → 240×224
+# (twice fewer invisible snap cells each axis; still clears 48px icon + label).
+CELL_W=240
+CELL_H=224
 ICON_W=64
 ICON_H=96
 MARGIN_L=12

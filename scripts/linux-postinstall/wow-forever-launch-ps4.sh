@@ -40,18 +40,31 @@ _mesa_lib=
 [[ -f "$MESA_PS4/lib64/libvulkan_radeon.so" ]] && _mesa_lib=$MESA_PS4/lib64
 [[ -f "$MESA_PS4/lib/libvulkan_radeon.so" ]] && _mesa_lib=$MESA_PS4/lib
 if [[ -n "$_mesa_lib" ]]; then
-  # Private Ubuntu Mesa tree for Wow only (system /usr/lib/dri is broken when
-  # llvm11-libs overwrote llvm-libs-git). Keep LLVM/edit next to lib64 — never
-  # for Xorg. ICD path must match libvulkan under $_mesa_lib.
-  export LD_LIBRARY_PATH="${_mesa_lib}:${LD_LIBRARY_PATH:-}"
-  if [[ -d "$_mesa_lib/dri" ]]; then
-    export LIBGL_DRIVERS_PATH="$_mesa_lib/dri"
-  fi
+  # Vulkan-only sidecar path. Putting full Ubuntu lib64 (libGL/libEGL + dri) on
+  # LD_LIBRARY_PATH breaks winex11 EGL (DRI2 auth / eglChooseConfig → no window,
+  # SEH assert spin). Keep system GL/EGL for wine; only RADV + its deps for DXVK.
+  _vk_only="${XDG_RUNTIME_DIR:-/tmp}/mesa-ps4-vk-only"
+  mkdir -p "$_vk_only"
+  # Absolute ICD already points at $_mesa_lib/libvulkan_radeon.so — still stage
+  # LLVM/drm/edit next to a short path so loader finds them without GL/EGL.
+  for _base in libvulkan_radeon.so libLLVM-11.so libLLVM-11.so.1 \
+      libdrm.so.2 libdrm_amdgpu.so.1 libedit.so.2; do
+    [[ -e "$_mesa_lib/$_base" ]] && ln -sfn "$_mesa_lib/$_base" "$_vk_only/$_base"
+  done
+  # Also symlink any mesa-ps4 deps named by ldd (still under sidecar only).
+  while read -r _dep; do
+    [[ -n "$_dep" && -f "$_dep" ]] || continue
+    case "$_dep" in
+      "$_mesa_lib"/*) ln -sfn "$_dep" "$_vk_only/$(basename "$_dep")" ;;
+    esac
+  done < <(ldd "$_mesa_lib/libvulkan_radeon.so" 2>/dev/null | awk '/=> \// {print $3}')
+  export LD_LIBRARY_PATH="${_vk_only}:${LD_LIBRARY_PATH:-}"
+  unset LIBGL_DRIVERS_PATH MESA_LOADER_DRIVER_OVERRIDE
   if [[ -f "$MESA_PS4/share/vulkan/icd.d/radeon_icd.x86_64.json" ]]; then
     export VK_ICD_FILENAMES="$MESA_PS4/share/vulkan/icd.d/radeon_icd.x86_64.json"
   fi
-  echo "mesa-sidecar=$MESA_PS4 lib=$_mesa_lib dri=${LIBGL_DRIVERS_PATH:-}"
-  unset _mesa_lib
+  echo "mesa-sidecar=$MESA_PS4 vk-only=$_vk_only (no sidecar GL/EGL)"
+  unset _mesa_lib _vk_only _base _dep
 fi
 # Prefer RADV ICD over llvmpipe
 export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/radeon_icd.x86_64.json}"

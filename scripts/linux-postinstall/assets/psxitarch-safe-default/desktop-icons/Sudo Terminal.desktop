@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Sudo Terminal
+Comment=Root Xfce Terminal (passwordless sudo)
+Exec=/usr/local/bin/ps4-sudo-terminal
+Icon=org.xfce.terminal
+Terminal=false
+Type=Application
+Categories=System;TerminalEmulator;
+Keywords=root;sudo;shell;console;
+StartupNotify=true

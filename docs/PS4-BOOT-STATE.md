@@ -30,6 +30,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | MN864729 CQ RO via `/dev/icc` | 2026-12-18: userspace CQ READ proves IRQ page `0x10` (f0f match); CQ `0x80` ≠ SMBus `@0x3d` CEC map; **no kick**; dumps `tmp/ps4-cec-cq-ro-probe.txt` + clean-boot reconfirm |
 | CEC clean-Boot soft session | 2026-12-18 ~09:52: `tx_mode=0` → `/dev/cec0`; CQ RO OK; phys `1.0.0.0`; D=0; Lightshot OK — full log in `docs/PS4-HDMI-CEC.md` Experiment log |
 | CEC TX map offline hunt | 2026-12-18: f0f/psdevwiki/EMC blobs/GitHub — **no published kick**; next = Orbis UART/`hdmiw` or I2C sniff (`docs/PS4-HDMI-CEC.md` Offline TX map hunt) |
+| DualShock BT mic / chat audio | **Goal** 2026-12-18: learn Orbis pad BT mic path → implement on Arch — `docs/PS4-DUALSHOCK-BT-MIC.md` (not done yet) |
 | Orbis soft-reboot via `/tmp` helper | 2026-12-18: sick `loop0` → rootfs `ps4-orbis-reboot.sh` EIO; **scp → `/tmp` + `sudo bash`** → sysrq `b` → Orbis (user-confirmed) |
 | `/ps4hdd` full RW | Explicit `rw` mount + `ps4-ensure-ps4hdd-rw.sh`; overwrite-existing on dirty UFS CG (2026-12-17) |
 | Bootargs without legacy cgroup cmdline | PKG path; no `unified_cgroup_hierarchy=0` |
@@ -43,7 +44,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Full JWM start menu (apps tree) | `ps4-jwm-xdgmenu` wrapper (DISPLAY + `&` escape); favorites + categories; stock bare `xdgmenumaker` was disabled by `fix-jwm-console` (2026-12-16) |
 | Desktop LMB/RMB vs Start menu | Main `RootMenu onroot="8"` + tray `root:8` / Alt+F1; LMB/RMB go to pcmanfm (`show_wm_menu=0`) — not JWM (2026-12-16) |
 | Align Icons H/V + to grid | Desktop **RMB** submenu via libfm DES-EMA (`~/.local/share/file-manager/actions/ps4-align-icons-*.desktop`) + Start menu; `show_wm_menu=0` kept (2026-12-16) |
-| Desktop invisible snap grid | `ps4-desktop-icon-snap` lattice **120×112**, tol±2px; **pitch change preserves x/y** (no mass remlayout); drag-settle snaps only (2026-12-18) |
+| Desktop invisible snap grid | `ps4-desktop-icon-snap` lattice **240×224** (half density vs 120×112), tol±2px; **pitch change preserves x/y** (no mass remlayout); drag-settle snaps only (2026-12-18) |
 | Refresh UI keeps icon x/y | RMB Refresh soft-recycles pcmanfm only; suppresses snap; re-asserts `sort=none` after pcmanfm stomps `mtime` (2026-12-18 Lightshot) |
 | Never `jwm -restart` from enable-align | That exited jwm with no respawn → Start+tray gone; enable script is USR1-only; Lightshot gate rule added (2026-12-16) |
 | HDMI DPMS stay-on (safe) | `ps4-display-stay-on.service` — keeps DPMS off; never `xrandr --off` (2026-12-16) |

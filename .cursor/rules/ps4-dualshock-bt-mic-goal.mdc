@@ -1,0 +1,20 @@
+---
+description: Goal — Orbis DualShock BT mic/chat audio → Arch
+alwaysApply: true
+---
+
+# DualShock Bluetooth mic (goal)
+
+**Goal (2026-12-18):** Investigate how **Orbis** handles **DualShock/DualSense Bluetooth mic + chat audio**, then implement the same class of path on **Arch** (Baikal Pro).
+
+Canonical notes: **`docs/PS4-DUALSHOCK-BT-MIC.md`**.
+
+## Discipline
+
+- Orbis / Torus / BlueZ RE **first** — do not thrash PipeWire profiles as a substitute for that map.
+- Keep tray **shortcuts-only**; do not kill `blueman-applet` DBus backend.
+- Pairing/HID remains `ps4-dualshock-fix.sh` / `docs/PS4-BLUETOOTH-TRAY.md`.
+
+## Not done yet
+
+Arch does not yet claim pad BT headset/mic. Treat as open product work alongside CEC TX.

@@ -28,6 +28,10 @@ bash scripts/linux-postinstall/fix-bluetooth-ps4.sh psxita
 
 That script now enforces: daemon on, applet DBus backend **without** Dock tray, **one** working clock-side TrayButton + menu entry.
 
+## Goal: DualShock BT mic / chat audio
+
+**Open (2026-12-18):** Investigate Orbis pad Bluetooth mic + chat audio, then port to Arch — see **`docs/PS4-DUALSHOCK-BT-MIC.md`**. Pairing/HID below is necessary but not sufficient for headset/mic.
+
 ## DualShock 4 / DualSense icons + names
 
 Sony advertises both as **Wireless Controller**. We set Alias from Modalias and teach blueman to use dedicated **light** icons (readable on Papirus-Dark / blueman):

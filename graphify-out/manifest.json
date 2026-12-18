@@ -1126,9 +1126,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-icon-snap.sh": {
-    "mtime": 1797574408.276688,
-    "seen": 1797574542.631236,
-    "ast_hash": "b8a5ba7ddba7362c94b8df881e261fb6",
+    "mtime": 1797581812.4596112,
+    "seen": 1797581842.961277,
+    "ast_hash": "41f0bfb48f8a723989b71837e7bddeb0",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-icons-failsafe.sh": {
@@ -1948,9 +1948,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BLUETOOTH-TRAY.md": {
-    "mtime": 1797548018.554865,
-    "seen": 1797548059.865312,
-    "ast_hash": "94d7abef7dfcf0553616dee0ecda9aad",
+    "mtime": 1797581912.45153,
+    "seen": 1797582050.287457,
+    "ast_hash": "1d1a715c9941ca38e0052f73d007c590",
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-LOGS.md": {
@@ -1960,9 +1960,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-STATE.md": {
-    "mtime": 1797580542.7240684,
-    "seen": 1797580576.291893,
-    "ast_hash": "4aabc142a104185befe9f98b527c2fb8",
+    "mtime": 1797581913.6580155,
+    "seen": 1797582050.28746,
+    "ast_hash": "e556a9f8ee3eff017908754a33f67701",
     "semantic_hash": ""
   },
   "docs/PS4-HOMEBREW-LOADER-PATTERNS.md": {
@@ -2392,9 +2392,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-launch-ps4.sh": {
-    "mtime": 1797579243.285986,
-    "seen": 1797579276.1695309,
-    "ast_hash": "1337d155b24d3db20bee59372e22a200",
+    "mtime": 1797581941.5375087,
+    "seen": 1797582050.287387,
+    "ast_hash": "fcb9bc0c7bc79bd1d3516c40a39ce92b",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-potato-config.sh": {
@@ -2728,9 +2728,9 @@
     "semantic_hash": ""
   },
   "scripts/check-desktop-refresh-no-move.sh": {
-    "mtime": 1797575093.7654133,
-    "seen": 1797575166.909328,
-    "ast_hash": "d89dd37668fc2c7cdb2f3acc31689c2e",
+    "mtime": 1797581816.712637,
+    "seen": 1797581842.961154,
+    "ast_hash": "1428a717b03845a2bd624f8b0fa109c3",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-cec-tx-fill-probe.sh": {
@@ -2797,6 +2797,18 @@
     "mtime": 1797581495.875011,
     "seen": 1797581521.946122,
     "ast_hash": "e01a57d70145093e9d2782c8dfb12ef5",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/enable-sudo-terminal-ps4.sh": {
+    "mtime": 1797582090.391282,
+    "seen": 1797582111.794654,
+    "ast_hash": "75f145b16645377734fbdf2a18418b36",
+    "semantic_hash": ""
+  },
+  "docs/PS4-DUALSHOCK-BT-MIC.md": {
+    "mtime": 1797581908.938442,
+    "seen": 1797582050.287462,
+    "ast_hash": "7708a6d66379657b8d046f6af0f24123",
     "semantic_hash": ""
   }
 }

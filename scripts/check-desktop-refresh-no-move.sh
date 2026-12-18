@@ -49,7 +49,7 @@ PCMAN="$REPO/scripts/linux-postinstall/assets/psxitarch-safe-default/desktop-ui/
 need "$SNAP" 'preserve_xy|cell_geom_changed_preserve_xy' 'snap has preserve_xy on cell pitch change'
 need "$SNAP" 'snap_suppressed' 'snap honors Refresh suppress stamp'
 need "$SNAP" 'ps4-desktop-snap-suppress' 'snap suppress path is /run/.../ps4-desktop-snap-suppress'
-need "$SNAP" 'CELL_W=120' 'snap denser lattice CELL_W=120'
+need "$SNAP" 'CELL_W=240' 'snap coarser lattice CELL_W=240 (half density vs 120)'
 need "$SNAP" 'SNAP_TOL=2' 'snap tight deadband SNAP_TOL=2'
 # cell_geom alone must not set screen_changed remount
 if grep -q 'screen_changed = force or cell_geom_changed' "$SNAP"; then
@@ -172,7 +172,7 @@ icons = {
     "trash:///": (1732, 756),
 }
 old_cw, old_ch = 152, 140
-new_cw, new_ch = 120, 112
+new_cw, new_ch = 240, 224
 ml, mt, iw = 12, 56, 64
 # simulate preserve_xy: recompute cells only
 newcells = {}
