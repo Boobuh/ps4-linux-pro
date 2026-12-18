@@ -475,10 +475,19 @@ if [ -f "$HDD/ps4-want-llvm-oldctor-xorg" ] && [ -f /usr/local/lib/libllvm_oldct
   XORG_LD_PRELOAD="/usr/local/lib/libllvm_oldctor.so${XORG_LD_PRELOAD:+:$XORG_LD_PRELOAD}"
   step "Xorg LD_PRELOAD libllvm_oldctor.so (opt-in)"
 fi
-nohup env LD_PRELOAD="$XORG_LD_PRELOAD" "$XBIN" "$XDISP" vt1 -nolisten tcp -logfile /tmp/Xorg.ps4.log >/tmp/Xorg.ps4.out 2>&1 </dev/null &
-XPID=$!
-disown $XPID 2>/dev/null || true
-echo -500 >"/proc/$XPID/oom_score_adj" 2>/dev/null || true
+# Detach Xorg from any calling SSH session / pty / process group so closing SSH
+# or exiting a oneshot service can NEVER SIGHUP/kill Xorg (NEVER-AGAIN 2026-12-18).
+spawn_xorg_detached() {
+  if command -v setsid >/dev/null 2>&1; then
+    setsid nohup env LD_PRELOAD="$XORG_LD_PRELOAD" "$XBIN" "$XDISP" vt1 -nolisten tcp -logfile /tmp/Xorg.ps4.log >/tmp/Xorg.ps4.out 2>&1 </dev/null &
+  else
+    nohup env LD_PRELOAD="$XORG_LD_PRELOAD" "$XBIN" "$XDISP" vt1 -nolisten tcp -logfile /tmp/Xorg.ps4.log >/tmp/Xorg.ps4.out 2>&1 </dev/null &
+  fi
+  XPID=$!
+  disown "$XPID" 2>/dev/null || true
+  echo -500 >"/proc/$XPID/oom_score_adj" 2>/dev/null || true
+}
+spawn_xorg_detached
 ok=0
 for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
   if [ -S /tmp/.X11-unix/"$XSOCK" ] && kill -0 "$XPID" 2>/dev/null; then
@@ -495,10 +504,7 @@ for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
       XSOCK=X1
       rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true
       release_console_for_x
-      nohup env LD_PRELOAD="$XORG_LD_PRELOAD" "$XBIN" "$XDISP" vt1 -nolisten tcp -logfile /tmp/Xorg.ps4.log >/tmp/Xorg.ps4.out 2>&1 </dev/null &
-      XPID=$!
-      disown $XPID 2>/dev/null || true
-      echo -500 >"/proc/$XPID/oom_score_adj" 2>/dev/null || true
+      spawn_xorg_detached
       continue
     fi
     restore_text_console

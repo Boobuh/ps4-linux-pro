@@ -101,11 +101,26 @@ else
 fi
 
 if grep -q 'xorg_reuse_responsive' "$LAUNCH" \
-  && grep -q 'oom_score_adj' "$LAUNCH" \
-  && grep -q 'nohup env LD_PRELOAD=' "$LAUNCH"; then
-  pass "desktop-launch reuses live responsive Xorg and protects Xorg with nohup + oom_score_adj=-500"
+  && grep -q 'spawn_xorg_detached' "$LAUNCH" \
+  && grep -q 'setsid nohup' "$LAUNCH" \
+  && grep -q 'oom_score_adj' "$LAUNCH"; then
+  pass "desktop-launch reuses live Xorg and detaches new Xorg via setsid+nohup+oom_score_adj=-500"
 else
-  err "desktop-launch missing live-Xorg reuse, nohup, or oom_score_adj=-500 protection"
+  err "desktop-launch missing live-Xorg reuse, setsid+nohup detachment, or oom_score_adj=-500"
+fi
+
+# Systemd units that launch Xorg must use KillMode=process, and ensure timer must auto-restore forever
+for u in ps4-desktop-prep.service ps4-desktop-ensure.service; do
+  if grep -q '^KillMode=process' "$REPO/scripts/linux-postinstall/$u"; then
+    pass "$u has KillMode=process (systemd will not kill Xorg on unit exit)"
+  else
+    err "$u missing KillMode=process"
+  fi
+done
+if grep -q '^OnUnitInactiveSec=' "$REPO/scripts/linux-postinstall/ps4-desktop-ensure.timer"; then
+  pass "ps4-desktop-ensure.timer has OnUnitInactiveSec= (continuous auto-restore if Xorg dies)"
+else
+  err "ps4-desktop-ensure.timer missing OnUnitInactiveSec= continuous restore"
 fi
 
 # ---------------------------------------------------------------------------
