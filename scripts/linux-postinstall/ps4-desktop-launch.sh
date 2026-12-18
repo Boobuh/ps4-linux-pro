@@ -318,6 +318,29 @@ start_session_helpers_bg() {
 # Compat name for any external callers
 start_session_helpers() { start_session_helpers_bg; }
 
+# Language StatusIcon must be up with the first painted desktop (NEVER wait for timer).
+# Call after jwm is alive, before SUCCESS — Dock must exist for Gtk StatusIcon.
+start_language_tray_now() {
+  local i
+  [ -x /usr/local/bin/ps4-kb-tray ] || return 0
+  if pgrep -u "$UID_U" -f 'ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
+    step "language tray already running"
+    return 0
+  fi
+  step "starting language tray (EN/UA) before SUCCESS"
+  # Close ensure.lock fd if inherited; kb-tray uses fd 8 for its own flock.
+  ( exec 9>&-; run_as_user /usr/local/bin/ps4-kb-tray ) </dev/null >/tmp/ps4-kb-tray.log 2>&1 &
+  disown $! 2>/dev/null || true
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    if pgrep -u "$UID_U" -f 'ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
+      step "language tray up"
+      return 0
+    fi
+    sleep 0.3
+  done
+  step "WARN language tray not yet visible — ensure/order-lock will retry"
+}
+
 XBIN=/usr/lib/Xorg
 for c in /usr/lib/Xorg /usr/lib/xorg/Xorg /usr/libexec/Xorg; do
   [ -x "$c" ] || continue
@@ -353,6 +376,7 @@ if [ -n "$_have_x" ] \
   stop_getty getty@tty2.service
   stop_getty getty@tty3.service
   chvt 1 2>/dev/null || true
+  start_language_tray_now
   start_session_helpers
   step "already have X+WM — SUCCESS (seat + session helpers)"
   printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
@@ -580,6 +604,7 @@ lock_release
 # Wait for WM then attach desktop icons / BT / nm
 for _i in 1 2 3 4 5 6 7 8 9 10; do
   if pgrep -x jwm >/dev/null 2>&1 || pgrep -x mate-session >/dev/null 2>&1; then
+    start_language_tray_now
     start_session_helpers
     printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
     printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
@@ -608,6 +633,7 @@ if [ "$WM" = mate-session ] && [ -x /usr/bin/jwm ]; then
   disown $! 2>/dev/null || true
   for _i in 1 2 3 4 5 6 7 8 9 10; do
     if pgrep -x jwm >/dev/null 2>&1; then
+      start_language_tray_now
       start_session_helpers
       printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
       printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true

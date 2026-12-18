@@ -35,8 +35,11 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
 done
 
 lock="$XDG_RUNTIME_DIR/ps4-kb-tray.lock"
-exec 9>"$lock"
-if ! flock -n 9; then
+# NEVER-AGAIN 2026-12-18: desktop-ensure holds flock on fd 9 (/run/ps4-desktop-ensure.lock).
+# Using fd 9 here stole ensure's lock → "another ensure in progress — skip" forever and
+# language StatusIcon never got restarted after Dock races. Keep kb-tray on fd 8.
+exec 8>"$lock"
+if ! flock -n 8; then
   exit 0
 fi
 if alive; then
