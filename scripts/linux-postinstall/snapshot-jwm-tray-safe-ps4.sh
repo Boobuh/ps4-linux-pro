@@ -180,6 +180,36 @@ for n in "${ICON_NAMES[@]}"; do
     [[ -f "$d/$n" ]] && src="$d/$n" && break
   done
   [[ -n "$src" ]] || continue
+  # NEVER-AGAIN: refuse to freeze crushed EN/UA into golden (FILL-normalize leftovers)
+  case "$n" in
+    ps4-kb-tray-en.png|ps4-kb-tray-ua.png|ps4-kb-tray.png|ps4-lang-tray.png)
+      sz=$(wc -c <"$src" | tr -d ' ')
+      if [[ "$sz" -lt 600 ]]; then
+        echo "WARN: skip freeze tiny language glyph $src (${sz}B)" >&2
+        continue
+      fi
+      if ! python3 - "$src" <<'PY' 2>/dev/null
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGBA")
+xs = ys = []
+xs, ys = [], []
+for y in range(im.height):
+    for x in range(im.width):
+        r, g, b, a = im.getpixel((x, y))
+        if a > 40 and r + g + b > 180:
+            xs.append(x); ys.append(y)
+if not xs:
+    raise SystemExit(1)
+bh = max(ys) - min(ys) + 1
+raise SystemExit(0 if bh >= 18 else 1)
+PY
+      then
+        echo "WARN: skip freeze crushed language glyph $src" >&2
+        continue
+      fi
+      ;;
+  esac
   cp -f "$src" "$SAFE_HOME/tray-icons/$n"
   cp -f "$src" "$HDD/tray-icons/$n" 2>/dev/null || true
   install -m644 "$src" "/usr/local/share/ps4-linux-pro/tray-icons/$n" 2>/dev/null || \

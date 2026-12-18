@@ -20,16 +20,8 @@ done
 umask 022
 mount -o remount,rw,errors=continue / 2>/dev/null || true
 
-for m in mwifiex_pcie mwifiex cfg80211 mac80211; do
-  modprobe "$m" 2>/dev/null || true
-done
-
-systemctl enable NetworkManager.service 2>/dev/null || true
-systemctl start NetworkManager.service 2>/dev/null || true
-# Unit disable for next boots only — NEVER --now / mask / pkill
-systemctl disable dhcpcd.service 2>/dev/null || true
-
 install_unit() {
+  local do_reload=${1:-1}
   install -d /usr/local/sbin /etc/systemd/system /etc/systemd/system/multi-user.target.wants
   DEST=/usr/local/sbin/enable-dual-net-ps4.sh
   SELF=$(readlink -f "$0" 2>/dev/null || echo "$0")
@@ -49,7 +41,7 @@ Before=ps4-early-ssh.service sshd.service
 Type=oneshot
 ExecStart=/usr/bin/sudo -n /usr/local/sbin/enable-dual-net-ps4.sh
 RemainAfterExit=yes
-TimeoutStartSec=90
+TimeoutStartSec=45
 SuccessExitStatus=0 1
 [Install]
 WantedBy=multi-user.target
@@ -57,19 +49,37 @@ EOF
   # NEVER-AGAIN: umask 000 → world-writable unit → PID1 HDMI spam
   chmod 644 /etc/systemd/system/ps4-dual-net.service 2>/dev/null || true
   ln -sf ../ps4-dual-net.service /etc/systemd/system/multi-user.target.wants/ps4-dual-net.service
-  systemctl daemon-reload 2>/dev/null || true
-  systemctl enable ps4-dual-net.service 2>/dev/null || true
+  if [[ "$do_reload" == "1" ]]; then
+    systemctl daemon-reload 2>/dev/null || true
+    systemctl enable ps4-dual-net.service 2>/dev/null || true
+  fi
 }
 
-install_unit
-
-# Already online (e.g. SSH session) — do NOT touch live NM profiles
-if command -v ps4_net_online_guard >/dev/null 2>&1 && ps4_net_online_guard; then
-  echo "FAILSAFE: global IPv4 present — skip live nmcli; unit files only"
+# Boot-speed: already online → no modprobe / NM start / daemon-reload / nmcli.
+_ps4_dual_net_online() {
+  if command -v ps4_net_online_guard >/dev/null 2>&1 && ps4_net_online_guard; then
+    return 0
+  fi
+  ip -4 -o addr show scope global 2>/dev/null | grep -q .
+}
+if _ps4_dual_net_online; then
+  echo "FAILSAFE: global IPv4 present — unit files only (skip NM start/reload)"
+  install_unit 0
   ip -4 -br addr 2>/dev/null || true
   echo "=== enable-dual-net done (failsafe online) ==="
   exit 0
 fi
+
+for m in mwifiex_pcie mwifiex cfg80211 mac80211; do
+  modprobe "$m" 2>/dev/null || true
+done
+
+systemctl enable NetworkManager.service 2>/dev/null || true
+systemctl start NetworkManager.service 2>/dev/null || true
+# Unit disable for next boots only — NEVER --now / mask / pkill
+systemctl disable dhcpcd.service 2>/dev/null || true
+
+install_unit 1
 
 nmcli networking on 2>/dev/null || true
 nmcli radio wifi on 2>/dev/null || true

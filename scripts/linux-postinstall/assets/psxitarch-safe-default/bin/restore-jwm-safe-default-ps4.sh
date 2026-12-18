@@ -273,7 +273,8 @@ if [[ "$RESTART_JWM" == "1" ]]; then
     bash -c 'pkill -f ps4-tray-order-lock 2>/dev/null || true; sleep 0.3;
       nohup /usr/local/sbin/ps4-tray-order-lock.sh watch >/tmp/ps4-tray-order-lock.log 2>&1 &
       pgrep -f ps4-kb-tray-applet >/dev/null || nohup /usr/local/bin/ps4-kb-tray >/dev/null 2>&1 &
-      pgrep -f ps4-tray-clock >/dev/null || nohup /usr/local/bin/ps4-tray-clock >/dev/null 2>&1 &
+      # ALWAYS invoke clock wrapper — it kills IsUnmapped zombies (NEVER-AGAIN 2026-12-18)
+      nohup /usr/local/bin/ps4-tray-clock >/dev/null 2>&1 &
       pgrep -f ps4-start-easter-egg >/dev/null || nohup /usr/local/bin/ps4-start-easter-egg >/dev/null 2>&1 &
       /usr/local/bin/ps4-kb-layout.sh apply-default >/dev/null 2>&1 || true
       /usr/local/sbin/ps4-tray-order-lock.sh once >/dev/null 2>&1 || true' || true

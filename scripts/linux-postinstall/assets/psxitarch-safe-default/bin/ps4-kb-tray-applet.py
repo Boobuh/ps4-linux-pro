@@ -101,10 +101,10 @@ class KbTray(Gtk.StatusIcon):
         return True
 
     def _apply_icon(self, path: str | None) -> None:
-        # NEVER-AGAIN: do NOT pad via Pixbuf.fill+copy_area — that shredded
-        # EN/UA letterforms after reboot. Assets are already 48×48 crisp glyphs;
-        # load at size and set. size-changed still forces 48 so Dock can't
-        # stretch into a vertical glitch bar.
+        # NEVER-AGAIN: do NOT pad via transparent Pixbuf canvas composite —
+        # that shredded EN/UA letterforms after reboot. Assets are already
+        # 48×48 crisp glyphs; load at size and set. size-changed still forces
+        # 48 so Dock can't stretch into a vertical glitch bar.
         try:
             if path:
                 from gi.repository import GdkPixbuf

@@ -39,6 +39,8 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Full JWM start menu (apps tree) | `ps4-jwm-xdgmenu` wrapper (DISPLAY + `&` escape); favorites + categories; stock bare `xdgmenumaker` was disabled by `fix-jwm-console` (2026-12-16) |
 | Desktop LMB/RMB vs Start menu | Main `RootMenu onroot="8"` + tray `root:8` / Alt+F1; LMB/RMB go to pcmanfm (`show_wm_menu=0`) — not JWM (2026-12-16) |
 | Align Icons H/V + to grid | Desktop **RMB** submenu via libfm DES-EMA (`~/.local/share/file-manager/actions/ps4-align-icons-*.desktop`) + Start menu; `show_wm_menu=0` kept (2026-12-16) |
+| Desktop invisible snap grid | `ps4-desktop-icon-snap` lattice **120×112**, tol±2px; **pitch change preserves x/y** (no mass remlayout); drag-settle snaps only (2026-12-18) |
+| Refresh UI keeps icon x/y | RMB Refresh soft-recycles pcmanfm only; suppresses snap; re-asserts `sort=none` after pcmanfm stomps `mtime` (2026-12-18 Lightshot) |
 | Never `jwm -restart` from enable-align | That exited jwm with no respawn → Start+tray gone; enable script is USR1-only; Lightshot gate rule added (2026-12-16) |
 | HDMI DPMS stay-on (safe) | `ps4-display-stay-on.service` — keeps DPMS off; never `xrandr --off` (2026-12-16) |
 | HDMI Bravia soft-first heal | `ps4-hdmi-bravia-heal.service` — soft unblank on Monitor Off/Bad; then **720p↔1080p mode bounce** (not HPD); old 10Hz guard stays masked (2026-12-18) |
@@ -52,6 +54,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Tray icons = shortcuts | Locked tray is JWM `TrayButton` + `ps4-tray-shortcut.sh` — not Dock StatusIcon processes; no multi-attempt embed (2026-12-17) |
 | Tray Fluent + gothic clock + EN Dock | Segoe Fluent shortcut PNGs; mid-tray `ps4-tray-clock` (Yeseva One 21, locale from `/etc/locale.conf`); language StatusIcon re-embeds after jwm restart. Golden freeze `assets/psxitarch-safe-default/` + `restoration-example-hdmi.png` (2026-12-18 Lightshot) |
 | Correct time + seconds | `Europe/Kyiv` + `systemd-timesyncd` (pool.ntp.org / Cloudflare); overlay clock `%A %d %B %Y %H:%M:%S` (2026-12-18) |
+| Clock viewable ≠ pgrep | Mid-tray datetime must be X `IsViewable` (≥200×24). Unmapped zombie PID held flock → empty Spacer while golden heal said OK. `ensure_tray_clock` / wrapper / desktop-ensure restart unmapped; `check-tray-clock-viewable.sh` (2026-12-18 Lightshot after forced-unmap heal) |
 | Fast desktop-prep (stamp-skip) | `ps4-boot-opt.sh` + `run_once` enables; early X/jwm launch; `ntpdate` **masked**, `NetworkManager-wait-online` **disabled**; stamps under `/ps4hdd/system/boot/ps4-enable-stamps/` (2026-12-16) |
 | Wine runners on disk | `~/Games/runners/wine-11.23-staging-amd64` + Wine-GE tree present (install path for Windows apps) |
 | **Battle.net launcher under Wine** | 2026-12-17 Lightshot: full UI (WoW Forever / Play / friends). Needs `wine explorer /desktop=BattleNet,…`, `ps4-run-heavy` **nice/ionice fallback** (user systemd scope fails), soft-GL (`GALLIUM_DRIVER=llvmpipe`). Cold start can look blank ~30–60s while CEF GPU process AVs then falls back |

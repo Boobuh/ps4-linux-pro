@@ -580,8 +580,13 @@ case "$CMD" in
       fi
       restore_all
     else
-      # Keep saved default in sync with known-good live menu+tray
-      snapshot_good >/dev/null || true
+      # Boot-speed: skip re-snapshot every boot when live already matches saved default
+      if [[ -f "$H/.jwmrc" && -f "$SAFE_HOME/.jwmrc" ]] \
+        && cmp -s "$H/.jwmrc" "$SAFE_HOME/.jwmrc" 2>/dev/null; then
+        :
+      else
+        snapshot_good >/dev/null || true
+      fi
     fi
     ;;
 esac

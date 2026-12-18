@@ -1,0 +1,30 @@
+---
+description: Mid-tray datetime must be X-viewable, not just pgrep-alive
+alwaysApply: true
+---
+
+# PS4 tray clock — viewable, not pgrep (NEVER-AGAIN)
+
+Incident **2026-12-18**: mid-tray datetime string missing after reboot while golden
+heal / order-lock thought the clock was fine. `ps4-tray-clock` PID was alive,
+held the flock, window **`IsUnmapped`**. Lightshot showed empty Spacer.
+
+## Required
+
+- `ensure_tray_clock` / wrapper / desktop-ensure / restore must prove a
+  **mapped** `ps4-tray-clock` window (≥200×24) — not `pgrep` alone.
+- If PID exists but unmapped → **kill**, clear `/run/user/$uid/ps4-tray-clock.lock`, restart.
+- Clock itself polls `_ensure_mapped` (show/present/keep_above).
+- Golden SAFE copies under `assets/psxitarch-safe-default/bin/` stay in sync.
+- After clock/tray ensure changes: Lightshot before/after (`ps4-lightshot-before-after.mdc`).
+
+## Forbidden
+
+- Early-return on `pgrep … ps4-tray-clock` without a viewable/X check
+- Claiming “datetime OK” from process list alone
+
+## Check
+
+```bash
+bash scripts/check-tray-clock-viewable.sh
+```

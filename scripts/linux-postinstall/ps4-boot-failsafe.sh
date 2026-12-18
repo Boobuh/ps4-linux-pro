@@ -278,7 +278,13 @@ cmd_boot() {
 
   # Mark this attempt; if we crash before success, next boot repairs
   health_set BOOTING
-  [[ -x /usr/local/sbin/ps4-xorg-log-prep.sh ]] && run_sh /usr/local/sbin/ps4-xorg-log-prep.sh || true
+  # Boot-speed: xorg-log-prep → fix-permissions every boot was ~tens of seconds.
+  # After a proven SUCCESS, desktop-pre already grants perms — skip here.
+  if [[ "$prev" != "SUCCESS" ]]; then
+    [[ -x /usr/local/sbin/ps4-xorg-log-prep.sh ]] && run_sh /usr/local/sbin/ps4-xorg-log-prep.sh || true
+  else
+    echo "skip xorg-log-prep (previous health=SUCCESS)"
+  fi
 }
 
 cmd_success() {

@@ -170,6 +170,34 @@ ensure_kb_tray() {
 
 # Isolated mid-tray clock (own window — must NOT be JWM <Clock>)
 # NEVER-AGAIN: wrapper must stay a bash script; .py must be real Python (≥1KB).
+# NEVER-AGAIN 2026-12-18: pgrep-only "OK" left a zombie with window IsUnmapped
+# after reboot → datetime missing while golden heal thought clock was fine.
+tray_clock_viewable() {
+  # Returns 0 if a mapped ps4-tray-clock window ≥200px wide exists on :0
+  runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
+    python3 - <<'PY' 2>/dev/null
+from Xlib import display, X
+try:
+    d = display.Display()
+    for ch in d.screen().root.query_tree().children:
+        try:
+            name = ch.get_wm_name() or ""
+        except Exception:
+            continue
+        if name != "ps4-tray-clock":
+            continue
+        a = ch.get_attributes()
+        g = ch.get_geometry()
+        if a.map_state == X.IsViewable and g.width >= 200 and g.height >= 24:
+            raise SystemExit(0)
+    raise SystemExit(1)
+except SystemExit as e:
+    raise
+except Exception:
+    raise SystemExit(1)
+PY
+}
+
 ensure_tray_clock() {
   local py=/usr/local/bin/ps4-tray-clock.py
   local wrap=/usr/local/bin/ps4-tray-clock
@@ -181,15 +209,25 @@ ensure_tray_clock() {
   [[ -f "$py" ]] || return 0
   [[ -x "$wrap" || -x "$py" ]] || return 0
   if pgrep -u "$uid" -f 'python.*ps4-tray-clock\.py' >/dev/null 2>&1; then
-    return 0
+    if tray_clock_viewable; then
+      return 0
+    fi
+    log "ensure_tray_clock: process up but window unmapped — restart"
+    pkill -u "$uid" -f 'python.*ps4-tray-clock\.py' 2>/dev/null || true
+    rm -f "/run/user/$uid/ps4-tray-clock.lock" 2>/dev/null || true
+    sleep 0.3
   fi
   # Redirect as $U — root>>user log trips set -e and skips start.
   # 9>&- : never inherit once/watch flock (python held lock forever → once busy)
+  # Locale: datetime weekday/month from system language (not keyboard EN/UA).
   runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
     HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
     bash -c 'nohup /usr/local/bin/ps4-tray-clock >>/tmp/ps4-tray-clock.log 2>&1 &' 9>&-
-  sleep 0.4
+  sleep 0.5
+  if ! tray_clock_viewable; then
+    log "ensure_tray_clock: WARN still not viewable after start"
+  fi
 }
 
 # Start mushroom → PS logo while root menu open (overlay; survives empty Xauthority)

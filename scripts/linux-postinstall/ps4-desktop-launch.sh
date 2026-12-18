@@ -68,13 +68,20 @@ run_bounded() {
 }
 
 stop_getty() {
+  # NEVER-AGAIN 2026-12-18: timeout 15 × 3 gettys ≈ 34–45s pre-X wall.
+  # Inactive → return; else short stop + kill-force (seat0 reclaim must be fast).
   local u=$1
   systemctl unmask "$u" 2>/dev/null || true
-  if command -v timeout >/dev/null 2>&1; then
-    timeout 15 systemctl stop "$u" 2>/dev/null || true
-  else
-    systemctl stop "$u" 2>/dev/null || true
+  if systemctl is-active --quiet "$u" 2>/dev/null; then
+    if command -v timeout >/dev/null 2>&1; then
+      timeout 2 systemctl stop "$u" 2>/dev/null || true
+      timeout 1 systemctl kill -s SIGKILL "$u" 2>/dev/null || true
+    else
+      systemctl stop "$u" 2>/dev/null || true
+    fi
   fi
+  # Drop wants symlink noise without waiting on dbus
+  rm -f "/etc/systemd/system/getty.target.wants/${u}" 2>/dev/null || true
 }
 
 # User session env so GTK/dconf/blueman/pcmanfm work under runuser from root.
@@ -351,7 +358,8 @@ for p in $(pidof xinit 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
 for p in $(pidof pcmanfm nm-applet blueman-applet blueman-tray pasystray jwm mate-session mate-panel 2>/dev/null); do
   kill -9 "$p" 2>/dev/null || true
 done
-sleep 1
+# Boot-speed: brief reap only (was sleep 1 → ~1s every launch)
+sleep 0.2
 
 # Dummy off; release fbcon so root X can take DRM master
 for v in /sys/class/vtconsole/vtcon*; do

@@ -63,15 +63,29 @@ if [ -n "${_sh_src:-}" ]; then
     || cp -f "$_sh_src" /usr/local/sbin/ps4-shutdown-with-splash.sh
   chmod 755 /usr/local/sbin/ps4-shutdown-with-splash.sh 2>/dev/null || true
   cp -f /usr/local/sbin/ps4-shutdown-with-splash.sh "$HDD/ps4-shutdown-with-splash.sh" 2>/dev/null || true
+  # Boot-speed: only sed profiles that still call bare sudo reboot/poweroff
+  _need_wire=0
   for _j in /home/psxita/.jwmrc /home/psxita/.jwmrc-en_US /home/psxita/.jwmrc-uk_UA; do
     [ -f "$_j" ] || continue
-    grep -q 'sudo reboot\|sudo poweroff' "$_j" 2>/dev/null || continue
-    sed -i \
-      -e 's|sudo reboot|/usr/local/sbin/ps4-shutdown-with-splash.sh reboot|g' \
-      -e 's|sudo poweroff|/usr/local/sbin/ps4-shutdown-with-splash.sh poweroff|g' \
-      "$_j" 2>/dev/null || true
+    if grep -qE 'sudo (reboot|poweroff)' "$_j" 2>/dev/null \
+      && ! grep -q 'ps4-shutdown-with-splash.sh' "$_j" 2>/dev/null; then
+      _need_wire=1
+      break
+    fi
   done
-  unset _j
+  if [ "$_need_wire" -eq 1 ]; then
+    for _j in /home/psxita/.jwmrc /home/psxita/.jwmrc-en_US /home/psxita/.jwmrc-uk_UA; do
+      [ -f "$_j" ] || continue
+      grep -qE 'sudo (reboot|poweroff)' "$_j" 2>/dev/null || continue
+      sed -i \
+        -e 's|sudo reboot|/usr/local/sbin/ps4-shutdown-with-splash.sh reboot|g' \
+        -e 's|sudo poweroff|/usr/local/sbin/ps4-shutdown-with-splash.sh poweroff|g' \
+        "$_j" 2>/dev/null || true
+    done
+  else
+    step "skip shutdown splash jwmrc wire (already wired)"
+  fi
+  unset _j _need_wire
 fi
 unset _cand _sh_src
 

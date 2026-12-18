@@ -31,27 +31,32 @@ CFGDIR="$H/.config/pcmanfm/default"
 ITEMS="$CFGDIR/desktop-items-0.conf"
 GRIDSTATE="$CFGDIR/ps4-desktop-grid.state"
 BUSY="/run/user/$UID_U/ps4-desktop-icon-drag.busy"
+# Refresh UI / soft recycle sets this epoch — skip snap until then (NEVER-AGAIN 2026-12-18).
+SUPPRESS="/run/user/$UID_U/ps4-desktop-snap-suppress"
 LOCK="/run/user/$UID_U/ps4-desktop-icon-snap.lock"
 PIDF="/run/user/$UID_U/ps4-desktop-icon-snap.pid"
 LOG=/tmp/ps4-desktop-icon-snap.log
 mkdir -p "$CFGDIR" "/run/user/$UID_U" 2>/dev/null || true
 : >>"$LOG" 2>/dev/null || true
 
-# Grid: wide/tall enough for 48px icon + 2-line label (Windows-like spacing).
+# Grid: invisible snap lattice under desktop icons (stricter = denser cells).
 # PCManFM x,y = icon top-left. Place at cell top (no vertical center pad) so
 # drop lands where the pointer aimed — NEVER-AGAIN: oy=(ch-ih)/2 pulled icons
 # below the cursor after every snap.
-CELL_W=152
-CELL_H=140
+# 2026-12-18: tightened 152×140 → 120×112 (still clears 48px icon + 2-line label).
+CELL_W=120
+CELL_H=112
 ICON_W=64
 ICON_H=96
-MARGIN_L=16
+MARGIN_L=12
 MARGIN_T=16
-MARGIN_R=16
-MARGIN_B=48   # room for 2-line labels near bottom edge
+MARGIN_R=12
+MARGIN_B=40   # room for 2-line labels near bottom edge
 # After drag release / conf write — wait this long with idle pointer + stable mtime
 SETTLE_MS=700
 POLL_MS=200
+# Already-on-cell deadband (px). Stricter → smaller drift before re-snap.
+SNAP_TOL=2
 
 log() { echo "icon-snap: $*" >>"$LOG" 2>/dev/null || true; echo "icon-snap: $*" >&2; }
 
@@ -97,6 +102,7 @@ PY
 }
 
 # Kill sort=mtime (and friends) that reshuffle icons after reboot/refresh.
+# Only rewrite when needed — avoid mtime bumps that re-enter snap.
 ensure_manual_sort() {
   [[ -f "$ITEMS" ]] || return 0
   python3 - "$ITEMS" <<'PY'
@@ -129,10 +135,24 @@ if changed:
 PY
 }
 
+snap_suppressed() {
+  # Refresh UI stamps an epoch (seconds); ignore snap until that time.
+  [[ -f "$SUPPRESS" ]] || return 1
+  local until now
+  until=$(cat "$SUPPRESS" 2>/dev/null || echo 0)
+  now=$(date +%s 2>/dev/null || echo 0)
+  [[ "$until" =~ ^[0-9]+$ ]] || return 1
+  [[ "$now" -lt "$until" ]]
+}
+
 # Snap + persist cells. Exit 10 if ITEMS rewritten; 0 unchanged; 11 deferred (busy).
 snap_conf() {
   screen_size
   ensure_manual_sort
+  if snap_suppressed; then
+    log "snap suppressed (Refresh UI / soft recycle) — leave icon x/y alone"
+    return 0
+  fi
   if pointer_busy; then
     touch "$BUSY" 2>/dev/null || true
     return 11
@@ -140,13 +160,14 @@ snap_conf() {
   rm -f "$BUSY" 2>/dev/null || true
   FORCE_REMAP="${FORCE_REMAP:-0}"
   python3 - "$ITEMS" "$GRIDSTATE" "$CELL_W" "$CELL_H" "$ICON_W" "$ICON_H" \
-    "$MARGIN_L" "$MARGIN_T" "$MARGIN_R" "$MARGIN_B" "$W" "$HGT" "$FORCE_REMAP" <<'PY'
+    "$MARGIN_L" "$MARGIN_T" "$MARGIN_R" "$MARGIN_B" "$W" "$HGT" "$FORCE_REMAP" \
+    "$SNAP_TOL" <<'PY'
 import json, os, re, sys, time
 (
-    path, state_path, cw, ch, iw, ih, ml, mt, mr, mb, sw, sh, force
-) = sys.argv[1:14]
-cw, ch, iw, ih, ml, mt, mr, mb, sw, sh = map(
-    int, (cw, ch, iw, ih, ml, mt, mr, mb, sw, sh)
+    path, state_path, cw, ch, iw, ih, ml, mt, mr, mb, sw, sh, force, snap_tol
+) = sys.argv[1:15]
+cw, ch, iw, ih, ml, mt, mr, mb, sw, sh, snap_tol = map(
+    int, (cw, ch, iw, ih, ml, mt, mr, mb, sw, sh, snap_tol)
 )
 force = force == "1"
 if not os.path.isfile(path):
@@ -207,9 +228,13 @@ except Exception:
     old_cw, old_ch = 0, 0
 cells_saved = state.get("cells") if isinstance(state.get("cells"), dict) else {}
 cell_geom_changed = (old_cw, old_ch) != (cw, ch) and old_cw and old_ch
-screen_changed = force or cell_geom_changed or (
+# Screen resolution change may remount saved cells → pixels. Cell-*pitch* change
+# alone must NEVER mass-rewrite x/y (NEVER-AGAIN 2026-12-18: denser 120×112
+# yanked the bottom row up; Refresh UI then showed the rewrite).
+screen_res_changed = bool(
     old_sw and old_sh and (old_sw != sw or old_sh != sh)
 )
+screen_changed = force or screen_res_changed
 
 icons = []
 for name, kv, _body in blocks:
@@ -224,6 +249,33 @@ for name, kv, _body in blocks:
     icons.append((name, x, y))
 
 if not icons:
+    sys.exit(0)
+
+# Pitch/constants changed: bookkeep new cell map from current pixels, leave x/y.
+if cell_geom_changed and not force:
+    newcells = {}
+    for name, x, y in icons:
+        c, r = xy_to_cell(x, y)
+        newcells[name] = [c, r]
+    state_out = {
+        "screen": [sw, sh],
+        "cells": newcells,
+        "cell": [cw, ch],
+        "icon": [iw, ih],
+        "margin": [ml, mt, mr, mb],
+        "ts": int(time.time()),
+        "note": "cell_geom_changed_preserve_xy",
+    }
+    tmp_s = state_path + ".tmp"
+    with open(tmp_s, "w", encoding="utf-8") as f:
+        json.dump(state_out, f, indent=0, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp_s, state_path)
+    print(
+        f"preserve_xy cell_geom {old_cw}x{old_ch}->{cw}x{ch} "
+        f"icons={len(icons)} (no desktop-items rewrite)",
+        flush=True,
+    )
     sys.exit(0)
 
 occupied = {}
@@ -257,8 +309,7 @@ for name, x, y in icons:
     sc = None
     # Saved cells only if grid geometry unchanged (same cell size)
     if (
-        not cell_geom_changed
-        and name in cells_saved
+        name in cells_saved
         and isinstance(cells_saved[name], (list, tuple))
         and len(cells_saved[name]) >= 2
     ):
@@ -277,13 +328,13 @@ def _ord_key(t):
 ordered.sort(key=_ord_key)
 
 for _prio, name, x, y, sc in ordered:
-    if screen_changed and sc is not None and not cell_geom_changed:
+    if screen_changed and sc is not None:
         prefer = clamp_cell(sc[0], sc[1])
     else:
         prefer = xy_to_cell(x, y)
         gx, gy = cell_to_xy(*prefer)
-        # Already centered on this cell (±6px) and free → keep
-        if abs(gx - x) <= 6 and abs(gy - y) <= 6 and prefer not in occupied:
+        # Already on this cell (tight deadband) and free → keep
+        if abs(gx - x) <= snap_tol and abs(gy - y) <= snap_tol and prefer not in occupied:
             pass
     cell = take_cell(prefer, name)
     nx, ny = cell_to_xy(*cell)
@@ -397,7 +448,7 @@ do_status() {
   screen_size
   echo "items=$ITEMS"
   echo "gridstate=$GRIDSTATE"
-  echo "grid=${CELL_W}x${CELL_H} icon=${ICON_W}x${ICON_H} margins=L$MARGIN_L,T$MARGIN_T screen=${W}x${HGT} centered=1"
+  echo "grid=${CELL_W}x${CELL_H} icon=${ICON_W}x${ICON_H} tol=${SNAP_TOL} margins=L$MARGIN_L,T$MARGIN_T screen=${W}x${HGT} centered=1"
   if [[ -f "$GRIDSTATE" ]]; then
     echo "--- grid state ---"
     cat "$GRIDSTATE"
@@ -450,12 +501,21 @@ do_watch() {
     m=$(stat -c %Y "$ITEMS" 2>/dev/null || echo 0)
     if [[ "$m" != "$last" ]]; then
       last=$m
+      if snap_suppressed; then
+        # Refresh UI / soft recycle touched conf — do not rearrange icons
+        need_snap=0
+        continue
+      fi
       need_snap=1
       stable_ms=$(date +%s%3N 2>/dev/null || date +%s)
       continue
     fi
 
     [[ "$need_snap" -eq 1 ]] || continue
+    if snap_suppressed; then
+      need_snap=0
+      continue
+    fi
 
     # Settle: conf stable + pointer idle
     settle_wait

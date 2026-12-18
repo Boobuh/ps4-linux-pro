@@ -3,23 +3,23 @@
 **Rule:** never reboot to gather logs — FTP/SSH only (`ps4-never-reboot-without-allow.mdc`)  
 **Canvas:** `ps4-boot-speed-map.canvas.tsx`
 
-## Verdict — four snapshots (2026-12-18)
+## Verdict — snapshots (2026-12-18)
 
-| Metric | Baseline | Boot A | Boot B | **Boot C (SSH)** |
-|--------|----------|--------|--------|------------------|
-| **`systemd-analyze` total** | **10m 55s** | — | — | **6m 19s** (−42%) |
-| kernel / userspace | 5m15 + 5m39 | — | — | **2m59 + 3m19** |
-| graphical.target (userspace) | ~5m+ | — | — | **~2m 0s** |
-| WM usable (mono) | ~450s | ~225s | ~264s | **~261s** |
-| Prep exit (mono) | ~652s | ~231s | ~273s | **~271s** |
-| Prep begin (init) | ~348s | ~126s | ~209s | **~209s** |
-| Polish span | inside prep | ~128s | **~48s** | **~104s** (RESTORE again) |
-| dock-forbid on critical path | ~30s | ~30s | ~30s | **~0.1s skip** |
-| jwmrc RESTORE+reload | yes | yes | **none** | **yes (~62s)** — main BAD |
-| Health end | BOOTING | SUCCESS | SUCCESS | SUCCESS |
-| e2fsck-force | stale | cleared | re-armed | **kept — real EXT4-fs errors** |
+| Metric | Baseline | Boot C | **Boot E (live SSH)** |
+|--------|----------|--------|------------------------|
+| **`systemd-analyze` total** | **10m 55s** | **6m 19s** | **3m 29s** (−68% vs baseline) |
+| kernel / userspace | 5m15 + 5m39 | 2m59 + 3m19 | **57s + 2m32s** |
+| graphical.target (userspace) | ~5m+ | ~2m 0s | **~2m 1s** |
+| WM usable (mono) | ~450s | ~261s | **~148s** (X+jwm SUCCESS) |
+| Prep exit (mono) | ~652s | ~271s | **~156s** (done early) |
+| Prep begin (mono) | — | ~209s | **~94s** |
+| Polish span (async) | — | ~104s RESTORE | **~47s** (HEAL, no full RESTORE) |
+| dock-forbid | ~30s | ~0.1s skip | **skip** |
+| NM-wait-online | ~32s | next-boot mask | **masked** (gone from blame) |
+| Health end | — | SUCCESS | **SUCCESS** |
+| Init Arch→e2fsck | ~150s gap | ~150s gap | **~23s** (journal e2fsck ~1s) |
 
-**Headline:** wall-clock boot **11 min → 6.3 min**. Usable WM still ~4.3 min mono. Biggest remaining walls: **~150s init before mount** (24→174s dmesg), **polish RESTORE**, **ext2 inconsistency**.
+**Headline:** **11 min → 3.5 min** analyze. Usable WM ~2.5 min mono. Remaining walls ranked below (Boot E blame + timeline).
 
 ---
 
@@ -94,7 +94,9 @@ Clock overlay patched **main** `.jwmrc` → **BAD** (17113B) while locales staye
 11. Never reboot without explicit allow.  
 12. **Boot D photo (2026-12-18 05:29):** after `switch_root`, HDMI showed raw systemd orange (`world-writable` / `executable` unit files from `umask 000`) + red ordering cycles deleting `ps4-display-stay-on` / `ps4-hdmi-bounce-once` / `ps4-hdmi-bravia-heal`, then raw `audit: type=1130` — logger-only cliff.  
 13. `/dev/null` as **644** → every `>/dev/null` Permission denied → hangs that feel like “eternity”; heal + desktop-pre now force `chmod 666`.  
-14. Language Dock StatusIcon: `size-changed` must **return True** after square pixbuf (False lets GTK stretch → glitch bar).
+14. Language Dock StatusIcon: `size-changed` must **return True** after square pixbuf (False lets GTK stretch → glitch bar).  
+15. **Boot E (2026-12-18):** analyze **3m29s**; init Arch→e2fsck gap collapsed to ~23s on SUCCESS+journal; NM-wait gone; largest remaining pre-WM wall is **desktop-launch getty wait ~34s**; polish still briefly BAD 17113B then HEAL.  
+16. **Boot-speed pack (2026-12-18):** getty stop 15→2s; journal SystemMaxUse=64M + live vacuum; dual-net online skips NM/reload; failsafe skips xorg-log-prep after SUCCESS; jwmrc skip re-snapshot when cmp OK. Awaits next Boot measure (no agent reboot).
 
 ## 10× plan status
 
@@ -110,8 +112,28 @@ Clock overlay patched **main** `.jwmrc` → **BAD** (17113B) while locales staye
 | 12 | dock-forbid stamp-skip | **PROVEN** Boot C |
 | 13 | heal from any good jwmrc | **DEPLOYED live** |
 | 14 | clock overlay stamp-skip | **DEPLOYED live** |
-| 15 | disable NM-wait-online | **next boot** |
+| 15 | disable NM-wait-online | **PROVEN** Boot E (masked, off blame) |
+| 16 | journal-flush vacuum / SystemMaxUse | **DEPLOYED** — cap 64M; live vacuum 441→81M |
+| 17 | desktop-launch getty wait (~34s) | **DEPLOYED** — stop timeout 15→2 + skip inactive |
+| 18 | stop polish writing BAD 17113B main | **PARTIAL** — skip Exit wire sed when already wired |
+| 19 | failsafe skip when health=SUCCESS | **DEPLOYED** — skip xorg-log-prep on SUCCESS |
+| 20 | dual-net online fast-path | **DEPLOYED** — no NM start/reload when IPv4 up |
+| 21 | jwmrc-failsafe skip re-snapshot | **DEPLOYED** — cmp vs SAFE_HOME |
+
+## Boot E — next cuts (ranked)
+
+| Est. save | Cut | Evidence |
+|----------:|-----|----------|
+| **~30–35s** to WM | Shrink **desktop-launch getty/vt wait** (`gettys stopped` 07:49:08→07:49:42) | mono +40.7s launch→ready |
+| **~25–30s** wall | Cap **journal** (`SystemMaxUse=50M` + one-shot vacuum) | blame flush **28.6s**, disk **433M** |
+| **~15–25s** async | Stop whatever rewrites **`.jwmrc` → 17113B BAD** during polish (splash Exit / clock path); keep HEAL but prefer never-BAD | BAD then HEAL twice in polish |
+| **~20s** | **failsafe** no-op fast-path when durable health already SUCCESS + LKG matches | blame **23.9s** |
+| **~15–20s** | **jwmrc-failsafe.service** before prep — skip if stamp/hash OK | blame **20.2s** |
+| **~10–30s** | **dual-net** TimeoutStartSec 90 → fail-fast when Wi‑Fi already up | blame **31.7s** |
+| **~10s** | Defer **x11vnc** / **hdmi-bounce-once** off multi-user critical path | 10.1s + 8.9s |
+| later | **ext2→ext4+journal** (unchecked mount warnings; remount spam) | dmesg loop0 |
+| later | **user@1000** 32s — avoid forcing lingering user manager before WM | blame |
 
 ### Acceptance
 
-- analyze **&lt;90s**; mount Arch **&lt;30s** after Arch path on clean SUCCESS; prep exits **&lt;5s after jwm**; ≤0 full RESTORE/boot when a good profile exists.
+- analyze **&lt;90s**; mount Arch **&lt;30s** after Arch path on clean SUCCESS; prep exits **&lt;5s after jwm**; ≤0 full RESTORE/boot when a good profile exists; **WM mono &lt;90s** on clean SUCCESS.

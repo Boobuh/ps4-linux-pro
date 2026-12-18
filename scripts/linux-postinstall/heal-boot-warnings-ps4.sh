@@ -242,8 +242,35 @@ schedule_e2fsck_if_needed() {
 }
 
 fix_journal_soft() {
-  # NEVER-AGAIN 2026-12-18: vacuum on every boot cost ~55s. Skip at boot.
-  echo "-- journal vacuum SKIPPED at boot (was ~55s; run weekly/manual if needed)"
+  # NEVER-AGAIN 2026-12-18: vacuum on every boot cost ~55s.
+  # Cap size so systemd-journal-flush stays small (~28s with 433M → target <64M).
+  echo "-- journald SystemMaxUse=64M (no vacuum on critical path)"
+  mkdir -p /etc/systemd/journald.conf.d
+  cat >/etc/systemd/journald.conf.d/99-ps4-size.conf <<'EOF'
+[Journal]
+SystemMaxUse=64M
+RuntimeMaxUse=32M
+SystemKeepFree=128M
+MaxRetentionSec=7day
+EOF
+  chmod 644 /etc/systemd/journald.conf.d/99-ps4-size.conf 2>/dev/null || true
+  # One-shot vacuum only when grossly oversized (stamp so we don't re-pay every boot)
+  local stamp=/var/lib/ps4-linux-pro/journal-vacuum.stamp
+  mkdir -p /var/lib/ps4-linux-pro 2>/dev/null || true
+  local bytes=0
+  bytes=$(du -sb /var/log/journal 2>/dev/null | awk '{print $1}')
+  bytes=${bytes:-0}
+  if [[ "$bytes" -gt $((200 * 1024 * 1024)) ]]; then
+    if [[ ! -f "$stamp" ]] || [[ "$(find "$stamp" -mtime +7 2>/dev/null)" ]]; then
+      echo "-- journal vacuum-size 64M (was ${bytes} bytes; stamped weekly)"
+      journalctl --vacuum-size=64M >/dev/null 2>&1 || true
+      date -Is >"$stamp" 2>/dev/null || date >"$stamp"
+    else
+      echo "-- journal oversized but vacuum stamp fresh — skip (next week)"
+    fi
+  else
+    echo "-- journal size ok (${bytes} bytes)"
+  fi
 }
 
 # --- run (never touches live routing/NM profiles) ---

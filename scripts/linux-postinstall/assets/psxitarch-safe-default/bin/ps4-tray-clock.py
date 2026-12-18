@@ -142,10 +142,27 @@ class TrayClock(Gtk.Window):
         delay = max(50, 1000 - (int(time.time() * 1000) % 1000))
         GLib.timeout_add(delay, self._arm_second)
         GLib.timeout_add_seconds(LOCALE_POLL_S, self._poll_locale)
+        # NEVER-AGAIN 2026-12-18: after reboot GTK can leave us IsUnmapped while
+        # the process still holds the flock — datetime vanishes from the tray.
+        GLib.timeout_add_seconds(3, self._ensure_mapped)
 
     def _on_map(self, *_args):
         self._place(max(self.get_allocated_width(), 420))
         return False
+
+    def _ensure_mapped(self) -> bool:
+        try:
+            gdk_win = self.get_window()
+            if gdk_win is None or not self.get_mapped():
+                self.show_all()
+                self.present()
+                self._place(max(self.get_allocated_width(), 420))
+            else:
+                # Keep above tray in case something restacks us under
+                self.set_keep_above(True)
+        except Exception as e:
+            print(f"ps4-tray-clock: ensure_mapped: {e}", file=sys.stderr)
+        return True  # keep polling
 
     def _place(self, w: int) -> None:
         w = max(MIN_W, min(MAX_W, int(w)))

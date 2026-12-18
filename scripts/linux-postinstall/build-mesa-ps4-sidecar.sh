@@ -37,13 +37,18 @@ pacman -S --needed --noconfirm \
   libx11 libxext libxdamage libxfixes libxshmfence libxxf86vm libxrandr \
   2>/dev/null || true
 
-# LLVM headers for -Dllvm=enabled (ACO still links llvm-libs at runtime).
-if ! pacman -Q llvm-git >/dev/null 2>&1 && ! pacman -Q llvm >/dev/null 2>&1; then
-  echo "WARN: no llvm package — trying llvm-git; else llvm=disabled"
-  pacman -S --needed --noconfirm llvm-git 2>/dev/null || true
+# LLVM headers for -Dllvm=enabled (Mesa 21 RADV requires it; ACO still used at runtime).
+# Prefer llvm11 on PS4 (matches llvm-libs-git 11); fall back to llvm / llvm-git.
+if ! command -v llvm-config >/dev/null 2>&1; then
+  echo "WARN: no llvm-config — trying llvm11 / llvm / llvm-git"
+  pacman -S --needed --noconfirm --overwrite '*' llvm11 2>/dev/null \
+    || pacman -S --needed --noconfirm llvm 2>/dev/null \
+    || pacman -S --needed --noconfirm llvm-git 2>/dev/null \
+    || true
 fi
 LLVM_OPT="-Dllvm=enabled"
-pacman -Q llvm-git >/dev/null 2>&1 || pacman -Q llvm >/dev/null 2>&1 || LLVM_OPT="-Dllvm=disabled"
+command -v llvm-config >/dev/null 2>&1 || LLVM_OPT="-Dllvm=disabled"
+# Console libdrm-git is often 2.4.104; Mesa 21.1.8 asks for 2.4.105 — relax after fetch.
 
 SRC="$BUILD_ROOT/mesa"
 if [[ ! -d "$SRC/.git" && ! -f "$SRC/VERSION" && ! -f "$SRC/meson.build" ]]; then

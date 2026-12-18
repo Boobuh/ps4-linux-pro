@@ -41,6 +41,8 @@ for c in \
   check-initramfs-no-sys-spam.sh \
   check-arch-grow-contract.sh \
   check-tray-dock-forbid.sh \
+  check-kb-tray-glyphs.sh \
+  check-tray-clock-viewable.sh \
   run-cpp-unit-tests.sh \
   check-no-blind-mkdir.sh \
   check-no-bare-sysrq.sh \

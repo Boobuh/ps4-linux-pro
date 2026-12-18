@@ -113,6 +113,17 @@ def icon_dirs() -> list[Path]:
 
 
 def main() -> int:
+    # NEVER-AGAIN 2026-12-18: language EN/UA letterforms must NEVER be in
+    # SHORTCUT_ICONS. FILL=0.82 crush → shredded StatusIcon after every boot.
+    overlap = set(SHORTCUT_ICONS) & set(TEXT_LANG_ICONS)
+    langish = {n for n in SHORTCUT_ICONS if "kb-tray" in n or n == "ps4-lang-tray.png"}
+    if overlap or langish:
+        print(
+            f"FATAL: language glyphs in SHORTCUT_ICONS: {sorted(overlap | langish)}",
+            file=sys.stderr,
+        )
+        return 2
+
     fill = float(os.environ.get("PS4_TRAY_ICON_FILL", FILL))
     changed = 0
     for d in icon_dirs():

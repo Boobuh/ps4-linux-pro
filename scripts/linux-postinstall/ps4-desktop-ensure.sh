@@ -114,12 +114,14 @@ ensure_language_tray() {
   sudo -u psxita env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita \
     XDG_RUNTIME_DIR=/run/user/$(id -u psxita) \
     /usr/local/bin/ps4-kb-tray >/tmp/ps4-kb-tray-ensure.log 2>&1 &
-  # Overlay clock is also Dock-adjacent polish; keep alive with language
-  if [ -x /usr/local/bin/ps4-tray-clock ] \
-    && ! pgrep -u psxita -f 'ps4-tray-clock\.py' >/dev/null 2>&1; then
+  # Overlay clock: wrapper now kills IsUnmapped zombies (NEVER-AGAIN 2026-12-18).
+  # Always invoke — do not gate on pgrep alone (datetime vanished while PID alive).
+  if [ -x /usr/local/bin/ps4-tray-clock ]; then
     sudo -u psxita env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita \
       XDG_RUNTIME_DIR=/run/user/$(id -u psxita) \
       /usr/local/bin/ps4-tray-clock >/tmp/ps4-tray-clock-ensure.log 2>&1 &
+  elif [ -x /usr/local/sbin/ps4-tray-order-lock.sh ]; then
+    /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once-ensure.log 2>&1 || true
   fi
 }
 

@@ -45,8 +45,9 @@ MANIFEST=$(cat <<'EOF'
 /usr/local/bin/ps4-start-easter-egg|200|/ps4hdd/system/boot/ps4-start-easter-egg|/data/linux/boot/ps4-start-easter-egg.sh
 /usr/local/sbin/ps4-tray-order-lock.sh|500|/ps4hdd/system/boot/ps4-tray-order-lock.sh|/data/linux/boot/ps4-tray-order-lock.sh
 /usr/local/share/ps4/ps4-tray.conf|80|/usr/local/share/ps4-linux-pro/ps4-tray.conf|/ps4hdd/system/boot/ps4-tray.conf|/home/psxita/.ps4-linux-pro-ui-safe/ps4-tray.conf
-/home/psxita/.icons/jwm/ps4-kb-tray-en.png|200|/usr/local/share/ps4-linux-pro/tray-icons/ps4-kb-tray-en.png|/ps4hdd/system/boot/ps4-kb-tray-en.png|/data/linux/boot/ps4-kb-tray-en.png|/usr/local/share/icons/ps4-kb-tray-en.png
-/home/psxita/.icons/jwm/ps4-kb-tray-ua.png|200|/usr/local/share/ps4-linux-pro/tray-icons/ps4-kb-tray-ua.png|/ps4hdd/system/boot/ps4-kb-tray-ua.png|/data/linux/boot/ps4-kb-tray-ua.png|/usr/local/share/icons/ps4-kb-tray-ua.png
+# Language glyphs: min 600B — crushed FILL-normalize leftovers were ~400B wireframes
+/home/psxita/.icons/jwm/ps4-kb-tray-en.png|600|/usr/local/share/ps4-linux-pro/tray-icons/ps4-kb-tray-en.png|/ps4hdd/system/boot/ps4-kb-tray-en.png|/data/linux/boot/ps4-kb-tray-en.png|/usr/local/share/icons/ps4-kb-tray-en.png
+/home/psxita/.icons/jwm/ps4-kb-tray-ua.png|600|/usr/local/share/ps4-linux-pro/tray-icons/ps4-kb-tray-ua.png|/ps4hdd/system/boot/ps4-kb-tray-ua.png|/data/linux/boot/ps4-kb-tray-ua.png|/usr/local/share/icons/ps4-kb-tray-ua.png
 /home/psxita/.icons/jwm/psxita-tray-start-active.png|200|/usr/local/share/ps4-linux-pro/tray-icons/psxita-tray-start-active.png|/ps4hdd/system/boot/psxita-tray-start-active.png|/usr/local/share/ps4/psxita-tray-start-active.png
 /home/psxita/.config/pcmanfm/default/desktop-items-0.conf|40|/usr/local/share/ps4-linux-pro/desktop-ui/desktop-items-0.conf|/home/psxita/.ps4-linux-pro-ui-safe/desktop-ui/desktop-items-0.conf|/ps4hdd/system/boot/desktop-items-0.conf
 EOF
@@ -149,10 +150,50 @@ heal_helpers() {
     restore_file "$live" "$min" "${golds[@]}" || true
   done <<<"$MANIFEST"
 
+  # NEVER-AGAIN: refuse crushed EN/UA (FILL-normalize leftovers). Prefer golden.
+  lang_bad() {
+    local f=$1
+    [[ -f "$f" ]] || return 0
+    local sz
+    sz=$(file_size "$f")
+    [[ "$sz" -lt 600 ]] && return 0
+    # Quick bbox height via python when available (bh<18 ⇒ crush)
+    python3 - "$f" <<'PY' 2>/dev/null || return 1
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGBA")
+xs = ys = []
+xs, ys = [], []
+for y in range(im.height):
+    for x in range(im.width):
+        r, g, b, a = im.getpixel((x, y))
+        if a > 40 and r + g + b > 180:
+            xs.append(x); ys.append(y)
+if not xs:
+    raise SystemExit(0)  # treat empty as bad
+bh = max(ys) - min(ys) + 1
+raise SystemExit(0 if bh < 18 else 1)
+PY
+  }
+  for lab in en ua; do
+    live="$H/.icons/jwm/ps4-kb-tray-${lab}.png"
+    if lang_bad "$live"; then
+      gold=$(pick_golden \
+        "$SAFE_ICONS/ps4-kb-tray-${lab}.png" \
+        "$HDD/ps4-kb-tray-${lab}.png" \
+        "/usr/local/share/icons/ps4-kb-tray-${lab}.png") || true
+      if [[ -n "${gold:-}" ]]; then
+        log "RESTORE crushed language glyph $live ← $gold"
+        cp -f "$gold" "$live"
+        chown "$U:$U" "$live" 2>/dev/null || true
+      fi
+    fi
+  done
   # Default EN glyph for StatusIcon
   if [[ -f "$H/.icons/jwm/ps4-kb-tray-en.png" ]]; then
     cp -f "$H/.icons/jwm/ps4-kb-tray-en.png" "$H/.icons/jwm/ps4-kb-tray.png" 2>/dev/null || true
-    chown "$U:$U" "$H/.icons/jwm/ps4-kb-tray.png" 2>/dev/null || true
+    cp -f "$H/.icons/jwm/ps4-kb-tray-en.png" "$H/.icons/jwm/ps4-lang-tray.png" 2>/dev/null || true
+    chown "$U:$U" "$H/.icons/jwm/ps4-kb-tray.png" "$H/.icons/jwm/ps4-lang-tray.png" 2>/dev/null || true
   fi
   # System icon copies for resolve paths
   if [[ -f "$H/.icons/jwm/ps4-kb-tray-en.png" ]]; then

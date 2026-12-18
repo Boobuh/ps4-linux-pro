@@ -71,18 +71,32 @@ wallpaper_path() {
   ' "$ITEMS" 2>/dev/null || true
 }
 
-# Keep sort=none so refresh never reshuffles (Windows Refresh keeps positions).
-ensure_sort_none() {
+suppress_icon_snap() {
+  # Block icon-snap for a few seconds across soft recycle (mtime / restart noise).
+  local until
+  until=$(( $(date +%s 2>/dev/null || echo 0) + 8 ))
+  echo "$until" >"/run/user/$UID_U/ps4-desktop-snap-suppress" 2>/dev/null || true
+}
+
+pcmanfm_desktop_pids() {
+  pgrep -u "$UID_U" -f 'pcmanfm --desktop' 2>/dev/null || true
+}
+
+# Force-write sort=none (pcmanfm --desktop often stomps back to sort=mtime).
+force_sort_none() {
   [[ -f "$ITEMS" ]] || return 0
   python3 - "$ITEMS" <<'PY' 2>/dev/null || true
 from pathlib import Path
 import sys
 p = Path(sys.argv[1])
 t = p.read_text(encoding="utf-8", errors="replace")
-out, seen = [], False
+out, seen, changed = [], False, False
 for line in t.splitlines(True):
     if line.startswith("sort="):
-        out.append("sort=none;\n"); seen = True
+        if line.strip() != "sort=none;":
+            changed = True
+        out.append("sort=none;\n")
+        seen = True
     else:
         out.append(line)
 if not seen and "[*]" in t:
@@ -91,20 +105,45 @@ if not seen and "[*]" in t:
         o2.append(line)
         if line.startswith("[*]"):
             o2.append("sort=none;\n")
+            changed = True
     out = o2
-p.write_text("".join(out), encoding="utf-8")
+if changed or not seen:
+    p.write_text("".join(out), encoding="utf-8")
+    print("sort=none", flush=True)
 PY
 }
 
-pcmanfm_desktop_pids() {
-  pgrep -u "$UID_U" -f 'pcmanfm --desktop' 2>/dev/null || true
+# Extract only icon x/y (ignore sort=/wallpaper churn) for freeze checks.
+items_xy_fingerprint() {
+  [[ -f "$ITEMS" ]] || { echo ""; return 0; }
+  python3 - "$ITEMS" <<'PY' 2>/dev/null || true
+from pathlib import Path
+import re, sys
+text = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+rows = []
+for m in re.finditer(r"^\[([^\]]+)\]\s*$", text, re.M):
+    name = m.group(1)
+    if name == "*":
+        continue
+    start = m.end()
+    nxt = re.search(r"^\[", text[start:], re.M)
+    body = text[start : start + (nxt.start() if nxt else len(text))]
+    kv = {}
+    for line in body.splitlines():
+        if "=" in line and not line.strip().startswith("#"):
+            k, v = line.split("=", 1)
+            kv[k.strip()] = v.strip()
+    if "x" in kv and "y" in kv:
+        rows.append(f"{name}={kv['x']},{kv['y']}")
+print("|".join(sorted(rows)))
+PY
 }
 
 soft_recycle_desktop() {
   ensure_xenv
   local wp p
   wp=$(wallpaper_path)
-  ensure_sort_none
+  force_sort_none
 
   # Soft recycle — re-enumerate Desktop/ + redraw (Windows view refresh).
   for p in $(pcmanfm_desktop_pids); do
@@ -124,6 +163,19 @@ soft_recycle_desktop() {
   fi
   sleep 0.8
 
+  # NEVER-AGAIN: pcmanfm rewrites sort=mtime on start — that can reshuffle icons.
+  # Poll briefly until sort=none sticks (pcmanfm may rewrite a few times after spawn).
+  local i sort_now
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    force_sort_none
+    sort_now=$(awk -F= '/^sort=/{print $2; exit}' "$ITEMS" 2>/dev/null || true)
+    # Values look like "none;" — treat any none* as good
+    case "$sort_now" in
+      none*) break ;;
+    esac
+    sleep 0.25
+  done
+
   # Re-assert wallpaper if conf had one (avoids brief black like a bad recycle).
   if [[ -n "$wp" && -f "$wp" ]]; then
     if [[ "$(id -u)" -eq 0 ]]; then
@@ -135,6 +187,15 @@ soft_recycle_desktop() {
       pcmanfm -w "$wp" --wallpaper-mode=stretch >/dev/null 2>&1 || true
     fi
   fi
+  # Wallpaper helper can touch conf again — freeze sort once more.
+  for i in 1 2 3 4; do
+    force_sort_none
+    sort_now=$(awk -F= '/^sort=/{print $2; exit}' "$ITEMS" 2>/dev/null || true)
+    case "$sort_now" in
+      none*) break ;;
+    esac
+    sleep 0.2
+  done
 }
 
 main() {
@@ -143,12 +204,31 @@ main() {
     log "skip — pointer busy (drag in progress)"
     exit 0
   fi
-  log "Windows-like desktop view refresh"
+  # Snapshot icon x/y only — sort=/wallpaper may churn; positions must not.
+  local before_xy=""
+  before_xy=$(items_xy_fingerprint)
+  suppress_icon_snap
+  log "Windows-like desktop view refresh (positions frozen)"
   soft_recycle_desktop
+  suppress_icon_snap
   # Soft tray heal only if helpers exist — never jwm -reload unless needed.
   # (Windows Refresh does not restart the taskbar; we only clear stale Dock plugs.)
   if [[ -x /usr/local/sbin/ps4-tray-order-lock.sh ]]; then
     /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-lock-refresh.log 2>&1 || true
+  fi
+  local after_xy sort_now
+  after_xy=$(items_xy_fingerprint)
+  sort_now=$(awk -F= '/^sort=/{print $2; exit}' "$ITEMS" 2>/dev/null || true)
+  if [[ "$before_xy" != "$after_xy" ]]; then
+    log "FAIL icon x/y changed during refresh — positions must stay frozen"
+    log " before=$before_xy"
+    log " after=$after_xy"
+  else
+    log "positions unchanged (icon x/y fingerprint stable)"
+  fi
+  if [[ "$sort_now" != "none;" && "$sort_now" != "none" ]]; then
+    log "WARN sort still '$sort_now' — forcing none"
+    force_sort_none
   fi
   log "OK"
 }

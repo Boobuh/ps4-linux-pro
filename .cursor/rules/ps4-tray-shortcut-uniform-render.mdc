@@ -18,24 +18,36 @@ Never `label=` on shortcut TrayButtons. Never Dock applets for lightshot / wifi 
 
 `ps4-kb-layout.sh` must **not** call `jwm -reload` / `jwm -restart`. It only `setxkbmap` + swaps PNGs + stamps state; the StatusIcon refreshes itself.
 
-## Uniform size / scale
+## Uniform size / scale (shortcuts only)
 
-Every shortcut PNG (and language EN/UA assets) must be:
+Shortcut PNGs (lightshot / wifi / lan / bluetooth / sound) must be:
 
 | Property | Value |
 |----------|--------|
 | Canvas | **48×48** RGBA |
 | Content | Same max edge — **`FILL=0.82`** (~39px), centered, **aspect preserved** |
-| Style | Icons only (language glyph is an icon, not a TrayButton label) |
-
-Normalize with:
 
 ```bash
 python3 scripts/linux-postinstall/ps4-tray-normalize-shortcut-icons.py
 # live: also via ps4-tray-apply.sh
 ```
 
-After regenerating any tray PNG (EN/UA, wifi, sound, BT, …), run that normalizer before claiming the tray looks even. Lightshot before/after (`ps4-lightshot-before-after.mdc`).
+## Language EN/UA — NEVER FILL-normalize (NEVER-AGAIN 2026-12-18)
+
+Root cause: `ps4-kb-tray-{en,ua}.png` were in `SHORTCUT_ICONS` → FILL crush shredded
+letterforms → golden snapshot froze trash → every reboot looked “distorted”.
+GdkPixbuf `fill`+`copy_area` pad made it worse.
+
+| Rule | Detail |
+|------|--------|
+| Canvas | **48×48** RGBA text glyphs (render via `ps4-kb-tray-render-glyphs.py`) |
+| Normalizer | Language files stay in `TEXT_LANG_ICONS` — **never** `SHORTCUT_ICONS` |
+| StatusIcon | `new_from_file_at_size(48)` only; **no** Pixbuf fill/copy_area pad |
+| Dock | `size-changed` returns True and re-applies 48×48 (no vertical glitch bar) |
+| Gate | `bash scripts/check-kb-tray-glyphs.sh` (wired into `lint-all.sh`) |
+
+After regenerating EN/UA: **do not** run the shortcut normalizer on them. Lightshot
+before/after (`ps4-lightshot-before-after.mdc`).
 
 ## Forbidden
 
@@ -43,3 +55,5 @@ After regenerating any tray PNG (EN/UA, wifi, sound, BT, …), run that normaliz
 - Shipping one icon at full-bleed 48 and another with tiny padded glyphs
 - Stretching glyphs non-uniformly (width≠height scale) to “fill” the cell
 - Calling `jwm -reload` from language / kb-layout toggle paths
+- Putting `ps4-kb-tray*.png` / `ps4-lang-tray.png` back into `SHORTCUT_ICONS`
+- Freezing crushed EN/UA into golden / boot-heal without `check-kb-tray-glyphs`

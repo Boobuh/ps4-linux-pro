@@ -1,0 +1,32 @@
+---
+description: Refresh UI / cell-pitch changes must never rearrange desktop icon x/y
+alwaysApply: true
+---
+
+# Desktop icons — Refresh must not move them (NEVER-AGAIN)
+
+Incident **2026-12-18**: denser snap grid (`152×140` → `120×112`) mass-remapped
+`desktop-items` (`y=756→728` bottom row). RMB **Refresh UI** soft-recycled
+pcmanfm and surfaced the rewrite — looked like Refresh rearranged shortcuts.
+
+## Required
+
+- **Refresh UI** (`ps4-desktop-refresh-ui.sh`): redraw / soft recycle only — **never**
+  call align/snap/remap; stamp `/run/user/$uid/ps4-desktop-snap-suppress` so the
+  snap watcher ignores mtime noise; only rewrite `sort=` when it actually changes.
+- **Cell pitch / margin constant changes**: update `ps4-desktop-grid.state` only
+  (`preserve_xy`) — do **not** rewrite icon `x`/`y` unless user runs explicit
+  `ps4-desktop-icon-snap.sh remap` or drag-settle snap.
+- Snap after drag is fine; boot/`once` must not relayout just because `CELL_*` changed.
+
+## Forbidden
+
+- Treating `cell_geom_changed` like a screen resize that remounts every icon
+- Claiming Refresh “OK” after icon positions moved
+
+## Check
+
+```bash
+# After Refresh UI: desktop-items hash stable; bottom-row y unchanged
+bash -c 'cksum ~/.config/pcmanfm/default/desktop-items-0.conf'
+```
