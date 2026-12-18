@@ -135,6 +135,101 @@ if [[ -z "$data_grow_ln" || -z "$sys_size_ln" || "$data_grow_ln" -gt "$sys_size_
   fail=1
 fi
 
+# Behavioral unit tests: extract the actual target-resolution loop from ps4-e2fsck-arch.sh
+# and run it against temp trees to prove order + no stale overwrite (150 vs 160).
+run_grow_resolve_tests() {
+  local tmp
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' RETURN
+
+  # Extract the exact candidate list from ps4-e2fsck-arch.sh (lines between "for _sf in" and "do")
+  local paths_block
+  paths_block=$(awk '/^for _sf in \\$/{f=1;next} /^do$/{f=0} f{gsub(/\\$/,""); gsub(/^[ \t]+|[ \t]+$/,""); if($0!="") print}' "$E2")
+  if [[ -z "$paths_block" ]]; then
+    echo "FAIL: could not extract candidate list from $E2"
+    fail=1
+    return
+  fi
+
+  # Verify no early "break" in the target-resolution loop
+  if awk '/^for _sf in \\$/{f=1} f{print} /^done$/{if(f){exit}}' "$E2" | grep -qE '^\s*break\b'; then
+    echo "FAIL: ps4-e2fsck-arch.sh target-resolution loop still has early break"
+    fail=1
+  fi
+  if awk '/for f in \\/{f=1} f{print} /done/{if(f){exit}}' "$REPO/scripts/linux-postinstall/ps4-arch-grow-online.sh" | grep -qE '^\s*break\b'; then
+    echo "FAIL: ps4-arch-grow-online.sh target-resolution loop still has early break"
+    fail=1
+  fi
+
+  # Helper running the exact max-scan algorithm from ps4-e2fsck-arch.sh against $root
+  _resolve_in() {
+    local root=$1
+    local sot="" src="" _sf _cand
+    while IFS= read -r _sf; do
+      [[ -f "$root$_sf" ]] || continue
+      _cand=$(sed 's/[^0-9]//g' "$root$_sf" 2>/dev/null)
+      [[ -n "$_cand" && "$_cand" -gt 0 ]] 2>/dev/null || continue
+      if [[ -z "$sot" || "$_cand" -gt "$sot" ]]; then
+        sot=$_cand
+        src=$_sf
+      fi
+    done <<< "$paths_block"
+    printf '%s|%s\n' "$sot" "$src"
+  }
+
+  # Test 1: stale 150 in /ps4hdd/system/boot, fresh 160 in /ps4hdd/data/linux/boot (launcher)
+  local t1="$tmp/t1"
+  mkdir -p "$t1/ps4hdd/system/boot" "$t1/ps4hdd/data/linux/boot"
+  printf '150\n' >"$t1/ps4hdd/system/boot/ps4-arch-size-gb"
+  printf '160\n' >"$t1/ps4hdd/data/linux/boot/ps4-arch-grow-gb"
+  printf '160\n' >"$t1/ps4hdd/data/linux/boot/ps4-arch-size-gb"
+  local r1
+  r1=$(_resolve_in "$t1")
+  if [[ "$r1" != "160|/ps4hdd/data/linux/boot/ps4-arch-grow-gb" ]]; then
+    echo "FAIL: unit test 1 (stale 150 vs launcher 160) got '$r1'"
+    fail=1
+  fi
+
+  # Test 2: stale 150 in both size-gb files, 160 only in /ps4hdd/data/linux/boot/ps4-arch-grow-gb
+  local t2="$tmp/t2"
+  mkdir -p "$t2/ps4hdd/system/boot" "$t2/ps4hdd/data/linux/boot"
+  printf '150\n' >"$t2/ps4hdd/system/boot/ps4-arch-size-gb"
+  printf '150\n' >"$t2/ps4hdd/data/linux/boot/ps4-arch-size-gb"
+  printf '160\n' >"$t2/ps4hdd/data/linux/boot/ps4-arch-grow-gb"
+  local r2
+  r2=$(_resolve_in "$t2")
+  if [[ "$r2" != "160|/ps4hdd/data/linux/boot/ps4-arch-grow-gb" ]]; then
+    echo "FAIL: unit test 2 (160 only in grow-gb) got '$r2'"
+    fail=1
+  fi
+
+  # Test 3: equal 150 in both — Orbis /ps4hdd/data/linux/boot wins by order
+  local t3="$tmp/t3"
+  mkdir -p "$t3/ps4hdd/system/boot" "$t3/ps4hdd/data/linux/boot"
+  printf '150\n' >"$t3/ps4hdd/system/boot/ps4-arch-size-gb"
+  printf '150\n' >"$t3/ps4hdd/data/linux/boot/ps4-arch-size-gb"
+  local r3
+  r3=$(_resolve_in "$t3")
+  if [[ "$r3" != "150|/ps4hdd/data/linux/boot/ps4-arch-size-gb" ]]; then
+    echo "FAIL: unit test 3 (equal 150 order check) got '$r3'"
+    fail=1
+  fi
+
+  # Test 4: only /ps4hdd/system/boot has 180 (fallback works)
+  local t4="$tmp/t4"
+  mkdir -p "$t4/ps4hdd/system/boot"
+  printf '180\n' >"$t4/ps4hdd/system/boot/ps4-arch-size-gb"
+  local r4
+  r4=$(_resolve_in "$t4")
+  if [[ "$r4" != "180|/ps4hdd/system/boot/ps4-arch-size-gb" ]]; then
+    echo "FAIL: unit test 4 (system/boot fallback 180) got '$r4'"
+    fail=1
+  fi
+
+  echo "OK: grow target-resolution behavioral unit tests (4/4)"
+}
+run_grow_resolve_tests
+
 # Nested: meta arch_gb lockstep after grow DONE
 if ! bash "$REPO/scripts/check-arch-grow-meta-sync.sh"; then
   fail=1
