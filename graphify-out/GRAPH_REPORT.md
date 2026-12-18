@@ -1,17 +1,17 @@
 # Graph Report - ps4-linux-pro  (2026-12-18)
 
 ## Corpus Check
-- 398 files · ~403,747 words
+- 398 files · ~404,342 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 112 file(s) not represented in the graph (top: .mdc 33, (none) 20, .desktop 12)
 
 ## Summary
-- 3914 nodes · 7521 edges · 324 communities (197 shown, 127 thin omitted)
+- 3918 nodes · 7536 edges · 319 communities (195 shown, 124 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 221 edges (avg confidence: 0.84)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `7aabe2ca`
+- Built from commit: `0bc8f884`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -46,11 +46,11 @@
 - Controller.cpp
 - LinuxLoaderView::UpdateSubScreen
 - ps4-ui-boot-heal.sh
-- InitramfsSelect.cpp
+- HttpsDownload.cpp
 - SettingsView
 - BootStackStatus
 - ps4-linux-cursor-hydrate-composers.py
-- Ps4Log.c
+- JUnitTestCaseData
 - LinuxDiskCache
 - .load
 - Color
@@ -63,10 +63,10 @@
 - Image
 - .runE2E
 - Graphics.cpp
-- SettingKind
+- FselfShipGate
 - os
 - LinuxInstallState
-- EasterX
+- bin/ps4-start-easter-egg.py
 - ps4-tray-scale-panel-icons.py
 - ps4-linux-launcher-build.swift
 - SignedElfEntry
@@ -82,14 +82,14 @@
 - ps4-wifi-tray-applet.py
 - ps4-linux-slot.sh
 - RemoteCheck
-- SettingsView::Update
-- MenuItem
+- bootTrace
+- AppFileLog
 - ubuntu-xfce-polish-ps4.sh script
 - ConsoleLaunchE2E
-- SettingsScreen
+- Ps4NetworkInherit.cpp
 - enable-desktop-startup-splash-ps4.sh
-- FailSafe.c
-- Equatable
+- unistd
+- ArchGrowLogic
 - MainMenuAction
 - ps4-linux-make-fself.py
 - heal-boot-warnings-ps4.sh script
@@ -101,7 +101,7 @@
 - install-battlenet-wine-ps4.sh
 - InstallHddScriptGuard
 - ps4-arch-grow-online.sh
-- ArchGrowLogic
+- BootTrace.c
 - ps4-shutdown-with-splash.sh
 - ps4-desktop-launch.sh
 - ps4-discord-ds4-audio.sh
@@ -151,7 +151,7 @@
 - restore-jwm-safe-default-ps4.sh
 - ps4-hdmi-cec-probe.sh
 - ensure-never-again-xorg-ps4.sh script
-- LinuxBootConfigLogic
+- ps4-tray-sot.py
 - re
 - check-baikal-screenshot-never-again.sh
 - check-boot-order.sh
@@ -253,7 +253,7 @@
 - create-fself-linux-docker.sh
 - ps4-linux-serve-scripts.sh
 - ps4-tray-clock.sh
-- EasterX
+- FailSafe.c
 - ps4-disk-space.sh script
 - generate-boot-splash.py
 - Controller::ReadKeyboardIntoState
@@ -282,7 +282,7 @@
 - BootDisplayMode
 - ps4-boot-watchdog.sh
 - ._prepare
-- SyncArchPreserveDecision
+- Ps4Log.c
 - IsNaN
 - ps4-disk-space.py
 - enable-x11vnc-ps4.sh
@@ -290,7 +290,7 @@
 - check-tray-clock-viewable.sh
 - ErrnoGuard
 - Utility::ReadTextFile
-- string
+- Utility::FileSizeBytes
 - run-cpp-unit-tests.sh
 - ps4-tray-dock-forbid.sh script
 - ps4-blueman-tray-noop.sh
@@ -301,36 +301,31 @@
 - bin/ps4-desktop-refresh-ui.sh
 - InitramfsCatalogEntry
 - linux-postinstall/ps4-tray-clock.py
-- bin/ps4-tray-normalize-shortcut-icons.py
+- Utility::EnsureParentDirFullPerms
 - check-arch-grow-status.sh
 - LinuxMenuLogic
 - ps4-hdmi-recover-now.sh
 - ps4-tray-clock-font.sh
-- LinuxMainMenuAction
+- OrbisSystemServiceEventLite
 - bin/ps4-kb-layout.sh
 - apply-fluent-tray-icons-ps4.sh
-- GrowState
-- object
 - ps4-start-menu-easter.sh
 - enable-wow-forever-ps4.sh script
-- DownloadResult
 - ps4-start-easter-egg.sh
 - ps4-start-tray.sh
 - bin/restore-jwm-safe-default-ps4.sh
 - ElfPHdr
 - check-ps4-cec-build.sh
-- KernelCatalogEntry
+- KernelDownload.cpp
 - bin/ps4-tray-shortcut.sh
 - ElfError
 - wow-forever-potato-config.sh
 - LinuxLoaderView::LaunchLinuxPayload
-- SettingsView::RebuildMainMenu
 - ps4-cec-tx-fill-probe.sh
 - check-desktop-refresh-no-move.sh
 - enable-sudo-terminal-ps4.sh
 - Resource::Resource
 - ps4-cec-tv-switch.sh
-- drawMenuRow
 - ps4-cec-cq-ro-probe.sh script
 - enable-dual-net-ps4.sh script
 
@@ -349,23 +344,23 @@
 ## Surprising Connections (you probably didn't know these)
 - `ProbeLinuxDiskCache()` --calls--> `time`  [INFERRED]
   ps4-linux-launcher-app/linux-loader/src/LinuxInstallDetect.cpp → tools/cpp-tests/third_party/doctest.h
+- `Controller::ApplyPadSample()` --calls--> `SystemServiceNoteTvRemoteHomeIgnored()`  [INFERRED]
+  ps4-linux-launcher-app/linux-loader/src/Controller.cpp → ps4-linux-launcher-app/linux-loader/src/SystemServiceRuntime.cpp
 - `stamp_now()` --calls--> `time`  [INFERRED]
   ps4-linux-launcher-app/linux-loader/src/Ps4Log.c → tools/cpp-tests/third_party/doctest.h
 - `applyDurableArchImageGb()` --references--> `LinuxDiskCache`  [INFERRED]
   ps4-linux-launcher-app/linux-loader/src/LinuxInstallDetect.cpp → ps4-linux-launcher-app/linux-loader/include/LinuxInstallDetect.h
 - `DetectLinuxInstallOnHdd()` --references--> `LinuxDiskCache`  [INFERRED]
   ps4-linux-launcher-app/linux-loader/src/LinuxInstallDetect.cpp → ps4-linux-launcher-app/linux-loader/include/LinuxInstallDetect.h
-- `LinuxLoaderView::ActiveSlotCurrentGb()` --references--> `LinuxDiskCache`  [INFERRED]
-  ps4-linux-launcher-app/linux-loader/src/LinuxLoaderView.cpp → ps4-linux-launcher-app/linux-loader/include/LinuxInstallDetect.h
 
 ## Import Cycles
 - None detected.
 
-## Communities (324 total, 127 thin omitted)
+## Communities (319 total, 124 thin omitted)
 
 ### Community 0 - "Application"
 Cohesion: 0.07
-Nodes (20): Application, Ctrl, Graph, Lang, m_CurrentView, m_FlipArgs, m_IsRunning, m_SystemUiOverlay (+12 more)
+Nodes (21): Application, Ctrl, Graph, Lang, m_CurrentView, m_FlipArgs, m_IsRunning, m_SystemUiOverlay (+13 more)
 
 ### Community 1 - "ps4_gbe.c"
 Cohesion: 0.08
@@ -386,10 +381,6 @@ Nodes (22): JUnitReporter, deepestSubcaseStackNames, tc, testCaseData, timer, xm
 ### Community 5 - "ps4-linux-sync.swift"
 Cohesion: 0.14
 Nodes (37): CryptoKit, assertBaikalHdmiBootargs(), assertBootSlotsMirrored(), assertInitAshSyntax(), buildAutoInitramfs(), Config, deleteInstallMarkers(), downloadIfNeeded() (+29 more)
-
-### Community 6 - "PkgLayoutGuard"
-Cohesion: 0.12
-Nodes (3): FselfShipGate, Options, PkgLayoutGuard
 
 ### Community 7 - "Graphics"
 Cohesion: 0.04
@@ -412,12 +403,12 @@ Cohesion: 0.13
 Nodes (37): ps4_append(), ps4_boot_log(), ps4_boot_log_alias_dir(), ps4_boot_log_aliases(), ps4_boot_log_begin_linux(), ps4_boot_log_ensure(), ps4_boot_log_make_symlink(), ps4_boot_log_stamp() (+29 more)
 
 ### Community 12 - "string"
-Cohesion: 0.12
+Cohesion: 0.13
 Nodes (3): CreditView::CreditView(), readFirstPositiveGbFile(), readSizeSoTGb()
 
 ### Community 13 - "Utility"
-Cohesion: 0.07
-Nodes (17): MemoryProtected, Utility, CreditView::Update(), PayloadsView::Update(), Utility::EnsureBootSequenceFullPermissions(), Utility::EnsureDirTreeFullPerms(), Utility::IsPS5(), Utility::LastChars() (+9 more)
+Cohesion: 0.08
+Nodes (17): MemoryProtected, Utility, PayloadsView::Update(), Utility::EnsureBootSequenceFullPermissions(), Utility::EnsureDirTreeFullPerms(), Utility::IsPS5(), Utility::LastChars(), Utility::LaunchShellcode() (+9 more)
 
 ### Community 14 - "ps4-lan-tray-applet.py"
 Cohesion: 0.14
@@ -428,7 +419,7 @@ Cohesion: 0.06
 Nodes (28): InstallModeKind, NewSlot, Replace, InstallTarget, InternalHdd, UsbStick, LinuxBootConfig, activeSlot (+20 more)
 
 ### Community 16 - "Language"
-Cohesion: 0.10
+Cohesion: 0.11
 Nodes (16): Language, m_Code, m_Name, m_TypefacePaths, Language::Fallback(), Language::Get(), Language::GetCode(), Language::GetData() (+8 more)
 
 ### Community 17 - "repo-path.sh"
@@ -436,8 +427,8 @@ Cohesion: 0.07
 Nodes (22): balance_py(), check_file(), check-init-ash-syntax.sh script, docker-env.sh script, PATH, repo-path.sh script, PATH, lint-all.sh script (+14 more)
 
 ### Community 18 - "SouthbridgeKind"
-Cohesion: 0.22
-Nodes (16): SouthbridgeKind, Aeolia, Baikal, Belize, Livermore, Unknown, CompatibleWithSouthbridge(), AbsoluteIndexFor() (+8 more)
+Cohesion: 0.11
+Nodes (28): KernelCatalogEntry, destPath, expectedBytes, id, maxBytes, minBytes, recommended, releasedYmd (+20 more)
 
 ### Community 19 - "Foundation"
 Cohesion: 0.12
@@ -456,20 +447,20 @@ Cohesion: 0.02
 Nodes (85): addAssert(), addFailedAssert(), allocator, basic_istream, basic_ostream, basic_string, can_use_op, char_traits (+77 more)
 
 ### Community 23 - "PayloadsView"
-Cohesion: 0.06
-Nodes (25): Payload, PayloadsView, m_ActiveColor, m_App, m_BackgroundColor, m_DividerColor, m_ErrorMessage, m_FetchStepAnim (+17 more)
+Cohesion: 0.07
+Nodes (24): Payload, PayloadsView, m_ActiveColor, m_App, m_BackgroundColor, m_DividerColor, m_ErrorMessage, m_FetchStepAnim (+16 more)
 
 ### Community 24 - "LinuxBootConfigLite.cpp"
-Cohesion: 0.06
-Nodes (45): DistroKind, Psxitarch, Ubuntu, LinuxBootConfig::BuildBootargs(), LinuxBootConfig::DistroFromId(), LinuxBootConfig::DistroId(), LinuxBootConfig::DistroLabel(), LinuxBootConfig::InstallModeLabel() (+37 more)
+Cohesion: 0.07
+Nodes (41): DistroKind, Psxitarch, Ubuntu, LinuxBootConfig::BuildBootargs(), LinuxBootConfig::DistroFromId(), LinuxBootConfig::DistroId(), LinuxBootConfig::DistroLabel(), LinuxBootConfig::InstallModeLabel() (+33 more)
 
 ### Community 25 - "Enum"
 Cohesion: 0.03
 Nodes (77): Enum, Blue, Bright, BrightGreen, BrightRed, BrightWhite, Cyan, DT_CHECK (+69 more)
 
 ### Community 26 - "ps4-linux-remote.swift"
-Cohesion: 0.22
-Nodes (20): captureScreenshot(), Cfg, .repoRoot, .scriptsDir, .sshKey, ensureSSHKey(), execSSH(), lanIP() (+12 more)
+Cohesion: 0.20
+Nodes (24): captureScreenshot(), Cfg, .repoRoot, .scriptsDir, .sshKey, ensureSSHKey(), execSSH(), lanIP() (+16 more)
 
 ### Community 27 - "Controller.cpp"
 Cohesion: 0.09
@@ -483,13 +474,13 @@ Nodes (6): LinuxLoaderView::ApplyAdvancedAction(), LinuxLoaderView::BuildAdvance
 Cohesion: 0.32
 Nodes (16): cache_get(), cache_write_line(), cmd_boot(), cmd_cache(), cmd_check(), expired(), file_size(), heal_helpers() (+8 more)
 
-### Community 30 - "InitramfsSelect.cpp"
-Cohesion: 0.07
-Nodes (31): HttpsDownloadResult, bytesWritten, error, ok, Application::Run(), CloseRequest(), HttpSession, conn (+23 more)
+### Community 30 - "HttpsDownload.cpp"
+Cohesion: 0.12
+Nodes (16): HttpsDownloadResult, bytesWritten, error, ok, CloseRequest(), HttpSession, conn, httpCtx (+8 more)
 
 ### Community 31 - "SettingsView"
-Cohesion: 0.09
-Nodes (16): Application, SettingsView, m_App, m_Config, m_MainItems, m_MainSelected, m_PickerKind, m_PickerLabels (+8 more)
+Cohesion: 0.04
+Nodes (41): Application, SettingKind, ApplyRecommended, ArchGb, Info, InstallTarget, Payload, RedetectHardware (+33 more)
 
 ### Community 32 - "BootStackStatus"
 Cohesion: 0.09
@@ -499,9 +490,9 @@ Nodes (20): BootStackStatus, initramfsBytes, initramfsPresent, initramfsSizeOk, 
 Cohesion: 0.13
 Nodes (28): bubble_has_display_text(), build_thread(), collect_bubbles_from_kv(), connect(), conv_header_entry(), hydrate_composer(), load_bubble_templates(), load_head_template() (+20 more)
 
-### Community 34 - "Ps4Log.c"
-Cohesion: 0.06
-Nodes (35): AppFileLog, Ps4LogLevel, AppFileLog::Error(), AppFileLog::ErrorErrno(), AppFileLog::Info(), AppFileLog::InitSession(), AppFileLog::LogPath(), AppFileLog::Warn() (+27 more)
+### Community 34 - "JUnitTestCaseData"
+Cohesion: 0.11
+Nodes (17): stamp_now(), JUnitTestCaseData, JUnitTestCase, classname, errors, failures, name, time (+9 more)
 
 ### Community 35 - "LinuxDiskCache"
 Cohesion: 0.10
@@ -513,7 +504,7 @@ Nodes (3): check_file_magic(), ElfEHdr, ElfSHdr
 
 ### Community 37 - "Color"
 Cohesion: 0.10
-Nodes (29): Color, a, b, g, r, Resource, m_App, m_Circle (+21 more)
+Nodes (30): Color, a, b, g, r, Resource, m_App, m_Circle (+22 more)
 
 ### Community 38 - "wow-forever-launch-ps4.sh"
 Cohesion: 0.15
@@ -544,28 +535,24 @@ Cohesion: 0.18
 Nodes (11): Image, channels, height, img, use_alpha, width, Graphics::DrawPNG(), Graphics::DrawRectangle() (+3 more)
 
 ### Community 46 - "Graphics.cpp"
-Cohesion: 0.11
-Nodes (15): Graphics::AllocateVideoMem(), Graphics::AllocDisplayMemBump(), Graphics::DeallocateVideoMem(), Graphics::DrawPixel(), Graphics::FrameBufferFill(), Graphics::FrameBufferGetLastFlip(), Graphics::FrameBufferSaveFlip(), Graphics::FrameBufferSwap() (+7 more)
-
-### Community 47 - "SettingKind"
-Cohesion: 0.18
-Nodes (11): SettingKind, ApplyRecommended, ArchGb, Info, InstallTarget, Payload, RedetectHardware, SaveBootFiles (+3 more)
+Cohesion: 0.12
+Nodes (14): Graphics::AllocateVideoMem(), Graphics::AllocDisplayMemBump(), Graphics::DeallocateVideoMem(), Graphics::DrawPixel(), Graphics::FrameBufferGetLastFlip(), Graphics::FrameBufferSaveFlip(), Graphics::FrameBufferSwap(), Graphics::FrameWait() (+6 more)
 
 ### Community 48 - "os"
-Cohesion: 0.12
-Nodes (17): already_running(), _fix_xauth(), main(), resolve_icon(), build_cq_read_req(), cq_exec(), ensure_icc_node(), I2cSmbusData (+9 more)
+Cohesion: 0.23
+Nodes (9): build_cq_read_req(), cq_exec(), ensure_icc_node(), I2cSmbusData, I2cSmbusIoctlData, IccCmd, main(), read_one() (+1 more)
 
 ### Community 49 - "LinuxInstallState"
 Cohesion: 0.11
 Nodes (17): LinuxInstallLevel, None, Partial, Ready, LinuxInstallState, activeSlot, archImgPath, archImgSizeGb (+9 more)
 
-### Community 50 - "EasterX"
-Cohesion: 0.27
-Nodes (3): EasterX, geom_is_root_menu(), load_rgba()
+### Community 50 - "bin/ps4-start-easter-egg.py"
+Cohesion: 0.09
+Nodes (14): already_running(), EasterX, _fix_xauth(), geom_is_root_menu(), load_rgba(), main(), resolve_icon(), already_running() (+6 more)
 
 ### Community 51 - "ps4-tray-scale-panel-icons.py"
-Cohesion: 0.16
-Nodes (17): chown_tree(), content_bbox(), gtk_update_cache(), install_tree(), iter_source_svgs(), main(), _match_name(), render_svg() (+9 more)
+Cohesion: 0.24
+Nodes (10): chown_tree(), content_bbox(), gtk_update_cache(), install_tree(), iter_source_svgs(), main(), _match_name(), render_svg() (+2 more)
 
 ### Community 52 - "ps4-linux-launcher-build.swift"
 Cohesion: 0.26
@@ -615,33 +602,37 @@ Nodes (10): ps4_slot_archive_for(), ps4_slot_image_for(), ps4_slot_load_intent()
 Cohesion: 0.21
 Nodes (7): LinuxBootStackLogic, RemoteCheck, .initramfsPresent, .initramfsSizeOk, .kernelPresent, .kernelSizeOk, .readyForLaunch
 
-### Community 67 - "MenuItem"
-Cohesion: 0.33
-Nodes (5): MenuItem, kind, selectable, subtitle, title
+### Community 66 - "bootTrace"
+Cohesion: 0.18
+Nodes (16): Application::Application(), Application::Render(), bootTrace(), bootTraceStep(), logEbootOnDiskSize(), main(), failSafeHoldAndExit(), failSafeNotify() (+8 more)
+
+### Community 67 - "AppFileLog"
+Cohesion: 0.16
+Nodes (9): AppFileLog, AppFileLog::Error(), AppFileLog::ErrorErrno(), AppFileLog::Info(), AppFileLog::InitSession(), AppFileLog::LogPath(), AppFileLog::Warn(), ps4_log_active_path() (+1 more)
 
 ### Community 68 - "ubuntu-xfce-polish-ps4.sh script"
 Cohesion: 0.18
 Nodes (7): install-ubuntu-gui-staged-ps4.sh script, restart-xfce-session-ps4.sh script, restore-xfce-light-ps4.sh script, ubuntu-gui-ps4.sh script, ubuntu-look-arch.sh script, install_pkg(), ubuntu-xfce-polish-ps4.sh script
 
-### Community 70 - "SettingsScreen"
-Cohesion: 0.67
-Nodes (3): SettingsScreen, Main, Picker
+### Community 70 - "Ps4NetworkInherit.cpp"
+Cohesion: 0.16
+Nodes (8): Application::Run(), isWifiIface(), maskToDotted(), parseDefaultGw(), WritePs4NetworkInheritConf(), refreshOverlayFromStatus(), SystemServiceNoteTvRemoteHomeIgnored(), SystemServicePumpFrame()
 
-### Community 72 - "FailSafe.c"
-Cohesion: 0.07
-Nodes (35): Application::Application(), Application::Render(), bootTrace(), bootTraceEarliest(), bootTraceProcessStart(), bootTraceRunStart(), bootTraceStep(), ensure_parent() (+27 more)
+### Community 72 - "unistd"
+Cohesion: 0.11
+Nodes (6): clear_band(), draw_char(), main(), put_px(), read_geom(), read_sys_int()
 
-### Community 73 - "Equatable"
-Cohesion: 0.17
-Nodes (10): LinuxInstallDetectLogic, LinuxInstallInputs, LinuxInstallLevel, none, partial, ready, LinuxInstallPaths, LinuxInstallState (+2 more)
+### Community 73 - "ArchGrowLogic"
+Cohesion: 0.05
+Nodes (31): ArchGrowLogic, FlagAction, unlink, write, GrowState, done, failed, needed (+23 more)
 
 ### Community 74 - "MainMenuAction"
 Cohesion: 0.12
 Nodes (17): MainMenuAction, Advanced, BootDisplay, BootSlot, Distro, Initramfs, InstallGb, InstallMode (+9 more)
 
 ### Community 75 - "ps4-linux-make-fself.py"
-Cohesion: 0.12
-Nodes (8): main(), auth_info_type(), ensure_hex_string(), hmac_sha256(), input_file_type(), MyParser, output_file_type(), sha256()
+Cohesion: 0.15
+Nodes (5): auth_info_type(), ensure_hex_string(), hmac_sha256(), MyParser, sha256()
 
 ### Community 76 - "heal-boot-warnings-ps4.sh script"
 Cohesion: 0.23
@@ -660,8 +651,8 @@ Cohesion: 0.17
 Nodes (12): SubScreen, AdjustInstallGb, AdvancedMenu, ConfirmReinstall, None, PickBootSlot, PickDistro, PickInitramfs (+4 more)
 
 ### Community 81 - "InitramfsOption"
-Cohesion: 0.15
-Nodes (22): InitramfsOption, bytes, canDownload, expectedBytes, id, isActive, maxBytes, minBytes (+14 more)
+Cohesion: 0.11
+Nodes (18): DownloadResult, bytesWritten, error, ok, InitramfsOption, bytes, canDownload, expectedBytes (+10 more)
 
 ### Community 82 - "install-battlenet-wine-ps4.sh"
 Cohesion: 0.20
@@ -671,9 +662,9 @@ Nodes (10): DISPLAY, LD_LIBRARY_PATH, PATH, install-battlenet-wine-ps4.sh script
 Cohesion: 0.80
 Nodes (4): blog(), read_gb(), ps4-arch-grow-online.sh script, write_grow_status()
 
-### Community 85 - "ArchGrowLogic"
-Cohesion: 0.19
-Nodes (6): ArchGrowLogic, FlagAction, unlink, write, GrowStatusInfo, .isComplete
+### Community 85 - "BootTrace.c"
+Cohesion: 0.24
+Nodes (8): Ps4LogLevel, bootTraceEarliest(), bootTraceLogPath(), bootTraceProcessStart(), bootTraceRunStart(), ensure_parent(), write_step_file(), ps4_log_sot_path()
 
 ### Community 86 - "ps4-shutdown-with-splash.sh"
 Cohesion: 0.52
@@ -692,8 +683,8 @@ Cohesion: 0.36
 Nodes (11): build_args(), DISPLAY, ensure_passfile(), foreground_x11vnc(), have_x11vnc(), ps4-x11vnc-stream.sh script, start_x11vnc(), status_x11vnc() (+3 more)
 
 ### Community 90 - "Controller::ApplyPadSample"
-Cohesion: 0.39
-Nodes (6): ps4linuxIsInterceptedOnly(), ps4linuxIsTvRemoteHomeRaw(), ps4linuxNormalizePadButtons(), Controller::ApplyPadSample(), mapTvRemoteButtons(), SystemServiceNoteTvRemoteHomeIgnored()
+Cohesion: 0.48
+Nodes (5): ps4linuxIsInterceptedOnly(), ps4linuxIsTvRemoteHomeRaw(), ps4linuxNormalizePadButtons(), Controller::ApplyPadSample(), mapTvRemoteButtons()
 
 ### Community 91 - "Controller::MergeStandardPadRead"
 Cohesion: 0.25
@@ -843,6 +834,10 @@ Nodes (6): is_good_jwmrc(), pick_source(), restore_desktop_ui(), restore_tray_ic
 Cohesion: 0.16
 Nodes (11): break-xorg-bootloop-ps4.sh script, ensure-never-again-xorg-ps4.sh script, fix-psxita-permissions-ps4.sh script, fix-xauth-ps4.sh script, fix-xorg-log-perms-ps4.sh script, ensure_dir(), log(), own() (+3 more)
 
+### Community 135 - "ps4-tray-sot.py"
+Cohesion: 0.42
+Nodes (7): apply_order(), cmd_list(), find_conf(), main(), parse_conf(), set_enabled(), write_conf()
+
 ### Community 136 - "re"
 Cohesion: 0.14
 Nodes (12): buttons_xml(), language_enabled(), load_enabled_lr(), main(), patch(), buttons_xml(), language_enabled(), load_enabled_lr() (+4 more)
@@ -920,8 +915,8 @@ Cohesion: 0.83
 Nodes (3): check_applet(), check_normalizer(), check-kb-tray-glyphs.sh script
 
 ### Community 164 - "OrbisSystemServiceStatusLite"
-Cohesion: 0.18
-Nodes (10): OrbisSystemServiceEventLite, event_type, param, OrbisSystemServiceStatusLite, event_num, is_cpu_mode7_cpu_normal, is_game_live_streaming_on_air, is_in_background_execution (+2 more)
+Cohesion: 0.29
+Nodes (7): OrbisSystemServiceStatusLite, event_num, is_cpu_mode7_cpu_normal, is_game_live_streaming_on_air, is_in_background_execution, is_out_of_vr_play_area, is_system_ui_overlaid
 
 ### Community 167 - "ps4-boot-watchdog-arch.sh"
 Cohesion: 1.00
@@ -935,9 +930,9 @@ Nodes (5): PS4_BOOT_LOG, PS4_BOOT_LOG_DATA, PS4_BOOT_LOG_HDD, PS4_LOCK_DIR, test
 Cohesion: 0.50
 Nodes (4): _clock_viewable(), DISPLAY, ps4-tray-clock.sh script, XDG_RUNTIME_DIR
 
-### Community 241 - "EasterX"
-Cohesion: 0.27
-Nodes (3): EasterX, geom_is_root_menu(), load_rgba()
+### Community 241 - "FailSafe.c"
+Cohesion: 0.47
+Nodes (8): failSafeEnsureParentDir(), failSafeIsFselfMagic(), failSafeIsKexecBinPayload(), failSafeMaterializeFile(), failSafeReadMagic4(), failSafeResolveMenuLoadPath(), failSafeVerifyMenuBinary(), measureSeekEnd()
 
 ### Community 243 - "generate-boot-splash.py"
 Cohesion: 0.30
@@ -960,12 +955,12 @@ Cohesion: 0.33
 Nodes (4): Controller::GetMenuBackPressed(), Controller::GetMenuConfirmPressed(), Controller::KeycodeToPadButton(), Controller::PulseMenuConfirm()
 
 ### Community 249 - "KernelOption"
-Cohesion: 0.14
-Nodes (20): KernelOption, bytes, canDownload, expectedBytes, id, isActive, maxBytes, minBytes (+12 more)
+Cohesion: 0.11
+Nodes (18): KernelDownloadResult, bytesWritten, error, ok, KernelOption, bytes, canDownload, expectedBytes (+10 more)
 
 ### Community 251 - "pathlib"
-Cohesion: 0.17
-Nodes (7): _font(), main(), render(), content_bbox(), icon_dirs(), main(), normalize()
+Cohesion: 0.10
+Nodes (14): content_bbox(), icon_dirs(), main(), normalize(), _font(), main(), render(), content_bbox() (+6 more)
 
 ### Community 252 - "ConsoleReporter"
 Cohesion: 0.12
@@ -1008,20 +1003,20 @@ Cohesion: 0.15
 Nodes (7): Subcase, m_entered, m_signature, SubcaseSignature, m_file, m_line, m_name
 
 ### Community 267 - "BootDisplayMode"
-Cohesion: 0.20
-Nodes (15): BootDisplayMode, Animation, HdmiLogs, Application::ShowFatalReason(), BuildBootargs(), CmdlineSuffix(), CommonBootargsBase(), FileToken() (+7 more)
+Cohesion: 0.22
+Nodes (14): BootDisplayMode, Animation, HdmiLogs, Application::ShowFatalReason(), BuildBootargs(), CmdlineSuffix(), CommonBootargsBase(), FileToken() (+6 more)
 
 ### Community 268 - "ps4-boot-watchdog.sh"
 Cohesion: 0.44
 Nodes (8): force_reboot(), health_failed(), PATH, ps4_wd_cancelled(), ps4_wd_should_handoff(), ps4_wd_sleep(), ps4-boot-watchdog.sh script, wlog()
 
 ### Community 269 - "._prepare"
-Cohesion: 0.20
-Nodes (5): align_up(), SignedElfExInfo, SignedElfFile, SignedElfMetaFooter, SignedElfNpdrmControlBlock
+Cohesion: 0.15
+Nodes (7): align_up(), ElfFile, SignedElfExInfo, SignedElfFile, SignedElfMetaBlock, SignedElfMetaFooter, SignedElfNpdrmControlBlock
 
-### Community 270 - "SyncArchPreserveDecision"
-Cohesion: 0.29
-Nodes (6): SyncArchPreserveDecision, explicitWipe, noArchOnConsole, preserveInstalled, removePartialOnly, SyncArchPreserveLogic
+### Community 270 - "Ps4Log.c"
+Cohesion: 0.36
+Nodes (6): append_raw(), ensure_parent(), ps4_log(), ps4_log_at(), ps4_log_run_start(), ps4_log_write()
 
 ### Community 271 - "IsNaN"
 Cohesion: 0.40
@@ -1039,9 +1034,9 @@ Nodes (4): need(), check-arch-grow-contract.sh script, need(), check-arch-grow-m
 Cohesion: 0.41
 Nodes (10): applyDistroFromMeta(), applyDurableArchImageGb(), DetectLinuxInstallOnHdd(), fillReadyFromMetaStatus(), installStatusIndicatesComplete(), metaLooksComplete(), mirrorInstallMeta(), readFirstExistingText() (+2 more)
 
-### Community 278 - "string"
-Cohesion: 0.50
-Nodes (4): ActiveId(), idFromFileName(), MappedIdForKernel(), readFirstLine()
+### Community 278 - "Utility::FileSizeBytes"
+Cohesion: 0.28
+Nodes (13): ActiveId(), appendUnique(), idFromFileName(), joinBoot(), ListOptions(), loadExtraCatalog(), looksLikeInitramfsName(), MappedIdForKernel() (+5 more)
 
 ### Community 280 - "ps4-tray-dock-forbid.sh script"
 Cohesion: 0.47
@@ -1060,7 +1055,7 @@ Cohesion: 0.52
 Nodes (6): bad(), forbid(), need(), PATH, say(), check-boot-log-sot.sh script
 
 ### Community 285 - "os"
-Cohesion: 0.21
+Cohesion: 0.23
 Nodes (5): already_running(), current_label(), KbTray, main(), resolve_icon()
 
 ### Community 286 - "bin/ps4-desktop-refresh-ui.sh"
@@ -1068,16 +1063,20 @@ Cohesion: 0.35
 Nodes (11): ensure_xenv(), force_sort_none(), items_xy_fingerprint(), log(), main(), pcmanfm_desktop_pids(), pointer_busy(), ps4-desktop-refresh-ui.sh script (+3 more)
 
 ### Community 287 - "InitramfsCatalogEntry"
-Cohesion: 0.18
-Nodes (11): InitramfsCatalogEntry, expectedBytes, fileName, id, kernelIds, maxBytes, minBytes, recommended (+3 more)
+Cohesion: 0.13
+Nodes (15): InitramfsCatalogEntry, expectedBytes, fileName, id, kernelIds, maxBytes, minBytes, recommended (+7 more)
 
 ### Community 288 - "linux-postinstall/ps4-tray-clock.py"
 Cohesion: 0.14
 Nodes (8): apply_system_time_locale(), _conf_paths(), _family_installed(), main(), read_font_conf(), _read_locale_conf(), resolve_font_description(), TrayClock
 
-### Community 289 - "bin/ps4-tray-normalize-shortcut-icons.py"
-Cohesion: 0.43
-Nodes (4): content_bbox(), icon_dirs(), main(), normalize()
+### Community 289 - "Utility::EnsureParentDirFullPerms"
+Cohesion: 0.50
+Nodes (5): Activate(), copyFile(), SetMappedIdForKernel(), writeText(), Utility::EnsureParentDirFullPerms()
+
+### Community 291 - "LinuxMenuLogic"
+Cohesion: 0.13
+Nodes (10): LinuxMainMenuAction, advanced, bootSlot, distro, installGb, installMode, newInstallWipe, primaryLaunch (+2 more)
 
 ### Community 292 - "ps4-hdmi-recover-now.sh"
 Cohesion: 0.67
@@ -1087,25 +1086,17 @@ Nodes (3): DISPLAY, log(), ps4-hdmi-recover-now.sh script
 Cohesion: 0.38
 Nodes (10): cmd_get(), cmd_install_apple(), cmd_list(), cmd_seed_default(), cmd_set(), ensure_user_conf_dir(), read_kv(), ps4-tray-clock-font.sh script (+2 more)
 
-### Community 294 - "LinuxMainMenuAction"
-Cohesion: 0.20
-Nodes (9): LinuxMainMenuAction, advanced, bootSlot, distro, installGb, installMode, newInstallWipe, primaryLaunch (+1 more)
+### Community 294 - "OrbisSystemServiceEventLite"
+Cohesion: 0.67
+Nodes (3): OrbisSystemServiceEventLite, event_type, param
 
 ### Community 295 - "bin/ps4-kb-layout.sh"
 Cohesion: 0.57
 Nodes (7): cmd_set(), cmd_status(), cmd_toggle(), DISPLAY, ensure_kb_tray(), set_tray_icon(), ps4-kb-layout.sh script
 
-### Community 297 - "GrowState"
-Cohesion: 0.29
-Nodes (7): GrowState, done, failed, needed, running, skipAlready, unknown
-
 ### Community 299 - "ps4-start-menu-easter.sh"
 Cohesion: 0.50
 Nodes (4): DISPLAY, HOME, ps4-start-menu-easter.sh script, win_ids()
-
-### Community 301 - "DownloadResult"
-Cohesion: 0.33
-Nodes (5): DownloadResult, bytesWritten, error, ok, DownloadAndActivate()
 
 ### Community 302 - "ps4-start-easter-egg.sh"
 Cohesion: 0.50
@@ -1119,9 +1110,9 @@ Nodes (3): DISPLAY, ps4-start-tray.sh script, XDG_RUNTIME_DIR
 Cohesion: 0.57
 Nodes (6): is_good_jwmrc(), pick_source(), restore_desktop_ui(), restore_tray_icons(), safe_cp(), restore-jwm-safe-default-ps4.sh script
 
-### Community 308 - "KernelCatalogEntry"
-Cohesion: 0.11
-Nodes (20): KernelCatalogEntry, destPath, expectedBytes, id, maxBytes, minBytes, recommended, releasedYmd (+12 more)
+### Community 308 - "KernelDownload.cpp"
+Cohesion: 0.30
+Nodes (14): Activate(), appendUnique(), copyFile(), DownloadAndActivate(), DownloadEntry(), idFromFileName(), ListOptions(), loadExtraCatalog() (+6 more)
 
 ### Community 309 - "bin/ps4-tray-shortcut.sh"
 Cohesion: 0.50
@@ -1143,32 +1134,28 @@ Nodes (3): forbid(), need(), check-desktop-refresh-no-move.sh script
 Cohesion: 0.83
 Nodes (3): die(), run(), ps4-cec-tv-switch.sh script
 
-### Community 324 - "drawMenuRow"
-Cohesion: 0.40
-Nodes (3): drawMenuRow(), SettingsView::RenderMainList(), SettingsView::RenderPickerList()
-
 ### Community 332 - "enable-dual-net-ps4.sh script"
 Cohesion: 0.83
 Nodes (3): install_unit(), _ps4_dual_net_online(), enable-dual-net-ps4.sh script
 
 ## Knowledge Gaps
-- **710 isolated node(s):** `PATH`, `LD_LIBRARY_PATH`, `WINEARCH`, `WINEDEBUG`, `DISPLAY` (+705 more)
+- **710 isolated node(s):** `DISPLAY`, `.repoRoot`, `.sshKey`, `.scriptsDir`, `goldhenFTP` (+705 more)
   These have ≤1 connection - possible missing edges. (Counts symbols only; 1374 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **127 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **124 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `String` connect `String` to `XmlWriter`, `Ps4Log.c`, `JUnitReporter`, `FailSafe.c`, `AssertData`, `SubcaseSignature`, `TestCase`, `ContextOptions`, `doctest.h`, `Ps4Log`?**
-  _High betweenness centrality (0.137) - this node is a cross-community bridge._
+- **Why does `String` connect `String` to `XmlWriter`, `JUnitReporter`, `AssertData`, `TestCase`, `SubcaseSignature`, `ContextOptions`, `Ps4Log.c`, `BootTrace.c`, `doctest.h`, `Ps4Log`?**
+  _High betweenness centrality (0.162) - this node is a cross-community bridge._
 - **Are the 21 inferred relationships involving `Graphics` (e.g. with `CreditView::Render()` and `chipWidth()`) actually correct?**
   _`Graphics` has 21 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `PATH`, `LD_LIBRARY_PATH`, `WINEARCH` to the rest of the system?**
+- **What connects `DISPLAY`, `.repoRoot`, `.sshKey` to the rest of the system?**
   _710 weakly-connected nodes found - possible missing edges._
 - **Should `Application` be split into smaller, more focused modules?**
-  _Cohesion score 0.06896551724137931 - nodes in this community are weakly interconnected._
-- **Why does `Foundation` connect `Foundation` to `RemoteCheck`, `Ps4Log`, `ps4-linux-sync.swift`, `ConsoleLaunchE2E`, `LinuxMainMenuAction`, `Equatable`, `ps4-linux-cursor-chats-migrate.swift`, `.validateBundledAssets`, `SyncArchPreserveDecision`, `ps4-linux-legacy-titles.swift`, `.isKexecLoaderBin`, `ps4-linux-launcher-build.swift`, `ps4-linux-console-cycle.swift`, `.runIntegration`, `ps4-linux-remote.swift`?**
-  _High betweenness centrality (0.116) - this node is a cross-community bridge._
+  _Cohesion score 0.07126436781609195 - nodes in this community are weakly interconnected._
+- **Why does `Foundation` connect `Foundation` to `RemoteCheck`, `LinuxMenuLogic`, `Ps4Log`, `ps4-linux-sync.swift`, `ConsoleLaunchE2E`, `ArchGrowLogic`, `ps4-linux-cursor-chats-migrate.swift`, `.validateBundledAssets`, `ps4-linux-legacy-titles.swift`, `.isKexecLoaderBin`, `ps4-linux-launcher-build.swift`, `ps4-linux-console-cycle.swift`, `.runIntegration`, `ps4-linux-remote.swift`?**
+  _High betweenness centrality (0.136) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `Controller` (e.g. with `CreditView::Update()` and `LinuxLoaderView::LeaveSubScreen()`) actually correct?**
   _`Controller` has 6 INFERRED edges - model-reasoned connections that need verification._
 - **Should `ps4_gbe.c` be split into smaller, more focused modules?**

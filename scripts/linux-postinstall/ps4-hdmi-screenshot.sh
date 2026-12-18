@@ -20,8 +20,14 @@ capture_x11() {
     lightshot "$dest" >/dev/null
     return 0
   fi
-  if [[ -n "${AUTH:-}" ]] && command -v scrot >/dev/null 2>&1; then
-    runuser -u psxita -- env DISPLAY=:0 XAUTHORITY="$AUTH" scrot -z -o "$dest"
+  # ImageMagick import — reliable on psxitarch when Lightshot binary is missing.
+  if command -v import >/dev/null 2>&1; then
+    runuser -u psxita -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} HOME=/home/psxita \
+      timeout 20 import -window root "$dest" >/dev/null 2>&1 && return 0
+  fi
+  if command -v scrot >/dev/null 2>&1; then
+    runuser -u psxita -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} HOME=/home/psxita \
+      scrot -z -o "$dest"
     return 0
   fi
   return 1

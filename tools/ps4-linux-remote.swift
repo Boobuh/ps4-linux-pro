@@ -194,43 +194,166 @@ func execSSH(_ cfg: Cfg, command: [String]) throws {
     }
 }
 
-func scpPush(_ cfg: Cfg, local: String, remote: String) throws {
-    _ = try ensureSSHKey(cfg)
-    let (_, st) = try sh("/usr/bin/scp", ["-o", "StrictHostKeyChecking=no", "-i", cfg.sshKey.path, local, "\(cfg.sshUser)@\(cfg.host):\(remote)"])
-    guard st == 0 else { throw NSError(domain: "remote", code: 5, userInfo: [NSLocalizedDescriptionKey: "scp push failed"]) }
+func scpArgs(_ cfg: Cfg) -> [String] {
+    [
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "BatchMode=yes",
+        "-o", "ConnectTimeout=15",
+        "-i", cfg.sshKey.path,
+    ]
 }
 
-func scpPull(_ cfg: Cfg, remote: String, local: String) throws {
+/// Retry scp a few times (sick Arch.img / high iowait often flakes once).
+func scpPush(_ cfg: Cfg, local: String, remote: String, attempts: Int = 3) throws {
     _ = try ensureSSHKey(cfg)
-    let (_, st) = try sh("/usr/bin/scp", ["-o", "StrictHostKeyChecking=no", "-i", cfg.sshKey.path, "\(cfg.sshUser)@\(cfg.host):\(remote)", local])
-    guard st == 0 else { throw NSError(domain: "remote", code: 6, userInfo: [NSLocalizedDescriptionKey: "scp pull failed"]) }
+    var last = ""
+    for n in 1...max(1, attempts) {
+        let (out, st) = try sh(
+            "/usr/bin/scp",
+            scpArgs(cfg) + [local, "\(cfg.sshUser)@\(cfg.host):\(remote)"],
+            timeout: 90
+        )
+        if st == 0 { return }
+        last = out.trimmingCharacters(in: .whitespacesAndNewlines)
+        if n < attempts { Thread.sleep(forTimeInterval: Double(n) * 0.6) }
+    }
+    let detail = last.isEmpty ? "scp push \(local) → \(remote) failed after \(attempts) tries" : last
+    throw NSError(domain: "remote", code: 5, userInfo: [NSLocalizedDescriptionKey: detail])
 }
 
-func captureScreenshot(_ cfg: Cfg, output: String) throws {
+func scpPull(_ cfg: Cfg, remote: String, local: String, attempts: Int = 3) throws {
     _ = try ensureSSHKey(cfg)
-    let script = cfg.scriptsDir.appendingPathComponent("ps4-hdmi-screenshot.sh")
-    let scratch = cfg.sshUser == "root" ? "/root/ps4-hdmi-screenshot.sh" : "/tmp/ps4-hdmi-screenshot.sh"
-    try scpPush(cfg, local: script.path, remote: scratch)
-    _ = try sh("/usr/bin/ssh", [
-        "-o", "StrictHostKeyChecking=no", "-i", cfg.sshKey.path,
-        "\(cfg.sshUser)@\(cfg.host)", "bash", scratch,
-    ], timeout: 60)
+    var last = ""
+    for n in 1...max(1, attempts) {
+        let (out, st) = try sh(
+            "/usr/bin/scp",
+            scpArgs(cfg) + ["\(cfg.sshUser)@\(cfg.host):\(remote)", local],
+            timeout: 90
+        )
+        if st == 0 { return }
+        last = out.trimmingCharacters(in: .whitespacesAndNewlines)
+        if n < attempts { Thread.sleep(forTimeInterval: Double(n) * 0.6) }
+    }
+    let detail = last.isEmpty ? "scp pull \(remote) failed after \(attempts) tries" : last
+    throw NSError(domain: "remote", code: 6, userInfo: [NSLocalizedDescriptionKey: detail])
+}
+
+/// Run remote bash with local script on stdin (no scp of the helper — survives sick rootfs).
+func sshBashStdin(_ cfg: Cfg, localScript: URL, remoteCmd: String, timeout: Int = 60) throws -> (String, Int32) {
+    _ = try ensureSSHKey(cfg)
+    guard let fh = FileHandle(forReadingAtPath: localScript.path) else {
+        throw NSError(domain: "remote", code: 8, userInfo: [NSLocalizedDescriptionKey: "cannot read \(localScript.path)"])
+    }
+    defer { try? fh.close() }
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+    task.arguments = sshBase(cfg) + [remoteCmd]
+    task.standardInput = fh
+    let out = Pipe()
+    let err = Pipe()
+    task.standardOutput = out
+    task.standardError = err
+    try task.run()
+    task.waitUntilExit()
+    let s = (String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "")
+        + (String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "")
+    return (s, task.terminationStatus)
+}
+
+func localOutURL(_ output: String) -> URL {
     var outURL = URL(fileURLWithPath: output)
     if !outURL.path.hasPrefix("/") {
         outURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(output)
     }
+    return outURL
+}
+
+func pullScreenshotPNG(_ cfg: Cfg, to outURL: URL) throws -> Bool {
     try? FileManager.default.removeItem(at: outURL)
-    // Prefer Lightshot/scrot X11 PNG (fb0 is often black on PS4 amdgpudrmfb).
+    // Prefer Lightshot/X11 PNG (fb0 is often black on PS4 amdgpudrmfb).
     for remote in ["/tmp/lightshot-now.png", "/tmp/ps4-x11.png", "/tmp/ps4-hdmi.png"] {
         if (try? scpPull(cfg, remote: remote, local: outURL.path)) != nil,
            FileManager.default.fileExists(atPath: outURL.path),
-           ((try? outURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 50_000 {
+           ((try? outURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 8_000 {
+            return true
+        }
+        try? FileManager.default.removeItem(at: outURL)
+    }
+    return false
+}
+
+func captureScreenshot(_ cfg: Cfg, output: String) throws {
+    _ = try ensureSSHKey(cfg)
+    let outURL = localOutURL(output)
+    try FileManager.default.createDirectory(
+        at: outURL.deletingLastPathComponent(),
+        withIntermediateDirectories: true
+    )
+
+    // 1) Inline capture → /tmp only (no scp push; works when Arch.img EIO blocks home/root writes).
+    let inline = #"""
+    set +e
+    OUT=/tmp/lightshot-now.png
+    AUTH=$(ls -t /tmp/serverauth.* 2>/dev/null | head -1 || true)
+    export DISPLAY=:0
+    [[ -n "${AUTH:-}" ]] && export XAUTHORITY="$AUTH"
+    run_x() {
+      if [[ "$(id -u)" -eq 0 ]]; then
+        runuser -u psxita -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} HOME=/home/psxita "$@"
+      else
+        env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} HOME="${HOME:-/home/psxita}" "$@"
+      fi
+    }
+    ok=0
+    if command -v lightshot >/dev/null 2>&1; then
+      lightshot "$OUT" >/dev/null 2>&1 && ok=1
+    fi
+    if [[ "$ok" -eq 0 ]] && command -v import >/dev/null 2>&1; then
+      run_x timeout 20 import -window root "$OUT" >/dev/null 2>&1 && ok=1
+    fi
+    if [[ "$ok" -eq 0 ]] && command -v scrot >/dev/null 2>&1; then
+      run_x scrot -z -o "$OUT" >/dev/null 2>&1 && ok=1
+    fi
+    if [[ "$ok" -eq 1 && -s "$OUT" ]]; then
+      cp -f "$OUT" /tmp/ps4-x11.png /tmp/ps4-hdmi.png 2>/dev/null || true
+      chmod a+r "$OUT" /tmp/ps4-x11.png /tmp/ps4-hdmi.png 2>/dev/null || true
+      echo "inline-ok $(wc -c <"$OUT")"
+      exit 0
+    fi
+    echo "inline-miss" >&2
+    exit 1
+    """#
+
+    _ = try? sh("/usr/bin/ssh", sshBase(cfg) + ["bash", "-lc", inline], timeout: 45)
+
+    if try pullScreenshotPNG(cfg, to: outURL) {
+        print(outURL.path)
+        return
+    }
+
+    // 2) Pipe repo helper on stdin (still no scp of the .sh onto the console).
+    let script = cfg.scriptsDir.appendingPathComponent("ps4-hdmi-screenshot.sh")
+    if FileManager.default.fileExists(atPath: script.path) {
+        let remoteRun = cfg.sshUser == "root" ? "bash -s" : "sudo -n bash -s"
+        _ = try? sshBashStdin(cfg, localScript: script, remoteCmd: remoteRun, timeout: 60)
+        if try pullScreenshotPNG(cfg, to: outURL) {
             print(outURL.path)
             return
         }
     }
+
+    // 3) Last resort: fb0 raw → PNG on Mac (still tmpfs on console).
     let rawURL = outURL.deletingPathExtension().appendingPathExtension("raw")
-    try scpPull(cfg, remote: "/tmp/ps4-fb.raw", local: rawURL.path)
+    try? FileManager.default.removeItem(at: rawURL)
+    do {
+        try scpPull(cfg, remote: "/tmp/ps4-fb.raw", local: rawURL.path)
+    } catch {
+        throw NSError(
+            domain: "remote",
+            code: 7,
+            userInfo: [NSLocalizedDescriptionKey: "screenshot failed (no X11 PNG in /tmp and no fb raw)"]
+        )
+    }
     let py = cfg.repoRoot.appendingPathComponent("tools/ps4-linux-fb-to-png.py")
     let (conv, st) = try sh("/usr/bin/python3", [py.path, rawURL.path, "-o", outURL.path], timeout: 30)
     guard st == 0 else {

@@ -60,10 +60,11 @@ chown "$CURSOR_USER:$CURSOR_USER" "$BIN_DIR/cursor"
 if [[ ! -x /usr/local/bin/ps4-cursor ]]; then
   cat >/usr/local/bin/ps4-cursor <<EOF
 #!/bin/bash
-exec "$APPIMAGE" --no-sandbox --disable-gpu-sandbox --disable-dev-shm-usage "\$@" >/dev/null 2>&1 &
+exec "$APPIMAGE" --classic --no-sandbox --disable-gpu-sandbox --disable-dev-shm-usage "\$@" >/dev/null 2>&1 &
 EOF
   chmod 755 /usr/local/bin/ps4-cursor
 fi
+
 
 PIXMAP_DIR="$HOME_DIR/.local/share/pixmaps"
 mkdir -p "$PIXMAP_DIR"
@@ -84,7 +85,7 @@ chown -R "$CURSOR_USER:$CURSOR_USER" "$PIXMAP_DIR" 2>/dev/null || true
 cat >"$DESKTOP_DIR/cursor.desktop" <<EOF
 [Desktop Entry]
 Name=Cursor
-Comment=AI IDE
+Comment=Cursor classic IDE (not Agents Window)
 Exec=/usr/local/bin/ps4-cursor %F
 Icon=$CURSOR_ICON
 Terminal=false

@@ -66,7 +66,12 @@ EXTRA=(
   --disable-gpu-sandbox
   --disable-dev-shm-usage
   --js-flags=--max-old-space-size=768
+  # Force classic IDE editor (not Agents/Glass window) — desktop shortcut must
+  # land in IDE from the start. Override: CURSOR_CLASSIC=0
 )
+if [[ "${CURSOR_CLASSIC:-1}" == 1 ]]; then
+  EXTRA+=(--classic)
+fi
 # PS4 amdgpu often blacks out Electron GPU compositing — default to software GL.
 # Override with CURSOR_SW_RENDER=0 for hardware GL experiments.
 if [[ "${CURSOR_SW_RENDER:-1}" == 1 ]]; then
@@ -75,5 +80,5 @@ fi
 
 # shellcheck disable=SC2086
 nohup "$APP" "${EXTRA[@]}" ${CURSOR_EXTRA_ARGS:-} "$@" >>"$LOG" 2>&1 &
-echo "started pid=$!" >>"$LOG"
+echo "started pid=$! args=${EXTRA[*]} ${CURSOR_EXTRA_ARGS:-} $*" >>"$LOG"
 exit 0

@@ -970,10 +970,10 @@
     "semantic_hash": "69d06049b5768000b7ead9e876309ac4"
   },
   "scripts/linux-postinstall/install-cursor-arch.sh": {
-    "mtime": 1797291269.747272,
-    "seen": 1797540858.170568,
-    "ast_hash": "f131a0b854f6db59796f7b14bef28c7d",
-    "semantic_hash": "f131a0b854f6db59796f7b14bef28c7d"
+    "mtime": 1797582512.6372046,
+    "seen": 1797582611.154022,
+    "ast_hash": "a80cfacd3ec5893333f22cbc84019e30",
+    "semantic_hash": ""
   },
   "scripts/linux-postinstall/install-discord-arch.sh": {
     "mtime": 1797286200.0149198,
@@ -1114,10 +1114,10 @@
     "semantic_hash": "95521ed03b9771936993129596f6a736"
   },
   "scripts/linux-postinstall/ps4-cursor.sh": {
-    "mtime": 1797392854.852421,
-    "seen": 1797540858.171158,
-    "ast_hash": "e96a4462431266d19e0d52d71cb69136",
-    "semantic_hash": "e96a4462431266d19e0d52d71cb69136"
+    "mtime": 1797582402.4839146,
+    "seen": 1797582492.970043,
+    "ast_hash": "e80045cf3ed42e4c3563e50cfac76488",
+    "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-ensure.sh": {
     "mtime": 1797577906.7416837,
@@ -1210,10 +1210,10 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-hdmi-screenshot.sh": {
-    "mtime": 1797284766.788876,
-    "seen": 1797540858.1715572,
-    "ast_hash": "8576f4452071460ed59c366d5905ec30",
-    "semantic_hash": "8576f4452071460ed59c366d5905ec30"
+    "mtime": 1797582589.365472,
+    "seen": 1797582611.154073,
+    "ast_hash": "a48e1a037475d56c8624963bc1726d57",
+    "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-hdmi-space-enter.sh": {
     "mtime": 1797449948.1826715,
@@ -1846,10 +1846,10 @@
     "semantic_hash": "9e63da9cb86ea71c42bcb9820fe16eba"
   },
   "tools/ps4-linux-remote.swift": {
-    "mtime": 1797284769.837827,
-    "seen": 1797540858.174189,
-    "ast_hash": "df12e338505444d7ff4e206f0ffac158",
-    "semantic_hash": "df12e338505444d7ff4e206f0ffac158"
+    "mtime": 1797582594.109655,
+    "seen": 1797582611.154196,
+    "ast_hash": "e03abdad50250aeda4f930be46e3fb4e",
+    "semantic_hash": ""
   },
   "tools/ps4-linux-serve-scripts.sh": {
     "mtime": 1795150155.117408,
