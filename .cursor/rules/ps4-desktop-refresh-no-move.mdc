@@ -27,6 +27,6 @@ pcmanfm and surfaced the rewrite — looked like Refresh rearranged shortcuts.
 ## Check
 
 ```bash
-# After Refresh UI: desktop-items hash stable; bottom-row y unchanged
-bash -c 'cksum ~/.config/pcmanfm/default/desktop-items-0.conf'
+bash scripts/check-desktop-refresh-no-move.sh
+# After Refresh UI: icon x/y fingerprint stable; bottom-row y unchanged
 ```

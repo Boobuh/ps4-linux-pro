@@ -42,6 +42,15 @@ mount -o remount,rw,errors=continue / 2>/dev/null || true
 [[ -d "$HDD_BOOT" ]] || HDD_BOOT=$DATA_BOOT
 HEALTH="$HDD_BOOT/ps4-boot-health"
 
+# LOGGER-ONLY: stamp SoT (stdout/journal may still see sudo lines)
+_fs_blog() {
+  if command -v ps4_boot_log >/dev/null 2>&1; then
+    ps4_boot_log failsafe "$*"
+  else
+    echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [failsafe] $*" >>"$HDD_BOOT/ps4-boot.log" 2>/dev/null || true
+  fi
+}
+
 health_get() {
   [[ -f "$HEALTH" ]] && tr -d ' \n\r\t' <"$HEALTH" || echo ""
 }
@@ -198,11 +207,20 @@ cmd_repair() {
           echo "RESTORE file $p"
           ps4_ensure_dir "$(dirname "$live")"
           cp -a "$good" "$live"
+          # NEVER-AGAIN: LKG often 666 from umask 000 → PID1 world-writable spam on HDMI
+          case "$live" in
+            /etc/systemd/system/*.service|/etc/systemd/system/*.timer|/etc/systemd/*.conf.d/*.conf)
+              chmod 644 "$live" 2>/dev/null || true
+              ;;
+          esac
           changed=1
         fi
       fi
     done <"$listf"
     rm -f "$listf"
+    # Always normalize unit modes after repair path (even if cmp said match — LKG may be 666)
+    chmod 644 /etc/systemd/system/ps4-*.service /etc/systemd/system/ps4-*.timer 2>/dev/null || true
+    find /etc/systemd -type f \( -name '99-ps4.conf' -o -name '99-ps4-*.conf' -o -name 'ps4-*.conf' \) -exec chmod 644 {} + 2>/dev/null || true
     if [[ "$changed" -eq 1 ]]; then
       echo "repaired $(date -Is 2>/dev/null || date)" >"$RUN/repaired"
       systemctl daemon-reload 2>/dev/null || true
@@ -257,19 +275,21 @@ cmd_boot() {
 
   local prev
   prev=$(health_get)
-  echo "previous health=$prev"
+  _fs_blog "previous health=$prev"
 
   # Previous boot never reached SUCCESS → restore LKG configs only (no splash/initramfs)
   if [[ "$prev" == "BOOTING" || "$prev" == "FAILED" ]] || \
      [[ -f "$NEED_REPAIR_DISK" ]] || [[ -f "$RUN/failed" ]]; then
-    echo "FAILSAFE: incomplete/failed previous boot — repairing from known-good"
+    _fs_blog "incomplete/failed previous boot — repairing from known-good"
     cmd_repair
     rm -f "$NEED_REPAIR_DISK" "$RUN/failed"
   elif [[ -d "$STORE/files" && -f /etc/fstab && -f "$STORE/files/etc/fstab" ]]; then
     if ! cmp -s /etc/fstab "$STORE/files/etc/fstab" 2>/dev/null; then
-      echo "fstab drifted — auto-repair"
+      _fs_blog "fstab drifted — auto-repair"
       cmd_repair
     fi
+  else
+    _fs_blog "health ok — no repair"
   fi
 
   if ps4_failsafe_logs_mode; then
@@ -283,7 +303,7 @@ cmd_boot() {
   if [[ "$prev" != "SUCCESS" ]]; then
     [[ -x /usr/local/sbin/ps4-xorg-log-prep.sh ]] && run_sh /usr/local/sbin/ps4-xorg-log-prep.sh || true
   else
-    echo "skip xorg-log-prep (previous health=SUCCESS)"
+    _fs_blog "skip xorg-log-prep (previous health=SUCCESS)"
   fi
 }
 

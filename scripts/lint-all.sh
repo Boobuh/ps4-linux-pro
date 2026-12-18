@@ -43,6 +43,7 @@ for c in \
   check-tray-dock-forbid.sh \
   check-kb-tray-glyphs.sh \
   check-tray-clock-viewable.sh \
+  check-desktop-refresh-no-move.sh \
   run-cpp-unit-tests.sh \
   check-no-blind-mkdir.sh \
   check-no-bare-sysrq.sh \

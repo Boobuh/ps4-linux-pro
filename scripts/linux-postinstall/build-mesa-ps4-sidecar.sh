@@ -126,6 +126,29 @@ else:
     cs.write_text(text)
     print("patched radv_amdgpu_cs.c (per-CS use_ib_bos, PS4 compute off)")
 print("HiZ/CMASK: wow launcher keeps RADV_DEBUG=nohiz,nodcc,nongg")
+# Console libdrm-git ~2.4.104 lacks amdgpu_query_video_caps_info (Mesa 21.1.8).
+import re
+from pathlib import Path as _P
+gpu = _P("src/amd/common/ac_gpu_info.c")
+gt = gpu.read_text()
+if "PS4_LINUX_PRO: video caps skipped" not in gt:
+    gt2, n = re.subn(
+        r"   if \(info->drm_minor >= 41\) \{\n.*?   \}\n\n   /\* Add some margin of error",
+        "   /* PS4_LINUX_PRO: video caps skipped — old libdrm */\n\n   /* Add some margin of error",
+        gt,
+        count=1,
+        flags=re.S,
+    )
+    if n != 1:
+        raise SystemExit("ac_gpu_info video-caps block missing")
+    gpu.write_text(gt2)
+    print("patched ac_gpu_info.c (skip video caps)")
+# Mesa 21.1.8 asks libdrm >= 2.4.105; PS4 often has 2.4.104.
+mb = _P("meson.build")
+mt = mb.read_text()
+if ">=2.4.105" in mt:
+    mb.write_text(mt.replace(">=2.4.105", ">=2.4.104"))
+    print("relaxed meson libdrm floor to 2.4.104")
 PY
 
 BUILD_DIR="$BUILD_ROOT/build"

@@ -110,3 +110,53 @@ TEST_CASE("EffectiveCurrentGb trusts DONE over Orbis sparse under-report") {
   CHECK(ArchGrow::EffectiveCurrentGb(150, 150, true, 200) == 150);
   CHECK(ArchGrow::ShouldArmGrow(150, 200));
 }
+
+TEST_CASE("ParseGrowStatusText edge cases") {
+  CHECK(ArchGrow::ParseGrowStatusText(nullptr).state == ArchGrow::GrowState::Unknown);
+  CHECK(ArchGrow::ParseGrowStatusText("").state == ArchGrow::GrowState::Unknown);
+  auto skip = ArchGrow::ParseGrowStatusText("STATE=SKIP_ALREADY\r\nIMG_GB=100\r\nTARGET_GB=100\r\n");
+  CHECK(skip.state == ArchGrow::GrowState::SkipAlready);
+  CHECK(skip.imgGb == 100);
+  CHECK(ArchGrow::GrowStateIsComplete(skip.state));
+  auto failed = ArchGrow::ParseGrowStatusText("STATE=FAILED\nIMG_GB=100\nTARGET_GB=150\n");
+  CHECK(failed.state == ArchGrow::GrowState::Failed);
+  CHECK_FALSE(ArchGrow::GrowStateIsComplete(failed.state));
+  auto running = ArchGrow::ParseGrowStatusText("STATE=RUNNING\nIMG_GB=120\nTARGET_GB=150\n");
+  CHECK(running.state == ArchGrow::GrowState::Running);
+  CHECK(running.imgGb == 120);
+  CHECK(running.targetGb == 150);
+  // Unknown token must not invent Done
+  CHECK(ArchGrow::ParseGrowStatusText("STATE=WAT\nIMG_GB=150\n").state == ArchGrow::GrowState::Unknown);
+  // Oversized line skipped without crashing
+  std::string huge = "STATE=DONE\n";
+  huge += "X=";
+  huge.append(200, 'Z');
+  huge += "\nIMG_GB=150\n";
+  auto big = ArchGrow::ParseGrowStatusText(huge.c_str());
+  CHECK(big.state == ArchGrow::GrowState::Done);
+  CHECK(big.imgGb == 150);
+}
+
+TEST_CASE("EffectiveCurrentGb edge probes and SoT") {
+  // Probe missing (0) + DONE 150 → trust status
+  CHECK(ArchGrow::EffectiveCurrentGb(0, 150, true, 150) == 150);
+  // Probe missing + incomplete status → 0 (not SoT while flag present)
+  CHECK(ArchGrow::EffectiveCurrentGb(0, 0, false, 150, true) == 0);
+  // Probe missing + flag cleared + SoT → SoT
+  CHECK(ArchGrow::EffectiveCurrentGb(0, 0, false, 150, false) == 150);
+  // Status complete but imgGb 0 → fall through
+  CHECK(ArchGrow::EffectiveCurrentGb(100, 0, true, 150, true) == 100);
+}
+
+TEST_CASE("Clamp ImageSize UFS seek edge bands") {
+  CHECK(ArchGrow::ClampArchGb(49) == 50);
+  CHECK(ArchGrow::ClampArchGb(51) == 51);
+  CHECK(ArchGrow::ClampArchGb(512) == 512);
+  CHECK(ArchGrow::ClampArchGb(513) == 512);
+  CHECK(ArchGrow::ImageSizeGb(0) == 0);
+  CHECK(ArchGrow::ImageSizeGb(-1) == 0);
+  CHECK(ArchGrow::ImageSizeGb(ArchGrow::BytesForGb(150)) == 150);
+  CHECK(ArchGrow::UfsExtendSeekOffset(0) == 0);
+  CHECK(ArchGrow::NeedsExtend(ArchGrow::BytesForGb(150), 150) == false);
+  CHECK(ArchGrow::HasEnoughFreeSpace(0, 1) == false);
+}

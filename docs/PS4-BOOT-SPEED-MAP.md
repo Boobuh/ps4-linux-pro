@@ -96,7 +96,10 @@ Clock overlay patched **main** `.jwmrc` → **BAD** (17113B) while locales staye
 13. `/dev/null` as **644** → every `>/dev/null` Permission denied → hangs that feel like “eternity”; heal + desktop-pre now force `chmod 666`.  
 14. Language Dock StatusIcon: `size-changed` must **return True** after square pixbuf (False lets GTK stretch → glitch bar).  
 15. **Boot E (2026-12-18):** analyze **3m29s**; init Arch→e2fsck gap collapsed to ~23s on SUCCESS+journal; NM-wait gone; largest remaining pre-WM wall is **desktop-launch getty wait ~34s**; polish still briefly BAD 17113B then HEAL.  
-16. **Boot-speed pack (2026-12-18):** getty stop 15→2s; journal SystemMaxUse=64M + live vacuum; dual-net online skips NM/reload; failsafe skips xorg-log-prep after SUCCESS; jwmrc skip re-snapshot when cmp OK. Awaits next Boot measure (no agent reboot).
+16. **Boot-speed pack (2026-12-18):** getty stop 15→2s; journal SystemMaxUse=64M + live vacuum; dual-net online skips NM/reload; failsafe skips xorg-log-prep after SUCCESS; jwmrc skip re-snapshot when cmp OK. Awaits next Boot measure (no agent reboot).  
+17. **Boot F (2026-12-18 ~08:33):** analyze **4m08s**; getty wait **~4s** (was ~34s); dual-net **239ms**; polish still **~2m**; logger cliff **0%** raw; SoT helper unstamped ~30% → jwmrc/launch stamped live; e2fsck/heal stamps need next initramfs pack.
+18. **Boot G (2026-12-18 ~09:01):** user saw **&lt;10 unformatted** = **6 heal_bare** (`heal:` / `=== minimal heal done ===`) from packed init without `_he`. Fixed in live initramfs + snippet. Polish still **~90s** after x11vnc (blocking start on that boot). Analyze blame: polish **1m56**, prep **38s**, failsafe **22s**, journal-flush **19s**, jwmrc **18s**, heal-warnings **18s**.
+19. **Launch lock hang (2026-12-18):** `ps4-desktop-launch.sh` logged SUCCESS then **wait4()** on background jwm; Xorg/jwm inherited flock fd 9 → lock stuck; ensure inherited lock via kb-tray sudo → "another launch" spam. Fix: CLOEXEC + disown/subshell WM + `lock_release` + no `>>boot.log` for self-logging helpers.
 
 ## 10× plan status
 
@@ -119,6 +122,10 @@ Clock overlay patched **main** `.jwmrc` → **BAD** (17113B) while locales staye
 | 19 | failsafe skip when health=SUCCESS | **DEPLOYED** — skip xorg-log-prep on SUCCESS |
 | 20 | dual-net online fast-path | **DEPLOYED** — no NM start/reload when IPv4 up |
 | 21 | jwmrc-failsafe skip re-snapshot | **DEPLOYED** — cmp vs SAFE_HOME |
+| 22 | x11vnc polish `--no-block` + drop network-online | **DEPLOYED** — awaits next Boot measure |
+| 23 | heal `_he` stamps in packed initramfs | **DEPLOYED** live HDD + snippet |
+| 24 | launch/ensure flock CLOEXEC + disown WM | **DEPLOYED** — kills wait4 hang + ensure spam |
+| 25 | stop `>>boot.log` for jwmrc/launch/ensure/ui-heal | **DEPLOYED** — logger-only SoT |
 
 ## Boot E — next cuts (ranked)
 

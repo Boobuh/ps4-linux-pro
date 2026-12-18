@@ -282,7 +282,9 @@ if [ -d /newroot/home/psxita ] || { [ -d /newroot/etc ] && [ ! -f /newroot/etc/o
 	: >>"$HEAL_LOG" 2>/dev/null || true
 	chmod 0666 "$HEAL_LOG" 2>/dev/null || true
 	{
-	echo "[heal] === ps4-linux: minimal heal (no failsafe/splash/jwm) ==="
+	# LOGGER-ONLY: stamped lines only (block appends to HEAL_LOG = ps4-boot.log)
+	_he() { echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [heal] $*"; }
+	_he "=== ps4-linux: minimal heal (no failsafe/splash/jwm) ==="
 	# 1) Dirty root must not remount-ro
 	if [ -f /newroot/etc/fstab ]; then
 		sed -i 's/errors=remount-ro/errors=continue/g' /newroot/etc/fstab 2>/dev/null || true
@@ -389,12 +391,12 @@ GETTY
 	rm -f /newroot/etc/systemd/system/multi-user.target.wants/ps4-startx.service 2>/dev/null || true
 	rm -f /newroot/etc/systemd/system/getty.target.wants/ps4-startx.service 2>/dev/null || true
 	ln -sf /dev/null /newroot/etc/systemd/system/ps4-startx.service 2>/dev/null || true
-	echo "heal: masked ps4-startx.service (HDMI-safe getty path)"
+	_he "masked ps4-startx.service (HDMI-safe getty path)"
 	# NEVER-AGAIN: no boot-time SSH (initramfs dropbear / ps4-early-ssh). Mask leftovers on Arch.
 	rm -f /newroot/etc/systemd/system/multi-user.target.wants/ps4-early-ssh.service 2>/dev/null || true
 	rm -f /newroot/etc/systemd/system/sysinit.target.wants/ps4-early-ssh.service 2>/dev/null || true
 	ln -sf /dev/null /newroot/etc/systemd/system/ps4-early-ssh.service 2>/dev/null || true
-	echo "heal: masked ps4-early-ssh.service (no SSH during boot)"
+	_he "masked ps4-early-ssh.service (no SSH during boot)"
 	# NEVER-AGAIN: old Arch hush UNCONDITIONALLY unbound vtcon → dummy console.
 	# NEVER-AGAIN: embedding a stale HUSH heredoc (printk→logs, printk 6) fought SoT.
 	# Always install the initramfs SoT copy (scripts → bin/ps4-hush-console.sh).
@@ -402,7 +404,7 @@ GETTY
 		[ -e /newroot/usr/local/sbin ] || [ -d /newroot/usr/local/sbin ] || mkdir -p /newroot/usr/local/sbin >/dev/null 2>&1 || true
 		cp -f /bin/ps4-hush-console.sh /newroot/usr/local/sbin/ps4-hush-console.sh
 		chmod 755 /newroot/usr/local/sbin/ps4-hush-console.sh
-		echo "heal: installed SoT ps4-hush-console.sh (quiet raw / unified blog / no printk→logs)"
+		_he "installed SoT ps4-hush-console.sh (quiet raw / unified blog / no printk→logs)"
 	fi
 	if [ "$PS4_BOOT_DISPLAY" = "logs" ]; then
 		# Force hush unit to logs mode (keep console); never leave old unbind script
@@ -513,7 +515,7 @@ DESK
 		ps4_ensure_dir /newroot/usr/local/sbin
 		cp -f "$_ds_src" /newroot/usr/local/sbin/"${_ds_src##*/}"
 		chmod 755 /newroot/usr/local/sbin/"${_ds_src##*/}"
-		echo "heal: desktop-start from ${_ds_src}"
+		_he "desktop-start from ${_ds_src}"
 	fi
 	# Anim-only splash unit (logs mode already masked above). After=hush so P6 order holds.
 	if [ "$PS4_BOOT_DISPLAY" != "logs" ] && [ -x /bin/ps4-init-splash.sh ]; then
@@ -534,7 +536,7 @@ SPL
 	# Health marker only — NEVER chroot failsafe repair here
 	printf 'BOOTING\n' >/ps4hdd/system/boot/ps4-boot-health 2>/dev/null || true
 	printf 'BOOTING\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
-	echo "=== minimal heal done ==="
+	_he "=== minimal heal done ==="
 	} >>"$HEAL_LOG" 2>&1
 	ps4_blog "heal done"
 elif [ -f /newroot/etc/os-release ] && grep -qi '^ID=ubuntu' /newroot/etc/os-release 2>/dev/null; then

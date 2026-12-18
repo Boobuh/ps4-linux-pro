@@ -31,7 +31,7 @@ else
     if command -v ps4_boot_log >/dev/null 2>&1; then
       ps4_boot_log desktop "desktop-polish: $*"
     else
-      echo "[desktop] desktop-polish: $*" >>"$HDD/ps4-boot.log" 2>/dev/null || true
+      echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] desktop-polish: $*" >>"$HDD/ps4-boot.log" 2>/dev/null || true
     fi
   }
 fi
@@ -157,9 +157,10 @@ run_once my-ps4-pro enable-my-ps4-pro-desktop-ps4.sh
 
 step "x11vnc screen sharing (boot)"
 run_once x11vnc enable-x11vnc-ps4.sh
-# Keep unit alive even if stamp already set (X may come up after first enable)
+# Boot-speed NEVER-AGAIN 2026-12-18: blocking `systemctl start` waited on
+# After=network-online + ExecStartPre X-wait → ~90s hole in polish (WM already up).
 systemctl enable ps4-x11vnc.service 2>/dev/null || true
-systemctl start ps4-x11vnc.service 2>/dev/null || true
+systemctl start --no-block ps4-x11vnc.service 2>/dev/null || true
 
 step "tray uniform + lightshot"
 run_once tray-lightshot enable-tray-uniform-lightshot-ps4.sh
@@ -172,8 +173,8 @@ run_once display-stay-on display-stay-on-ps4.sh
 # enable without thrashing if already active
 systemctl enable ps4-display-stay-on.service 2>/dev/null || true
 systemctl enable ps4-display-watchdog.timer 2>/dev/null || true
-systemctl start ps4-display-stay-on.service 2>/dev/null || true
-systemctl start ps4-display-watchdog.timer 2>/dev/null || true
+systemctl start --no-block ps4-display-stay-on.service 2>/dev/null || true
+systemctl start --no-block ps4-display-watchdog.timer 2>/dev/null || true
 
 step "desktop icon align menu"
 run_once icon-align enable-desktop-icon-align-ps4.sh
@@ -186,13 +187,13 @@ run_once ntp-tz enable-ntp-timezone-ps4.sh
 
 # Start-menu failsafe AFTER helpers — only if polish may have touched jwmrc
 step "jwmrc start-menu failsafe (after helpers if needed)"
+# jwmrc-failsafe logs via ps4_boot_log — do NOT >> boot.log (double/noise)
 if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
   if ! /usr/local/sbin/ps4-jwmrc-failsafe.sh check psxita >/dev/null 2>&1; then
-    /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-boot.log" 2>&1 || true
+    /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >/dev/null 2>&1 || true
   fi
-  /usr/local/sbin/ps4-jwmrc-failsafe.sh status psxita >>"$HDD/ps4-boot.log" 2>&1 || true
 elif [ -x "$HDD/ps4-jwmrc-failsafe.sh" ]; then
-  bash "$HDD/ps4-jwmrc-failsafe.sh" psxita >>"$HDD/ps4-boot.log" 2>&1 || true
+  bash "$HDD/ps4-jwmrc-failsafe.sh" psxita >/dev/null 2>&1 || true
 fi
 
 # Mid-tray clock: NEVER JWM <Clock> (any %S/%M redraws whole tray → TaskList blink).
@@ -256,7 +257,7 @@ PY
           chown psxita:psxita "$JWMRC" 2>/dev/null || true
           step "overlay clock patch reverted (kept valid jwmrc)"
         fi
-        /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-boot.log" 2>&1 || true
+        /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >/dev/null 2>&1 || true
       fi
     fi
   fi
@@ -317,9 +318,9 @@ else
   chmod 755 /usr/local/bin/ps4-pasystray /usr/local/bin/ps4-nm-applet \
     /usr/local/bin/ps4-lightshot-tray /usr/local/bin/ps4-lan-tray /usr/local/bin/ps4-wifi-tray
   if [ -x /usr/local/sbin/ps4-tray-dock-forbid.sh ]; then
-    /usr/local/sbin/ps4-tray-dock-forbid.sh >>"$HDD/ps4-boot.log" 2>&1 || true
+    /usr/local/sbin/ps4-tray-dock-forbid.sh >/dev/null 2>&1 || true
   elif [ -x "$HDD/ps4-tray-dock-forbid.sh" ]; then
-    bash "$HDD/ps4-tray-dock-forbid.sh" >>"$HDD/ps4-boot.log" 2>&1 || true
+    bash "$HDD/ps4-tray-dock-forbid.sh" >/dev/null 2>&1 || true
   fi
 fi
 
@@ -359,7 +360,7 @@ rm -f /home/psxita/.config/systemd/user/ps4-kb-tray-applet.service 2>/dev/null |
 # Language is Dock StatusIcon; wrappers above are enough. Heal locales cheaply:
 if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
   /usr/local/sbin/ps4-jwmrc-failsafe.sh check psxita >/dev/null 2>&1 \
-    || /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-boot.log" 2>&1 || true
+    || /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >/dev/null 2>&1 || true
 fi
 if command -v pgrep >/dev/null 2>&1; then
   _pids=$(pgrep -u psxita -f 'ps4-kb-tray-applet\.py' 2>/dev/null || true)
@@ -510,11 +511,11 @@ step "launch desktop (retry if needed)"
 if pgrep -x Xorg >/dev/null 2>&1 && pgrep -x jwm >/dev/null 2>&1; then
   step "skip relaunch — Xorg+jwm already up"
 elif [ -x /usr/local/sbin/ps4-desktop-launch.sh ]; then
-  /usr/local/sbin/ps4-desktop-launch.sh >>"$HDD/ps4-boot.log" 2>&1 \
+  /usr/local/sbin/ps4-desktop-launch.sh >/dev/null 2>&1 \
     && step "ready desktop launched xbin=$XBIN" \
     || step "desktop-launch FAILED xbin=$XBIN"
 elif [ -x "$HDD/ps4-desktop-launch.sh" ]; then
-  bash "$HDD/ps4-desktop-launch.sh" >>"$HDD/ps4-boot.log" 2>&1 \
+  bash "$HDD/ps4-desktop-launch.sh" >/dev/null 2>&1 \
     && step "ready desktop launched xbin=$XBIN" \
     || step "desktop-launch FAILED xbin=$XBIN"
 else
@@ -525,7 +526,7 @@ fi
 step "jwmrc start-menu failsafe (final if needed)"
 if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
   if ! /usr/local/sbin/ps4-jwmrc-failsafe.sh check psxita >/dev/null 2>&1; then
-    /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-boot.log" 2>&1 || true
+    /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >/dev/null 2>&1 || true
   else
     step "jwmrc already valid — skip final restore"
   fi
@@ -533,7 +534,7 @@ fi
 
 # Immediate ensure pass (covers launch failure in this same boot)
 if [ -x /usr/local/sbin/ps4-desktop-ensure.sh ]; then
-  /usr/local/sbin/ps4-desktop-ensure.sh >>"$HDD/ps4-boot.log" 2>&1 || true
+  /usr/local/sbin/ps4-desktop-ensure.sh >/dev/null 2>&1 || true
 fi
 
 step "done mono=$(ps4_boot_mono 2>/dev/null || echo '?')"

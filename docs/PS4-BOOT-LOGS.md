@@ -50,6 +50,21 @@ FTP sync **must not** stomp logs mode with anim’s `quiet`/`fbcon=defer` (`cano
 
 Contract: `bash scripts/check-logger-only.sh`.
 
+### SoT file coverage (2026-12-18 Boot F)
+
+**HDMI cliff (raw systemd / audit after switch_root):** **0%** in `ps4-boot.log` this boot — units 644, cycles fixed, logger continues.
+
+**Unstamped lines in SoT (~30% of last-boot file)** were helper stdout, not PID1 cliff:
+
+| Gap | Source | Fix |
+|-----|--------|-----|
+| `OK`/`BAD`/`HEAL` + `key=value` spam | `ps4-jwmrc-failsafe.sh` `log()` / `write_status` → often `>>ps4-boot.log` | **DEPLOYED** — `_blog` → `ps4_boot_log jwmrc`; status = one stamped summary |
+| `=== desktop-launch … ===` | `ps4-desktop-launch.sh` bare echo | **DEPLOYED** — `step "=== begin …"` |
+| `=== ps4-e2fsck` / `img=` / `e2fsck_rc=` | `ps4-e2fsck-arch.sh` bare `echo >>LOG` | **In tree** — `grow_log` (needs initramfs/PKG pack for next Boot) |
+| `heal: …` / `[heal] ===` | `init-auto-install.snippet` heal block | **In tree** — `_he` stamped (needs initramfs/PKG pack) |
+
+**Target:** 100% of SoT lines match `[date] [tag] …` (or `[T+Ns]` console twin). Re-measure after next Boot with packed initramfs.
+
 ### First paint
 
 Baikal still needs **amdgpu → fbcon** (~10–12s) before pixels exist. We cannot invent earlier text; we **buffer + replay from t≈0** so the top of the screen is Welcome, then early kernel lines (datetime stamps), not live `[11.x]`.

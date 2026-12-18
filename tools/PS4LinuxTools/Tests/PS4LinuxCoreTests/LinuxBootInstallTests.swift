@@ -108,6 +108,40 @@ final class ArchGrowLogicTests: XCTestCase {
         XCTAssertEqual(ArchGrowLogic.recommendedWatchdogSec(growArmed: true), 900)
     }
 
+    func testParseGrowStatusAndEffectiveCurrentEdgeCases() {
+        XCTAssertEqual(ArchGrowLogic.parseGrowStatusText("").state, .unknown)
+        let skip = ArchGrowLogic.parseGrowStatusText("STATE=SKIP_ALREADY\r\nIMG_GB=100\r\nTARGET_GB=100\r\n")
+        XCTAssertEqual(skip.state, .skipAlready)
+        XCTAssertEqual(skip.imgGb, 100)
+        XCTAssertTrue(skip.isComplete)
+        let failed = ArchGrowLogic.parseGrowStatusText("STATE=FAILED\nIMG_GB=100\nTARGET_GB=150\n")
+        XCTAssertEqual(failed.state, .failed)
+        XCTAssertFalse(failed.isComplete)
+        XCTAssertEqual(
+            ArchGrowLogic.effectiveCurrentGb(
+                probedGb: 0, statusImgGb: 150, statusComplete: true, sizeSoTGb: 150
+            ),
+            150
+        )
+        XCTAssertEqual(
+            ArchGrowLogic.effectiveCurrentGb(
+                probedGb: 0, statusImgGb: 0, statusComplete: false, sizeSoTGb: 150, growFlagPresent: true
+            ),
+            0
+        )
+        XCTAssertEqual(
+            ArchGrowLogic.effectiveCurrentGb(
+                probedGb: 0, statusImgGb: 0, statusComplete: false, sizeSoTGb: 150, growFlagPresent: false
+            ),
+            150
+        )
+        XCTAssertEqual(LinuxBootConfigLogic.clampArchGb(49), 50)
+        XCTAssertEqual(LinuxBootConfigLogic.clampArchGb(513), 512)
+        XCTAssertEqual(ArchGrowLogic.ufsExtendSeekOffset(targetGb: 0), 0)
+        XCTAssertEqual(ArchGrowLogic.imageSizeGb(bytes: 0), 0)
+        XCTAssertFalse(ArchGrowLogic.hasEnoughFreeSpace(availMb: 0, addMb: 1))
+    }
+
     func testExtendLogNoOpDetection() {
         XCTAssertTrue(ArchGrowLogic.extendLogIndicatesNoOp("0+0 records in\n0 bytes (0B) copied"))
         XCTAssertTrue(ArchGrowLogic.extendLogIndicatesNoOp("step2: sparse-extend\n0 bytes copied"))

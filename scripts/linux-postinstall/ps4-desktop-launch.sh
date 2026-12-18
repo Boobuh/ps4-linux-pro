@@ -24,10 +24,10 @@ RT=/run/user/$UID_U
 [ -e "$HDD" ] || [ -d "$HDD" ] || mkdir -p "$HDD" >/dev/null 2>&1 || true
 : >>"$LOG" 2>/dev/null || true
 # Section marker each launch (do not truncate unified SoT — that would erase initramfs/grow)
-echo "=== desktop-launch $(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date) pid=$$ ===" >>"$LOG" 2>/dev/null || true
 step() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] desktop-launch: $*" >>"$LOG" 2>/dev/null || true
 }
+step "=== begin pid=$$ ==="
 
 # Serialize prep / ensure / manual (avoid dual Xorg)
 [ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
@@ -55,6 +55,22 @@ if ! flock -n 9; then
     exit 1
   fi
 fi
+# NEVER-AGAIN 2026-12-18: without CLOEXEC, Xorg/jwm/runuser inherit fd 9 → lock stuck
+# for hours; bash then wait4()'s background jwm and never exits (polish/ensure stall).
+lock_cloexec() {
+  python3 -c 'import fcntl; fcntl.fcntl(9, fcntl.F_SETFD, fcntl.FD_CLOEXEC)' 2>/dev/null \
+    || true
+}
+lock_release() {
+  flock -u 9 2>/dev/null || true
+  exec 9>&- 2>/dev/null || true
+}
+lock_cloexec
+# Detach WM/helpers so script exit does not wait4() them
+detach_bg() {
+  "$@" </dev/null >/dev/null 2>&1 &
+  disown $! 2>/dev/null || true
+}
 
 # Bounded helper run (never block desktop SUCCESS on gio/BT)
 run_bounded() {
@@ -279,12 +295,13 @@ start_session_helpers_bg() {
         run_as_user /usr/local/sbin/ps4-blueman-backend.sh >/tmp/ps4-blueman-backend.log 2>&1 &
       fi
     fi
-    systemctl start ps4-display-stay-on.service 2>/dev/null || true
+    systemctl start --no-block ps4-display-stay-on.service 2>/dev/null || true
     # bluetoothctl blocks forever without a controller / agent — never foreground
     run_bounded 5 bluetoothctl power on
     run_bounded 5 bluetoothctl pairable on
     step "session helpers finished (bg, bounded)"
   ) >/tmp/ps4-session-helpers.log 2>&1 &
+  disown $! 2>/dev/null || true
   step "session helpers started in background (pid $!)"
 }
 
@@ -331,6 +348,7 @@ if [ -n "$_have_x" ] \
   printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
   printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
   touch /run/ps4-boot-success 2>/dev/null || true
+  lock_release
   exit 0
 fi
 
@@ -386,8 +404,11 @@ if ss -lx 2>/dev/null | grep -q '@/tmp/.X11-unix/X0' \
 fi
 
 step "starting root Xorg ${XDISP} vt1"
+# CLOEXEC before fork so Xorg cannot pin the launch lock
+lock_cloexec
 "$XBIN" "$XDISP" vt1 -nolisten tcp -logfile /tmp/Xorg.ps4.log >/tmp/Xorg.ps4.out 2>&1 &
 XPID=$!
+disown $XPID 2>/dev/null || true
 ok=0
 for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
   if [ -S /tmp/.X11-unix/"$XSOCK" ] && kill -0 "$XPID" 2>/dev/null; then
@@ -437,11 +458,16 @@ if [ -f "$HDD/ps4-want-mate" ] && [ -x /usr/bin/mate-session ]; then
   WM=mate-session
 fi
 step "starting $WM as psxita (XDG_RUNTIME_DIR=$RT)"
+# Detach WM: plain `run_as_user jwm &` still leaves bash wait4()-ing the job on exit,
+# holding the launch lock while Xorg/jwm inherited fd 9 (Boot G hang ~hours).
 if [ "$WM" = mate-session ]; then
-  run_as_user mate-session >/tmp/mate-session.log 2>&1 &
+  ( run_as_user mate-session ) </dev/null >/tmp/mate-session.log 2>&1 &
 else
-  run_as_user jwm >/tmp/jwm-session.log 2>&1 &
+  ( run_as_user jwm ) </dev/null >/tmp/jwm-session.log 2>&1 &
 fi
+disown $! 2>/dev/null || true
+lock_cloexec
+lock_release
 
 # Wait for WM then attach desktop icons / BT / nm
 for _i in 1 2 3 4 5 6 7 8 9 10; do
@@ -452,7 +478,8 @@ for _i in 1 2 3 4 5 6 7 8 9 10; do
     touch /run/ps4-boot-success 2>/dev/null || true
     printf '0\n' >"$HDD/ps4-boot-loop-count" 2>/dev/null || true
     step "SUCCESS WM + session helpers up"
-    sync 2>/dev/null || true
+    # NEVER hang exit on full-disk sync (Baikal HDD can block minutes)
+    timeout 2 sync 2>/dev/null || true
     exit 0
   fi
   sleep 1
@@ -464,7 +491,8 @@ if [ "$WM" = mate-session ] && [ -x /usr/bin/jwm ]; then
   for p in $(pidof mate-session mate-panel mate-session-manager 2>/dev/null); do
     kill -9 "$p" 2>/dev/null || true
   done
-  run_as_user jwm >/tmp/jwm-session.log 2>&1 &
+  ( run_as_user jwm ) </dev/null >/tmp/jwm-session.log 2>&1 &
+  disown $! 2>/dev/null || true
   for _i in 1 2 3 4 5 6 7 8 9 10; do
     if pgrep -x jwm >/dev/null 2>&1; then
       start_session_helpers
@@ -472,7 +500,7 @@ if [ "$WM" = mate-session ] && [ -x /usr/bin/jwm ]; then
       printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
       touch /run/ps4-boot-success 2>/dev/null || true
       step "SUCCESS jwm fallback + session helpers"
-      sync 2>/dev/null || true
+      timeout 2 sync 2>/dev/null || true
       exit 0
     fi
     sleep 1

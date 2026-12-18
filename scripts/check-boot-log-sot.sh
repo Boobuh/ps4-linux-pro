@@ -95,6 +95,21 @@ if grep -nE ':[[:space:]]*>"\$HEAL_LOG"|:[[:space:]]*>/ps4hdd/system/boot/ps4-in
   "$REPO/downloads/ps4-linux-baikal/overlays/init-auto-install.snippet" 2>/dev/null | grep -q .; then
   bad "init heal must not truncate heal/SoT log"
 fi
+# Heal lines must go through stamped _he (never bare "heal: …")
+SNIP="$REPO/downloads/ps4-linux-baikal/overlays/init-auto-install.snippet"
+if [[ -f "$SNIP" ]]; then
+  need "$SNIP" '_he\(\)' "init heal must define stamped _he()"
+  if grep -nE 'echo[[:space:]]+"heal:' "$SNIP" 2>/dev/null | grep -vE '^\s*#' | grep -q .; then
+    bad "init heal must not echo bare heal: lines (use _he)"
+  fi
+fi
+# Callers must not dump helper stdout into SoT (bare OK/state=)
+for f in ps4-desktop-pre.sh ps4-desktop-polish.sh ps4-desktop-ensure.sh; do
+  p="$REPO/scripts/linux-postinstall/$f"
+  if grep -nE 'jwmrc-failsafe\.sh[^|]*>>.*ps4-boot\.log' "$p" 2>/dev/null | grep -vE '^\s*#' | grep -q .; then
+    bad "$f must not redirect jwmrc-failsafe into ps4-boot.log"
+  fi
+done
 
 # Truncate of legacy desktop-start / fail logs is forbidden (wipes SoT via symlink)
 for f in ps4-desktop-start.sh ps4-desktop-pre.sh ps4-desktop-launch.sh; do

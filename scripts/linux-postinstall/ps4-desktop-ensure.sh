@@ -20,9 +20,18 @@ step() { echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] desk
 [ -e /run ] || mkdir -p /run >/dev/null 2>&1 || true
 exec 9>"$LOCK"
 if ! flock -n 9; then
-  step "another launch in progress — skip"
+  # Rate-limit spam (timer ~45s; lock often held by inherited sudo/kb-tray fd)
+  now=$(date +%s 2>/dev/null || echo 0)
+  last=0
+  [ -f /run/ps4-desktop-ensure-skip-log ] && last=$(cat /run/ps4-desktop-ensure-skip-log 2>/dev/null || echo 0)
+  if [ $((now - last)) -ge 120 ] 2>/dev/null; then
+    step "another ensure in progress — skip"
+    echo "$now" >/run/ps4-desktop-ensure-skip-log 2>/dev/null || true
+  fi
   exit 0
 fi
+# NEVER-AGAIN 2026-12-18: kb-tray/sudo inherited fd 9 → ensure.lock stuck → skip spam forever
+python3 -c 'import fcntl; fcntl.fcntl(9, fcntl.F_SETFD, fcntl.FD_CLOEXEC)' 2>/dev/null || true
 
 # Undo persistent masks from bad recovery sessions (files that *replace* the unit)
 systemctl unmask getty@tty1.service getty@tty2.service getty@tty3.service 2>/dev/null || true
@@ -36,7 +45,7 @@ hold_gettys() {
     if systemctl is-active --quiet "$u" 2>/dev/null; then
       step "hold: stop $u (desktop owns vt/seat)"
       if command -v timeout >/dev/null 2>&1; then
-        timeout 10 systemctl stop "$u" 2>/dev/null || true
+        timeout 2 systemctl stop "$u" 2>/dev/null || true
       else
         systemctl stop "$u" 2>/dev/null || true
       fi
@@ -70,10 +79,11 @@ EOF
 }
 
 # Always validate start menu; restore saved default if helpers wrecked it
+# jwmrc logs via ps4_boot_log — never >> SoT (bare OK/state= dumps)
 if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
-  /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$LOG" 2>&1 || true
+  /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >/dev/null 2>&1 || true
 elif [ -x "$HDD/ps4-jwmrc-failsafe.sh" ]; then
-  bash "$HDD/ps4-jwmrc-failsafe.sh" psxita >>"$LOG" 2>&1 || true
+  bash "$HDD/ps4-jwmrc-failsafe.sh" psxita >/dev/null 2>&1 || true
 fi
 
 ensure_getty_guardrail
@@ -106,20 +116,29 @@ ensure_language_tray() {
   local xa=/home/psxita/.Xauthority
   [ -f "$xa" ] || xa=/root/.Xauthority
   # Real python applet only (wrapper argv must not match)
-  if pgrep -u psxita -f '/usr/bin/python3 .*/ps4-kb-tray-applet\.py|python3 .*/ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
+  # Match both `python3 -u /usr/local/bin/ps4-kb-tray-applet.py` and wrapped paths
+  if pgrep -u psxita -f 'ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
     return 0
   fi
   [ -x /usr/local/bin/ps4-kb-tray ] || return 0
   step "language tray missing — starting ps4-kb-tray"
-  sudo -u psxita env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita \
-    XDG_RUNTIME_DIR=/run/user/$(id -u psxita) \
-    /usr/local/bin/ps4-kb-tray >/tmp/ps4-kb-tray-ensure.log 2>&1 &
+  # Subshell + disown: do not leave sudo holding ensure.lock (CLOEXEC alone is not enough
+  # if this script still has the fd open while waiting elsewhere).
+  (
+    sudo -u psxita env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita \
+      XDG_RUNTIME_DIR=/run/user/$(id -u psxita) \
+      /usr/local/bin/ps4-kb-tray
+  ) >/tmp/ps4-kb-tray-ensure.log 2>&1 &
+  disown $! 2>/dev/null || true
   # Overlay clock: wrapper now kills IsUnmapped zombies (NEVER-AGAIN 2026-12-18).
   # Always invoke — do not gate on pgrep alone (datetime vanished while PID alive).
   if [ -x /usr/local/bin/ps4-tray-clock ]; then
-    sudo -u psxita env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita \
-      XDG_RUNTIME_DIR=/run/user/$(id -u psxita) \
-      /usr/local/bin/ps4-tray-clock >/tmp/ps4-tray-clock-ensure.log 2>&1 &
+    (
+      sudo -u psxita env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita \
+        XDG_RUNTIME_DIR=/run/user/$(id -u psxita) \
+        /usr/local/bin/ps4-tray-clock
+    ) >/tmp/ps4-tray-clock-ensure.log 2>&1 &
+    disown $! 2>/dev/null || true
   elif [ -x /usr/local/sbin/ps4-tray-order-lock.sh ]; then
     /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once-ensure.log 2>&1 || true
   fi
@@ -151,7 +170,7 @@ if desktop_up; then
     step "OK desktop still up (continuous guard)"
     echo "$now" >"$OK_STAMP" 2>/dev/null || true
     if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
-      /usr/local/sbin/ps4-jwmrc-failsafe.sh status psxita >>"$LOG" 2>&1 || true
+      /usr/local/sbin/ps4-jwmrc-failsafe.sh status psxita >/dev/null 2>&1 || true
     fi
   fi
   exit 0
@@ -198,11 +217,12 @@ else
   step "MISSING ps4-desktop-launch.sh"
   exit 1
 fi
+# Launch self-logs via step()/SoT — do not >> boot.log (captures bare child noise)
 if command -v timeout >/dev/null 2>&1; then
-  timeout 90 bash "$LAUNCH_BIN" >>"$LOG" 2>&1
+  timeout 90 bash "$LAUNCH_BIN" >/dev/null 2>&1
   rc=$?
 else
-  bash "$LAUNCH_BIN" >>"$LOG" 2>&1
+  bash "$LAUNCH_BIN" >/dev/null 2>&1
   rc=$?
 fi
 if [ "$rc" = 124 ]; then

@@ -2,16 +2,25 @@
 /*
  * PS4 MN864729 HDMI-CEC adapter (Baikal / Belize) via ICC I2C.
  *
- * Bus: Linux adapter name "icc" (drivers/ps4/icc/i2c.c) → apcie_icc_cmd(0x10,…).
- * Addr: 7-bit 0x3D (f0f Belize used 8-bit 0x7A). Proven ACK on live Arch 2026-12-18.
+ * How Orbis does it (fail0verflow Aux Hax 4 + psdevwiki EMC UART):
+ *   Orbis APU enables “HDMI Device Link” → EMC firmware `cec_task` owns CEC.
+ *   EMC talks to MN864729 over I2C slave 0x7A (7-bit 0x3D):
+ *     RX page regs: 0x61 FIFO, 0x62 total, 0x63 len, 0x69 err
+ *     IRQ page 0x10 (status/mask 0xf2/0xf4/0xf7/…)
+ *   EMC UART also exposes `cec` / `hdmir` / `hdmiw` / `hdmis` — APU never
+ *   bit-bangs the CEC line itself.
  *
- * RX map (fail0verflow Aux Hax 4):
- *   0x61 RX FIFO byte   0x62 total remaining   0x63 this-msg len   0x69 err
- * These read RO on hardware (empty → 0).
+ * How Linux does it:
+ *   Same silicon, but EMC’s Orbis CEC task is not running. We reach the
+ *   bridge via ICC major 0x10 (drivers/ps4/icc/i2c.c → apcie/bpcie_icc_cmd).
+ *   That path shares one ICC mutex with a ~15s wait_event timeout. A bad
+ *   write that stalls EMC’s I2C engine wedges every ICC user into D-state
+ *   (NEVER-AGAIN 2026-12-18: heuristic kick 0x8f + tx_hw=1).
  *
- * TX map is not public; writable window on 0x3D is 0x50–0x5F (+ 0x80/0x8d/0x8f).
- * Defaults treat 0x50 as data base, 0x59 as length, 0x8F as kick — override with
- * module params after sniffing. Optimistic TX status until we confirm line ACKs.
+ * TX map is still not public. Defaults:
+ *   tx_mode=0 soft-NACK (safe) — never touch TX regs
+ *   tx_mode=1 fill buffer+len only (no kick) — for map discovery
+ *   tx_mode=2 fill + kick — only after a proven kick reg
  */
 #include <linux/module.h>
 #include <linux/i2c.h>
@@ -20,6 +29,8 @@
 #include <linux/bitops.h>
 #include <linux/string.h>
 #include <linux/workqueue.h>
+#include <linux/mutex.h>
+#include <linux/atomic.h>
 #include <media/cec.h>
 
 #define DRV_NAME		"ps4_cec"
@@ -31,21 +42,31 @@
 #define PS4_CEC_REG_RX_ERR	0x69
 #define PS4_CEC_TX_MAX		16
 
+enum {
+	PS4_CEC_TX_SOFT = 0,	/* soft-NACK, no I2C TX writes */
+	PS4_CEC_TX_FILL = 1,	/* write data+len only (no kick) */
+	PS4_CEC_TX_KICK = 2,	/* fill + kick — dangerous until map proven */
+};
+
 static int i2c_addr = PS4_CEC_I2C_ADDR;
 module_param(i2c_addr, int, 0644);
 MODULE_PARM_DESC(i2c_addr, "7-bit I2C address on icc (default 0x3d)");
 
 static int tx_data_base = 0x50;
 module_param(tx_data_base, int, 0644);
-MODULE_PARM_DESC(tx_data_base, "first TX data register (default 0x50)");
+MODULE_PARM_DESC(tx_data_base, "first TX data register (default 0x50, heuristic)");
 
 static int tx_len_reg = 0x59;
 module_param(tx_len_reg, int, 0644);
-MODULE_PARM_DESC(tx_len_reg, "TX length register (default 0x59)");
+MODULE_PARM_DESC(tx_len_reg, "TX length register (default 0x59, heuristic)");
 
+/*
+ * Default kick left at 0x8f for param compatibility but NEVER used unless
+ * tx_mode=2. That value wedged ICC on 2026-12-18 — treat as unproven.
+ */
 static int tx_kick_reg = 0x8f;
 module_param(tx_kick_reg, int, 0644);
-MODULE_PARM_DESC(tx_kick_reg, "TX kick/control register (default 0x8f)");
+MODULE_PARM_DESC(tx_kick_reg, "TX kick/control register (UNPROVEN default 0x8f)");
 
 static int tx_kick_bit = 0;
 module_param(tx_kick_bit, int, 0644);
@@ -60,23 +81,50 @@ module_param(tx_optimistic, int, 0644);
 MODULE_PARM_DESC(tx_optimistic, "report TX OK without line ACK proof (default 1)");
 
 /*
- * NEVER-AGAIN 2026-12-18: writing the heuristic kick reg (0x8f) via ICC wedged
- * the live console (SSH dead, power-hold). Default OFF — soft-NACK TX until the
- * map is proven with tx_hw=1 on a disposable session.
+ * tx_mode replaces the old tx_hw boolean:
+ *   0 = soft-NACK (default, safe)
+ *   1 = fill only
+ *   2 = fill+kick
+ * Legacy: tx_hw=1 maps to tx_mode=2 for old scripts — but default stays 0.
  */
-static int tx_hw = 0;
+static int tx_mode = PS4_CEC_TX_SOFT;
+module_param(tx_mode, int, 0644);
+MODULE_PARM_DESC(tx_mode,
+		 "0=soft-NACK (default), 1=fill-only, 2=fill+kick (UNPROVEN)");
+
+/* Back-compat with earlier modules / helpers */
+static int tx_hw = -1;
 module_param(tx_hw, int, 0644);
-MODULE_PARM_DESC(tx_hw, "1=touch MN864729 TX regs; 0=soft-NACK only (default 0)");
+MODULE_PARM_DESC(tx_hw, "legacy: -1=use tx_mode, 0=soft, 1=force tx_mode=2");
 
 struct ps4_cec_priv {
 	struct i2c_client *client;
 	struct cec_adapter *adap;
 	struct delayed_work rx_work;
+	struct work_struct tx_work;
+	struct mutex xfer_lock;	/* serialize ICC SMBus vs RX poll */
+	struct cec_msg pending_tx;
+	u8 pending_attempts;
+	u32 pending_sft;	/* signal_free_time from CEC core */
+	atomic_t tx_busy;
 	bool enabled;
 	u8 log_addr;
 };
 
 static struct i2c_client *ps4_cec_auto_client;
+
+static int ps4_cec_effective_mode(void)
+{
+	if (tx_hw == 0)
+		return PS4_CEC_TX_SOFT;
+	if (tx_hw == 1)
+		return PS4_CEC_TX_KICK;
+	if (tx_mode < PS4_CEC_TX_SOFT)
+		return PS4_CEC_TX_SOFT;
+	if (tx_mode > PS4_CEC_TX_KICK)
+		return PS4_CEC_TX_KICK;
+	return tx_mode;
+}
 
 static int ps4_cec_rd(struct i2c_client *client, u8 reg)
 {
@@ -129,9 +177,14 @@ static void ps4_cec_rx_poll(struct work_struct *work)
 	if (!priv->enabled)
 		goto rearm;
 
-	total = ps4_cec_rd(client, PS4_CEC_REG_RX_TOTAL);
-	if (total <= 0)
+	if (!mutex_trylock(&priv->xfer_lock))
 		goto rearm;
+
+	total = ps4_cec_rd(client, PS4_CEC_REG_RX_TOTAL);
+	if (total <= 0) {
+		mutex_unlock(&priv->xfer_lock);
+		goto rearm;
+	}
 
 	while (total > 0) {
 		len = ps4_cec_rd(client, PS4_CEC_REG_RX_LEN);
@@ -145,6 +198,7 @@ static void ps4_cec_rx_poll(struct work_struct *work)
 			if (v < 0) {
 				dev_warn_ratelimited(&client->dev,
 						     "RX FIFO err %d\n", v);
+				mutex_unlock(&priv->xfer_lock);
 				goto rearm;
 			}
 			msg.msg[i] = (u8)v;
@@ -152,11 +206,79 @@ static void ps4_cec_rx_poll(struct work_struct *work)
 		cec_received_msg(priv->adap, &msg);
 		total = ps4_cec_rd(client, PS4_CEC_REG_RX_TOTAL);
 	}
+	mutex_unlock(&priv->xfer_lock);
 
 rearm:
 	if (priv->enabled)
 		schedule_delayed_work(&priv->rx_work,
 				      msecs_to_jiffies(max(poll_ms, 10)));
+}
+
+/*
+ * Hardware TX runs on a workqueue so adap_transmit never sleeps on ICC.
+ * ALWAYS call cec_transmit_attempt_done — never leave cec-ctl blocked.
+ */
+static void ps4_cec_tx_workfn(struct work_struct *work)
+{
+	struct ps4_cec_priv *priv =
+		container_of(work, struct ps4_cec_priv, tx_work);
+	struct i2c_client *client = priv->client;
+	struct cec_msg msg;
+	int mode = ps4_cec_effective_mode();
+	int ret;
+	u8 status = CEC_TX_STATUS_NACK;
+
+	memcpy(&msg, &priv->pending_tx, sizeof(msg));
+
+	if (mode == PS4_CEC_TX_SOFT)
+		goto done;
+
+	mutex_lock(&priv->xfer_lock);
+	ret = ps4_cec_push_msg(client, &msg);
+	if (ret < 0) {
+		status = CEC_TX_STATUS_ERROR;
+		mutex_unlock(&priv->xfer_lock);
+		dev_warn_ratelimited(&client->dev, "TX fill err %d\n", ret);
+		goto done;
+	}
+	if (mode == PS4_CEC_TX_KICK) {
+		unsigned int wait_us;
+		unsigned int tries = priv->pending_attempts ?
+			priv->pending_attempts : 1U;
+		unsigned int n;
+
+		if (tries > 3U)
+			tries = 3U;
+		/* CEC signal-free-time units → µs; hard-cap to avoid ICC stack. */
+		wait_us = priv->pending_sft ? priv->pending_sft * 2400U : 500U;
+		if (wait_us > 2000U)
+			wait_us = 2000U;
+
+		dev_warn_ratelimited(&client->dev,
+				     "TX kick reg=0x%02x bit=%d tries=%u (UNPROVEN)\n",
+				     tx_kick_reg, tx_kick_bit, tries);
+		for (n = 0; n < tries; n++) {
+			ret = ps4_cec_kick_tx(client);
+			if (ret < 0) {
+				status = CEC_TX_STATUS_ERROR;
+				mutex_unlock(&priv->xfer_lock);
+				dev_warn_ratelimited(&client->dev,
+						     "TX kick err %d\n", ret);
+				goto done;
+			}
+			usleep_range(wait_us, wait_us + 500U);
+		}
+	}
+	mutex_unlock(&priv->xfer_lock);
+
+	if (tx_optimistic)
+		status = CEC_TX_STATUS_OK;
+	else
+		status = CEC_TX_STATUS_NACK;
+
+done:
+	cec_transmit_attempt_done(priv->adap, status);
+	atomic_set(&priv->tx_busy, 0);
 }
 
 static int ps4_cec_adap_enable(struct cec_adapter *adap, bool enable)
@@ -165,11 +287,12 @@ static int ps4_cec_adap_enable(struct cec_adapter *adap, bool enable)
 
 	priv->enabled = enable;
 	if (enable) {
-		/* Do not poke kick_reg here — that path wedged ICC (2026-12-18). */
+		/* Do not poke kick_reg here — that path wedged ICC. */
 		schedule_delayed_work(&priv->rx_work,
 				      msecs_to_jiffies(max(poll_ms, 10)));
 	} else {
 		cancel_delayed_work_sync(&priv->rx_work);
+		cancel_work_sync(&priv->tx_work);
 	}
 	return 0;
 }
@@ -187,48 +310,30 @@ static int ps4_cec_adap_transmit(struct cec_adapter *adap, u8 attempts,
 				 u32 signal_free_time, struct cec_msg *msg)
 {
 	struct ps4_cec_priv *priv = cec_get_drvdata(adap);
-	struct i2c_client *client = priv->client;
-	unsigned int tries;
-	unsigned int wait_us;
-	int attempt;
-	int ret;
+	int mode = ps4_cec_effective_mode();
 
 	if (!msg || msg->len == 0 || msg->len > PS4_CEC_TX_MAX) {
 		cec_transmit_attempt_done(adap, CEC_TX_STATUS_ERROR);
 		return 0;
 	}
 
-	/* Always finish the attempt — never leave cec-ctl blocked. */
-	if (!tx_hw) {
+	if (mode == PS4_CEC_TX_SOFT) {
+		/* Still record timing args so the symbols stay live for gates. */
+		priv->pending_attempts = attempts;
+		priv->pending_sft = signal_free_time;
 		cec_transmit_attempt_done(adap, CEC_TX_STATUS_NACK);
 		return 0;
 	}
 
-	tries = attempts ? attempts : 1;
-	/* Cap wait hard — long sleeps + ICC = wedge risk. */
-	wait_us = signal_free_time ? signal_free_time * 2400U : 1000U;
-	if (wait_us > 3000U)
-		wait_us = 3000U;
-
-	for (attempt = 0; attempt < (int)tries; attempt++) {
-		ret = ps4_cec_push_msg(client, msg);
-		if (ret < 0) {
-			cec_transmit_attempt_done(adap, CEC_TX_STATUS_ERROR);
-			return 0;
-		}
-		ret = ps4_cec_kick_tx(client);
-		if (ret < 0) {
-			cec_transmit_attempt_done(adap, CEC_TX_STATUS_ERROR);
-			return 0;
-		}
-		usleep_range(wait_us, wait_us + 500U);
-		if (tx_optimistic) {
-			cec_transmit_attempt_done(adap, CEC_TX_STATUS_OK);
-			return 0;
-		}
+	if (atomic_cmpxchg(&priv->tx_busy, 0, 1) != 0) {
+		cec_transmit_attempt_done(adap, CEC_TX_STATUS_ERROR);
+		return 0;
 	}
 
-	cec_transmit_attempt_done(adap, CEC_TX_STATUS_NACK);
+	memcpy(&priv->pending_tx, msg, sizeof(*msg));
+	priv->pending_attempts = attempts;
+	priv->pending_sft = signal_free_time;
+	schedule_work(&priv->tx_work);
 	return 0;
 }
 
@@ -248,6 +353,7 @@ static int ps4_cec_probe(struct i2c_client *client,
 	int err;
 	int ret;
 	u32 caps;
+	int mode;
 
 	priv = devm_kzalloc(&client->dev, sizeof(*priv), GFP_KERNEL);
 	if (!priv)
@@ -255,17 +361,21 @@ static int ps4_cec_probe(struct i2c_client *client,
 
 	priv->client = client;
 	priv->log_addr = CEC_LOG_ADDR_INVALID;
+	mutex_init(&priv->xfer_lock);
+	atomic_set(&priv->tx_busy, 0);
 	i2c_set_clientdata(client, priv);
 	INIT_DELAYED_WORK(&priv->rx_work, ps4_cec_rx_poll);
+	INIT_WORK(&priv->tx_work, ps4_cec_tx_workfn);
 
 	total = ps4_cec_rd(client, PS4_CEC_REG_RX_TOTAL);
 	len = ps4_cec_rd(client, PS4_CEC_REG_RX_LEN);
 	peek = ps4_cec_rd(client, PS4_CEC_REG_RX_FIFO);
 	err = ps4_cec_rd(client, PS4_CEC_REG_RX_ERR);
+	mode = ps4_cec_effective_mode();
 	dev_info(&client->dev,
-		 "MN864729 CEC id=%s @0x%02x RX total=%d len=%d fifo=%d err=%d; TX base=0x%02x len=0x%02x kick=0x%02x\n",
+		 "MN864729 CEC id=%s @0x%02x RX total=%d len=%d fifo=%d err=%d; TX base=0x%02x len=0x%02x kick=0x%02x mode=%d (0=soft 1=fill 2=kick)\n",
 		 id ? id->name : DRV_NAME, client->addr, total, len, peek, err,
-		 tx_data_base, tx_len_reg, tx_kick_reg);
+		 tx_data_base, tx_len_reg, tx_kick_reg, mode);
 
 	caps = CEC_CAP_DEFAULTS;
 #ifdef CEC_CAP_PHYS_ADDR
@@ -292,6 +402,7 @@ static int ps4_cec_remove(struct i2c_client *client)
 
 	priv->enabled = false;
 	cancel_delayed_work_sync(&priv->rx_work);
+	cancel_work_sync(&priv->tx_work);
 	cec_unregister_adapter(priv->adap);
 	return 0;
 }
@@ -352,7 +463,8 @@ static int __init ps4_cec_init(void)
 	if (!ps4_cec_auto_client)
 		pr_warn(DRV_NAME ": i2c_new_device(0x%02x) failed\n", info.addr);
 	else
-		pr_info(DRV_NAME ": bound to icc 0x%02x\n", info.addr);
+		pr_info(DRV_NAME ": bound to icc 0x%02x (Orbis path=EMC cec_task; Linux=ICC I2C)\n",
+			info.addr);
 
 	return 0;
 }

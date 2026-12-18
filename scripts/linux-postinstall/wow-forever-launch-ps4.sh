@@ -35,13 +35,25 @@ export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u "$U" 2>/dev/null ||
 unset LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER MESA_GL_VERSION_OVERRIDE MESA_GLSL_VERSION_OVERRIDE
 # Prefer sidecar patched Mesa (hang mitigations) when present — never for Xorg.
 MESA_PS4="${MESA_PS4_PREFIX:-/opt/mesa-ps4-patched}"
-if [[ -f "$MESA_PS4/lib/libvulkan_radeon.so" ]]; then
-  export LD_LIBRARY_PATH="$MESA_PS4/lib:${LD_LIBRARY_PATH:-}"
-  export LIBGL_DRIVERS_PATH="${LIBGL_DRIVERS_PATH:-$MESA_PS4/lib/dri}"
+# Ubuntu-prefix builds land in lib64; Arch native uses lib.
+_mesa_lib=
+[[ -f "$MESA_PS4/lib64/libvulkan_radeon.so" ]] && _mesa_lib=$MESA_PS4/lib64
+[[ -f "$MESA_PS4/lib/libvulkan_radeon.so" ]] && _mesa_lib=$MESA_PS4/lib
+if [[ -n "$_mesa_lib" ]]; then
+  # Vulkan ICD is absolute; keep sidecar first for libvulkan_radeon deps.
+  # Do NOT point LIBGL_DRIVERS_PATH at sidecar-only — Wine EGL/GLX still needs
+  # system /usr/lib/dri (swrast fallback). Sidecar dri has radeonsi only.
+  export LD_LIBRARY_PATH="${_mesa_lib}:${LD_LIBRARY_PATH:-}"
+  _dri_sidecar=
+  for _dri in "$_mesa_lib/dri" "$MESA_PS4/lib/dri" "$MESA_PS4/lib64/dri"; do
+    [[ -d "$_dri" ]] && _dri_sidecar=$_dri && break
+  done
+  export LIBGL_DRIVERS_PATH="${_dri_sidecar:+$_dri_sidecar:}/usr/lib/dri${LIBGL_DRIVERS_PATH:+:$LIBGL_DRIVERS_PATH}"
   if [[ -f "$MESA_PS4/share/vulkan/icd.d/radeon_icd.x86_64.json" ]]; then
     export VK_ICD_FILENAMES="$MESA_PS4/share/vulkan/icd.d/radeon_icd.x86_64.json"
   fi
-  echo "mesa-sidecar=$MESA_PS4"
+  echo "mesa-sidecar=$MESA_PS4 lib=$_mesa_lib dri=$LIBGL_DRIVERS_PATH"
+  unset _mesa_lib _dri _dri_sidecar
 fi
 # Prefer RADV ICD over llvmpipe
 export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/radeon_icd.x86_64.json}"

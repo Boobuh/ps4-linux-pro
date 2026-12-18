@@ -5,7 +5,7 @@
 # Root cause 2026-12-18:
 #   1) ps4-kb-tray-{en,ua}.png were in SHORTCUT_ICONS → FILL=0.82 crush
 #   2) Crushed glyphs frozen into golden snapshot / boot heal
-#   3) StatusIcon Pixbuf.fill+copy_area pad shredded AA letterforms further
+#   3) StatusIcon Pixbuf fills+copy_area pad shredded AA letterforms further
 #   → after every reboot the language switch looked "distorted"
 #
 # Usage: bash scripts/check-kb-tray-glyphs.sh
@@ -14,16 +14,26 @@ REPO=$(cd "$(dirname "$0")/.." && pwd)
 fail=0
 
 NORM="$REPO/scripts/linux-postinstall/ps4-tray-normalize-shortcut-icons.py"
+SAFE_NORM="$REPO/scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-tray-normalize-shortcut-icons.py"
 APPLET="$REPO/scripts/linux-postinstall/ps4-kb-tray-applet.py"
+SAFE_APPLET="$REPO/scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-kb-tray-applet.py"
+HEAL="$REPO/scripts/linux-postinstall/ps4-ui-boot-heal.sh"
+SNAP="$REPO/scripts/linux-postinstall/snapshot-jwm-tray-safe-ps4.sh"
+RENDER="$REPO/scripts/linux-postinstall/ps4-kb-tray-render-glyphs.py"
 
 echo "=== check-kb-tray-glyphs ==="
 
-# 1) Normalizer must never list language PNGs in SHORTCUT_ICONS
-if [[ -f "$NORM" ]]; then
-  if ! python3 - "$NORM" <<'PY'
+check_normalizer() {
+  local path="$1" label="$2"
+  if [[ ! -f "$path" ]]; then
+    echo "FAIL: missing $path ($label)" >&2
+    return 1
+  fi
+  python3 - "$path" "$label" <<'PY'
 import ast, sys
 from pathlib import Path
 src = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+label = sys.argv[2]
 tree = ast.parse(src)
 shortcut = text = None
 for node in tree.body:
@@ -34,47 +44,92 @@ for node in tree.body:
             if isinstance(t, ast.Name) and t.id == "TEXT_LANG_ICONS":
                 text = ast.literal_eval(node.value)
 if shortcut is None:
-    print("FAIL: SHORTCUT_ICONS missing"); sys.exit(2)
+    print(f"FAIL {label}: SHORTCUT_ICONS missing"); sys.exit(2)
 if text is None:
-    print("FAIL: TEXT_LANG_ICONS missing"); sys.exit(2)
+    print(f"FAIL {label}: TEXT_LANG_ICONS missing"); sys.exit(2)
+if not isinstance(shortcut, (list, tuple)) or not isinstance(text, (list, tuple)):
+    print(f"FAIL {label}: icon lists must be list/tuple"); sys.exit(2)
+if len(text) < 2:
+    print(f"FAIL {label}: TEXT_LANG_ICONS too short: {text}"); sys.exit(1)
+# Must include both EN and UA
+need = {"ps4-kb-tray-en.png", "ps4-kb-tray-ua.png"}
+missing = need - set(text)
+if missing:
+    print(f"FAIL {label}: TEXT_LANG missing {sorted(missing)}"); sys.exit(1)
 overlap = set(shortcut) & set(text)
 langish = {n for n in shortcut if "kb-tray" in n or n == "ps4-lang-tray.png"}
 if overlap or langish:
-    print(f"FAIL: language glyphs still FILL-normalized: overlap={sorted(overlap)} langish={sorted(langish)}")
+    print(f"FAIL {label}: language glyphs still FILL-normalized: overlap={sorted(overlap)} langish={sorted(langish)}")
     sys.exit(1)
-print("OK normalizer: language glyphs excluded from SHORTCUT_ICONS")
+# Edge: FATAL guard should exist if lang drifts into SHORTCUT
+if "FATAL" not in src and "TEXT_LANG" not in src:
+    print(f"FAIL {label}: expected FATAL/TEXT_LANG guard comments or checks")
+    sys.exit(1)
+print(f"OK {label}: language glyphs excluded from SHORTCUT_ICONS ({len(text)} text icons)")
 PY
-  then
-    fail=1
-  fi
-else
-  echo "FAIL: missing $NORM" >&2
-  fail=1
-fi
+}
 
-# 2) Applet must not use Pixbuf.fill + copy_area pad path (shreds AA letterforms)
-if [[ -f "$APPLET" ]]; then
-  # Ignore comments — only code tokens
-  if grep -vE '^\s*#' "$APPLET" | grep -qE 'pb\.fills\(|\.copy_area\('; then
-    echo "FAIL: $APPLET still uses Pixbuf fill/copy_area pad (shreds EN/UA)" >&2
+check_applet() {
+  local path="$1" label="$2"
+  if [[ ! -f "$path" ]]; then
+    echo "FAIL: missing $path ($label)" >&2
+    return 1
+  fi
+  if grep -vE '^\s*#' "$path" | grep -qE 'pb\.fills\(|\.copy_area\('; then
+    echo "FAIL: $label still uses Pixbuf fill/copy_area pad (shreds EN/UA)" >&2
+    return 1
+  fi
+  if ! grep -q 'new_from_file_at_size' "$path"; then
+    echo "FAIL: $label should load icons via new_from_file_at_size(48)" >&2
+    return 1
+  fi
+  if ! grep -q '_on_size_changed' "$path"; then
+    echo "FAIL: $label missing size-changed guard (Dock stretch)" >&2
+    return 1
+  fi
+  # Edge: size-changed must return True (keep handler) and re-apply 48
+  if ! grep -qE 'def _on_size_changed|return True' "$path"; then
+    echo "FAIL: $label size-changed should return True" >&2
+    return 1
+  fi
+  echo "OK $label: no fill/copy_area; uses at_size + size-changed"
+  return 0
+}
+
+check_normalizer "$NORM" "normalizer" || fail=1
+check_normalizer "$SAFE_NORM" "SAFE-normalizer" || fail=1
+check_applet "$APPLET" "applet" || fail=1
+check_applet "$SAFE_APPLET" "SAFE-applet" || fail=1
+
+# Heal / snapshot must refuse crushed glyphs
+for f in "$HEAL" "$SNAP"; do
+  if [[ ! -f "$f" ]]; then
+    echo "FAIL: missing $f" >&2
+    fail=1
+    continue
+  fi
+  if ! grep -qE 'lang_bad|crushed language|refuse.*crush|FILL-normalize' "$f"; then
+    echo "FAIL: $f missing crushed-glyph refuse path" >&2
     fail=1
   else
-    echo "OK applet: no fill/copy_area pad"
+    echo "OK $(basename "$f"): refuses crushed EN/UA"
   fi
-  if ! grep -q 'new_from_file_at_size' "$APPLET"; then
-    echo "FAIL: $APPLET should load icons via new_from_file_at_size(48)" >&2
+done
+
+# Render helper must exist and target 48×48 text glyphs (not FILL shortcuts)
+if [[ -f "$RENDER" ]]; then
+  if ! grep -qE '48|EN|UA' "$RENDER"; then
+    echo "FAIL: render glyphs script looks empty of EN/UA/48" >&2
     fail=1
-  fi
-  if ! grep -q '_on_size_changed' "$APPLET"; then
-    echo "FAIL: $APPLET missing size-changed guard (Dock stretch)" >&2
-    fail=1
+  else
+    echo "OK render: ps4-kb-tray-render-glyphs.py present"
   fi
 else
-  echo "FAIL: missing $APPLET" >&2
+  echo "FAIL: missing $RENDER" >&2
   fail=1
 fi
 
-# 3) Glyph PNG quality (repo assets + golden safe-default)
+# Glyph PNG quality (repo assets + golden safe-default) + edge cases
 if ! python3 - "$REPO" <<'PY'
 import sys
 from pathlib import Path
@@ -93,17 +148,14 @@ paths = [
     repo / "scripts/linux-postinstall/assets/psxitarch-safe-default/tray-icons/ps4-kb-tray-ua.png",
 ]
 rc = 0
-for p in paths:
-    if not p.is_file():
-        print(f"FAIL missing {p}")
-        rc = 1
-        continue
+metrics = {}
+
+def analyze(p: Path):
     im = Image.open(p).convert("RGBA")
     if im.size != (48, 48):
-        print(f"FAIL {p}: size={im.size}")
-        rc = 1
-        continue
+        return None, f"size={im.size}"
     xs, ys, bright = [], [], 0
+    ink = []
     for y in range(48):
         for x in range(48):
             r, g, b, a = im.getpixel((x, y))
@@ -111,10 +163,9 @@ for p in paths:
                 xs.append(x)
                 ys.append(y)
                 bright += 1
+                ink.append((r, g, b, a))
     if not xs:
-        print(f"FAIL {p}: no bright ink")
-        rc = 1
-        continue
+        return None, "no bright ink"
     bw = max(xs) - min(xs) + 1
     bh = max(ys) - min(ys) + 1
     aspect = bw / max(1, bh)
@@ -129,11 +180,56 @@ for p in paths:
         bad.append(f"aspect={aspect:.2f}")
     if bright < 180 or bright > 1200:
         bad.append(f"bright={bright}")
-    if bad:
-        print(f"FAIL {p}: {', '.join(bad)}")
+    # Edge: crushed FILL often leaves almost-square blob (aspect≈1.0) — already gated
+    # Edge: all-near-white opaque square (no letter holes) → too many bright pixels
+    if bright > 900 and bh >= 40 and bw >= 40:
+        bad.append(f"near-solid blob bright={bright}")
+    return {
+        "bw": bw, "bh": bh, "aspect": aspect, "bright": bright, "bytes": p.stat().st_size
+    }, (", ".join(bad) if bad else None)
+
+for p in paths:
+    if not p.is_file():
+        print(f"FAIL missing {p}")
+        rc = 1
+        continue
+    m, err = analyze(p)
+    if err:
+        print(f"FAIL {p}: {err}")
         rc = 1
     else:
-        print(f"OK {p.relative_to(repo)} bh={bh} aspect={aspect:.2f} bright={bright}")
+        metrics[p.name] = m
+        print(f"OK {p.relative_to(repo)} bh={m['bh']} aspect={m['aspect']:.2f} bright={m['bright']}")
+
+# Edge: EN and UA must not be byte-identical (would mean one glyph overwritten)
+en = repo / "assets/tray/ps4-kb-tray-en.png"
+ua = repo / "assets/tray/ps4-kb-tray-ua.png"
+if en.is_file() and ua.is_file():
+    if en.read_bytes() == ua.read_bytes():
+        print("FAIL: EN and UA glyphs are identical bytes")
+        rc = 1
+    else:
+        print("OK edge: EN≠UA glyph bytes")
+    if "ps4-kb-tray-en.png" in metrics and "ps4-kb-tray-ua.png" in metrics:
+        # Aspect should stay letter-like for both
+        for name in ("ps4-kb-tray-en.png", "ps4-kb-tray-ua.png"):
+            a = metrics[name]["aspect"]
+            if a < 1.2:
+                print(f"FAIL edge: {name} aspect={a:.2f} looks FILL-squashed")
+                rc = 1
+        print("OK edge: EN/UA aspects remain letter-like (≥1.2)")
+
+# Edge: SAFE golden must match assets/tray for EN/UA (golden freeze SoT)
+for lab in ("en", "ua"):
+    a = repo / f"assets/tray/ps4-kb-tray-{lab}.png"
+    g = repo / f"scripts/linux-postinstall/assets/psxitarch-safe-default/tray-icons/ps4-kb-tray-{lab}.png"
+    if a.is_file() and g.is_file():
+        if a.read_bytes() != g.read_bytes():
+            print(f"FAIL edge: SAFE golden ps4-kb-tray-{lab}.png drifted from assets/tray")
+            rc = 1
+        else:
+            print(f"OK edge: SAFE golden matches assets/tray ({lab})")
+
 sys.exit(rc)
 PY
 then

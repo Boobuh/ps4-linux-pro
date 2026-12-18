@@ -53,14 +53,10 @@ cp -f /usr/local/sbin/enable-x11vnc-ps4.sh "$HDD/" 2>/dev/null || true
 
 systemctl daemon-reload
 systemctl enable ps4-x11vnc.service
-# Start now if X is already up; otherwise unit waits on next boot / Restart
-if [[ -S /tmp/.X11-unix/X0 ]]; then
-  systemctl restart ps4-x11vnc.service || systemctl start ps4-x11vnc.service || true
-else
-  systemctl start ps4-x11vnc.service 2>/dev/null || true
-fi
+# NEVER block boot/polish on VNC (network-online / X wait). Always --no-block.
+systemctl restart --no-block ps4-x11vnc.service 2>/dev/null \
+  || systemctl start --no-block ps4-x11vnc.service 2>/dev/null || true
 
-sleep 1
 systemctl --no-pager -l status ps4-x11vnc.service 2>/dev/null | head -15 || true
 /usr/local/sbin/ps4-x11vnc-stream.sh status 2>/dev/null || true
 

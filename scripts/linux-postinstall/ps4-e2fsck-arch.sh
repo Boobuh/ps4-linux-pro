@@ -661,7 +661,7 @@ if [ -f "$LOG" ] && grep -q 'Error loading shared library\|FATAL: e2fsck will no
 fi
 
 if [ -f "$SKIP" ]; then
-	echo "skip marker $SKIP" >>"$LOG" 2>/dev/null || true
+	grow_log "skip marker $SKIP"
 	exit 0
 fi
 
@@ -670,7 +670,7 @@ e2fsck_decide
 grow_log "e2fsck policy: mode=$E2_MODE reason=$E2_REASON fs=${FS_KIND:-?}"
 printf 'ps4-linux: e2fsck policy mode=%s reason=%s fs=%s\n' "$E2_MODE" "$E2_REASON" "${FS_KIND:-?}" >/dev/kmsg 2>/dev/null || true
 if [ "$E2_MODE" = "skip" ]; then
-	echo "mode=skip reason=$E2_REASON fs=${FS_KIND:-?}" >>"$LOG" 2>/dev/null || true
+	grow_log "mode=skip reason=$E2_REASON fs=${FS_KIND:-?}"
 	exit 0
 fi
 
@@ -684,9 +684,9 @@ else
 	dmesg -n 0 2>/dev/null || true
 fi
 
-echo "=== ps4-e2fsck $(date) ===" >>"$LOG" 2>/dev/null || true
-echo "img=$IMG" >>"$LOG" 2>/dev/null || true
-echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >>"$LOG" 2>/dev/null || true
+grow_log "=== ps4-e2fsck $(date) ==="
+grow_log "img=$IMG"
+grow_log "LD_LIBRARY_PATH=$LD_LIBRARY_PATH"
 umount /newroot 2>/dev/null || true
 
 if [ ! -x "$E2FSCK" ]; then
@@ -702,7 +702,7 @@ if ! "$E2FSCK" -V >/dev/null 2>&1; then
 	exit 0
 fi
 _e2ver=$("$E2FSCK" -V 2>&1 | head -1)
-echo "e2fsck_ok=$_e2ver" >>"$LOG" 2>/dev/null || true
+grow_log "e2fsck_ok=$_e2ver"
 grow_log "e2fsck: $_e2ver"
 
 # Full repair vs journal replay. Always continue boot.
@@ -721,12 +721,12 @@ journal)
 	rc=${STREAM_RC:-127}
 	;;
 	*)
-	echo "mode=skip reason=$E2_REASON fs=${FS_KIND:-?}" >>"$LOG" 2>/dev/null || true
+	grow_log "mode=skip reason=$E2_REASON fs=${FS_KIND:-?}"
 	exit 0
 	;;
 esac
 
-echo "e2fsck_rc=$rc" >>"$LOG" 2>/dev/null || true
+grow_log "e2fsck_rc=$rc"
 if [ "$rc" = "0" ] || [ "$rc" = "1" ]; then
 	grow_ok "e2fsck done rc=$rc"
 elif [ "$rc" = "127" ]; then

@@ -48,7 +48,31 @@ TRAY_CONF_LIVE=/usr/local/share/ps4/ps4-tray.conf
 TRAY_CONF_SAFE=$SAFE_HOME/ps4-tray.conf
 TRAY_CONF_HDD=$HDD/ps4-tray.conf
 
-log() { echo "$(date -Is 2>/dev/null || date) $*" | tee -a "$LOG" >/dev/null; echo "$*"; }
+# Unified LOGGER SoT — never dump bare OK/BAD into ps4-boot.log (callers often >>boot.log).
+_blog() {
+  local msg="$*"
+  if command -v ps4_boot_log >/dev/null 2>&1; then
+    ps4_boot_log jwmrc "$msg"
+    return 0
+  fi
+  # shellcheck source=/dev/null
+  for _p in /usr/local/lib/ps4-boot-paths.sh /bin/ps4-boot-paths.sh "$HDD/ps4-boot-paths.sh"; do
+    [[ -f "$_p" ]] || continue
+    # shellcheck disable=SC1090
+    . "$_p" 2>/dev/null || true
+    break
+  done
+  if command -v ps4_boot_log >/dev/null 2>&1; then
+    ps4_boot_log jwmrc "$msg"
+    return 0
+  fi
+  echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [jwmrc] $msg" >>"$HDD/ps4-boot.log" 2>/dev/null || true
+}
+log() {
+  local msg="$*"
+  echo "$(date -Is 2>/dev/null || date) $msg" >>"$LOG" 2>/dev/null || true
+  _blog "$msg"
+}
 
 # Structural start-menu + tray SoT gate — not just size.
 is_good_jwmrc() {
@@ -233,7 +257,10 @@ write_status() {
   # also mirror for easy SSH
   cp -f "$STATUS_TMP" "$H/ps4-start-menu-status.txt" 2>/dev/null || true
   chown "$U:$U" "$H/ps4-start-menu-status.txt" 2>/dev/null || true
-  echo "$out"
+  # Boot-log SoT: one stamped summary — never raw key=value spam on stdout
+  local st
+  st=$(printf '%s\n' "$out" | awk -F= '/^state=/{print $2; exit}')
+  _blog "start-menu status state=${st:-?} path=$f (details: $STATUS_HDD)"
 }
 
 pick_source() {

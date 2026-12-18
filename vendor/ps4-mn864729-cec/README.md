@@ -8,7 +8,7 @@ Expose `/dev/cec0` so userspace (`cec-ctl`) can do Bravia Sync / Active Source â
 
 ## Status
 
-**Scaffold only.** Register map and IRQ path need live I2C probes on Arch before TX/RX is trusted.
+**Adapter live** on `-mts-cec` (`/dev/cec0`). RX uses f0f regs; TX defaults to **soft-NACK** (`tx_mode=0`). Orbis owns CEC in **EMC firmware** â€” see `docs/PS4-HDMI-CEC.md`. Heuristic kick (`tx_mode=2` / `0x8f`) wedges ICC; do not use until the TX map is proven.
 
 ## Layout
 

@@ -62,7 +62,7 @@ else
     if command -v ps4_boot_log >/dev/null 2>&1; then
       ps4_boot_log desktop "desktop-pre: $*"
     else
-      echo "[desktop] desktop-pre: $*" >>"$HDD/ps4-boot.log" 2>/dev/null || true
+      echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] desktop-pre: $*" >>"$HDD/ps4-boot.log" 2>/dev/null || true
     fi
   }
 fi
@@ -254,27 +254,27 @@ if [ -f /usr/local/share/ps4/PS4-TRAY-SHORTCUTS-ONLY ]; then
   done
   unset _uid _m
 elif [ -x /usr/local/sbin/ps4-tray-dock-forbid.sh ]; then
-  /usr/local/sbin/ps4-tray-dock-forbid.sh >>"$HDD/ps4-boot.log" 2>&1 || true
+  /usr/local/sbin/ps4-tray-dock-forbid.sh >/dev/null 2>&1 || true
 elif [ -x "$HDD/ps4-tray-dock-forbid.sh" ]; then
-  bash "$HDD/ps4-tray-dock-forbid.sh" >>"$HDD/ps4-boot.log" 2>&1 || true
+  bash "$HDD/ps4-tray-dock-forbid.sh" >/dev/null 2>&1 || true
 elif [ -x /usr/local/sbin/ps4-blueman-divert-tray.sh ]; then
-  /usr/local/sbin/ps4-blueman-divert-tray.sh >>"$HDD/ps4-boot.log" 2>&1 || true
+  /usr/local/sbin/ps4-blueman-divert-tray.sh >/dev/null 2>&1 || true
 fi
 
 # Fast UI heal (tray/Start/desktop helpers + jwmrc) — hard ≤10s via size cache
 step "ui boot heal ≤10s (tray/Start/desktop files)"
 if [ -x /usr/local/sbin/ps4-ui-boot-heal.sh ]; then
-  timeout 10 /usr/local/sbin/ps4-ui-boot-heal.sh boot >>"$HDD/ps4-boot.log" 2>&1 || true
+  timeout 10 /usr/local/sbin/ps4-ui-boot-heal.sh boot >/dev/null 2>&1 || true
 elif [ -x "$HDD/ps4-ui-boot-heal.sh" ]; then
-  timeout 10 bash "$HDD/ps4-ui-boot-heal.sh" boot >>"$HDD/ps4-boot.log" 2>&1 || true
+  timeout 10 bash "$HDD/ps4-ui-boot-heal.sh" boot >/dev/null 2>&1 || true
 fi
 
 # Start-menu failsafe BEFORE launch only (polish must not thrash jwmrc on critical path)
 step "jwmrc start-menu failsafe (before launch)"
 if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
-  /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >>"$HDD/ps4-boot.log" 2>&1 || true
+  /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >/dev/null 2>&1 || true
 elif [ -x "$HDD/ps4-jwmrc-failsafe.sh" ]; then
-  bash "$HDD/ps4-jwmrc-failsafe.sh" psxita >>"$HDD/ps4-boot.log" 2>&1 || true
+  bash "$HDD/ps4-jwmrc-failsafe.sh" psxita >/dev/null 2>&1 || true
 fi
 
 # --- FAST PATH: xinitrc + launch; polish async (boot-speed 2026-12-18) ---
@@ -288,12 +288,13 @@ chmod 755 /home/psxita/.xinitrc
 chown psxita:psxita /home/psxita/.xinitrc
 
 step "launch desktop EARLY (root X + jwm)"
+# Launch/jwmrc self-log via logger — never >> SoT (bare OK/state=/tool stderr)
 if [ -x /usr/local/sbin/ps4-desktop-launch.sh ]; then
-  /usr/local/sbin/ps4-desktop-launch.sh >>"$HDD/ps4-boot.log" 2>&1 \
+  /usr/local/sbin/ps4-desktop-launch.sh >/dev/null 2>&1 \
     && step "ready desktop launched early xbin=$XBIN" \
     || step "desktop-launch EARLY FAILED xbin=$XBIN"
 elif [ -x "$HDD/ps4-desktop-launch.sh" ]; then
-  bash "$HDD/ps4-desktop-launch.sh" >>"$HDD/ps4-boot.log" 2>&1 \
+  bash "$HDD/ps4-desktop-launch.sh" >/dev/null 2>&1 \
     && step "ready desktop launched early xbin=$XBIN" \
     || step "desktop-launch EARLY FAILED xbin=$XBIN"
 else
@@ -347,7 +348,7 @@ rm -f /etc/systemd/system/multi-user.target.wants/ps4-jwmrc-failsafe-after-prep.
 if pgrep -x Xorg >/dev/null 2>&1 && pgrep -x jwm >/dev/null 2>&1; then
   step "WM up — start polish async + exit prep (boot-speed)"
   systemctl start --no-block ps4-desktop-polish.service 2>/dev/null \
-    || nohup /usr/local/sbin/ps4-desktop-polish.sh >>"$HDD/ps4-boot.log" 2>&1 &
+    || nohup /usr/local/sbin/ps4-desktop-polish.sh >/dev/null 2>&1 &
   if [ -f "$HDD/ps4-desktop-ensure.sh" ]; then
     cp -f "$HDD/ps4-desktop-ensure.sh" /usr/local/sbin/ps4-desktop-ensure.sh 2>/dev/null || true
     chmod 755 /usr/local/sbin/ps4-desktop-ensure.sh 2>/dev/null || true
@@ -377,7 +378,7 @@ fi
 
 step "WM not up — run polish inline (degraded path)"
 if [ -x /usr/local/sbin/ps4-desktop-polish.sh ]; then
-  /usr/local/sbin/ps4-desktop-polish.sh >>"$HDD/ps4-boot.log" 2>&1 || true
+  /usr/local/sbin/ps4-desktop-polish.sh >/dev/null 2>&1 || true
 else
   step "MISSING ps4-desktop-polish.sh"
 fi
