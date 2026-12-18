@@ -25,14 +25,18 @@ fi
 [[ -f /bin/ps4-boot-paths.sh ]] && . /bin/ps4-boot-paths.sh 2>/dev/null || true
 command -v ps4_boot_log_aliases >/dev/null 2>&1 && ps4_boot_log_aliases 2>/dev/null || true
 
-LOG=/ps4hdd/system/boot/ps4-boot.log
 HDD=/ps4hdd/system/boot
 wlog() {
   if command -v ps4_boot_log >/dev/null 2>&1; then
     ps4_boot_log watchdog "$*"
-  else
-    echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [watchdog] $*" >>"$LOG" 2>/dev/null || true
+    return 0
   fi
+  local _b
+  for _b in /usr/local/sbin/ps4-boot-log.sh /bin/ps4-boot-log.sh "$HDD/ps4-boot-log.sh"; do
+    [[ -x "$_b" ]] || continue
+    PS4_BLOG_STAGE=watchdog PS4_BLOG_FORCE=1 "$_b" info "$*" >/dev/null 2>&1 || true
+    return 0
+  done
 }
 wlog "arch watchdog start sec=$SEC $(date -Is 2>/dev/null || date)"
 
