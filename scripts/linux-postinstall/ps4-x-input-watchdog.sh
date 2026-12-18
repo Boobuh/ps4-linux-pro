@@ -26,11 +26,33 @@ log() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] $*" | tee -a "$LOG" >/dev/null 2>&1 || true
 }
 
+# Probe X responsiveness; sets LAST_XSET_RC (0=ok, 124=hung/timeout, other=auth/err).
+LAST_XSET_RC=0
 x_responsive() {
-  # Bound hard — never block the watchdog itself on a wedged X
-  local xa=/home/psxita/.Xauthority
-  [[ -f "$xa" ]] || xa=/root/.Xauthority
-  timeout 2 env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita xset q >/dev/null 2>&1
+  # Bound hard — never block the watchdog itself on a wedged X.
+  # Root Xorg runs without -auth (-nolisten tcp): try without XAUTHORITY first
+  # so an empty/stale ~/.Xauthority never masquerades as a wedged GPU/X hang.
+  local xa="" rc1 rc2
+  [[ -s /home/psxita/.Xauthority ]] && xa=/home/psxita/.Xauthority
+  [[ -z "$xa" && -s /root/.Xauthority ]] && xa=/root/.Xauthority
+  timeout 4 env -u XAUTHORITY DISPLAY=:0 HOME=/home/psxita xset q >/dev/null 2>&1
+  rc1=$?
+  if [[ "$rc1" -eq 0 ]]; then
+    LAST_XSET_RC=0
+    return 0
+  fi
+  if [[ -n "$xa" ]]; then
+    timeout 4 env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita xset q >/dev/null 2>&1
+    rc2=$?
+    if [[ "$rc2" -eq 0 ]]; then
+      LAST_XSET_RC=0
+      return 0
+    fi
+    [[ "$rc1" -eq 124 || "$rc2" -eq 124 ]] && LAST_XSET_RC=124 || LAST_XSET_RC=$rc2
+    return 1
+  fi
+  LAST_XSET_RC=$rc1
+  return 1
 }
 
 xorg_present() {
@@ -64,16 +86,29 @@ soft_reboot_allowed() {
   [[ -f "$REBOOT_STAMP" ]] && last=$(cat "$REBOOT_STAMP" 2>/dev/null || echo 0)
   # Rate-limit: at most one auto-reboot / 20 minutes
   [[ $((now - last)) -ge 1200 ]] 2>/dev/null || return 1
-  # Don't reboot in first ~3 min of boot (let desktop come up)
+  # NEVER-AGAIN (2026-12-18): never auto-reboot during boot sequence!
+  # Require uptime >= 300s, boot desktop-prep/polish finished, and at least one
+  # confirmed healthy desktop (/run/ps4-desktop-ensure-ok or /run/ps4-boot-success).
   local up
   up=$(awk '{print int($1)}' /proc/uptime 2>/dev/null || echo 0)
-  [[ "$up" -ge 180 ]] || return 1
+  [[ "$up" -ge 300 ]] || return 1
+  if systemctl is-active --quiet ps4-desktop-prep.service 2>/dev/null \
+    || systemctl is-active --quiet ps4-desktop-polish.service 2>/dev/null; then
+    return 1
+  fi
+  [[ -f /run/ps4-boot-success || -f /run/ps4-desktop-ensure-ok ]] || return 1
+  # Only reboot on a genuine hang (timeout rc=124) or kernel gfx timeout —
+  # NEVER on an instant auth/display error (rc=1).
+  if [[ "$LAST_XSET_RC" -ne 124 ]] && ! gfx_hang_seen; then
+    log "soft reboot skipped (xset rc=$LAST_XSET_RC, not a hang and no amdgpu_job_timedout)"
+    return 1
+  fi
   return 0
 }
 
 request_soft_reboot() {
   soft_reboot_allowed || {
-    log "soft reboot suppressed (rate-limit or early boot)"
+    log "soft reboot suppressed (rate-limit, early boot, or non-hang rc=$LAST_XSET_RC)"
     return 1
   }
   date +%s >"$REBOOT_STAMP" 2>/dev/null || true
@@ -83,38 +118,43 @@ request_soft_reboot() {
 }
 
 recover_once() {
-  log "X unresponsive (input blocked risk) — recovering"
+  local allow_reboot="${1:-1}"
+  log "X unresponsive (rc=$LAST_XSET_RC; input blocked risk) — recovering"
   kill_wine_heavy
   sleep 2
   if x_responsive; then
     log "X responsive after wine kill"
     return 0
   fi
-  # Force desktop-ensure path (kills wedged Xorg + relaunches)
+  # NEVER-AGAIN (2026-12-18): if desktop-ensure already holds its lock, do NOT
+  # recursively invoke it (flock skip → false reboot). Wait for it to finish.
   if [[ -x /usr/local/sbin/ps4-desktop-ensure.sh ]]; then
-    log "running desktop-ensure (force reset)"
-    # Clear OK stamp so ensure doesn't early-exit on pgrep-only "up"
-    rm -f /run/ps4-desktop-ensure-ok 2>/dev/null || true
-    # Mark X as partial by removing responsiveness — ensure already kills Xorg when down
-    timeout 100 /usr/local/sbin/ps4-desktop-ensure.sh >>"$LOG" 2>&1 || true
+    if ! flock -n /run/ps4-desktop-ensure.lock true 2>/dev/null; then
+      log "desktop-ensure already in progress — waiting instead of recursive call"
+      sleep 10
+    else
+      log "running desktop-ensure (force reset)"
+      rm -f /run/ps4-desktop-ensure-ok 2>/dev/null || true
+      timeout 100 /usr/local/sbin/ps4-desktop-ensure.sh >>"$LOG" 2>&1 || true
+    fi
   fi
   sleep 5
   if x_responsive; then
     log "X responsive after desktop-ensure"
     return 0
   fi
-  request_soft_reboot
+  if [[ "$allow_reboot" == "1" ]]; then
+    request_soft_reboot
+  else
+    log "check mode: reboot disabled (caller owns recovery)"
+  fi
   return 1
 }
 
-# --- oneshot mode (from desktop-ensure / timer) ---
+# --- oneshot mode (manual or external check; never auto-reboot) ---
 if [[ "${1:-}" == "check" ]]; then
   if xorg_present && ! x_responsive; then
-    recover_once
-    exit $?
-  fi
-  if gfx_hang_seen && xorg_present && ! x_responsive; then
-    recover_once
+    recover_once 0
     exit $?
   fi
   exit 0

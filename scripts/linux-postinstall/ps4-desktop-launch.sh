@@ -84,15 +84,19 @@ run_bounded() {
 }
 
 stop_getty() {
-  # NEVER-AGAIN 2026-12-18: timeout 15 × 3 gettys ≈ 34–45s pre-X wall.
-  # Inactive → return; else short stop + kill-force (seat0 reclaim must be fast).
+  # NEVER-AGAIN 2026-12-18: timeout 15 × 3 gettys ≈ 34–45s pre-X wall, and
+  # unbounded `systemctl unmask` / `loginctl` stalled 78s on D-Bus startup.
+  # Inactive → return; bound every systemctl call hard (seat0 reclaim must be fast).
   local u=$1
-  systemctl unmask "$u" 2>/dev/null || true
-  if systemctl is-active --quiet "$u" 2>/dev/null; then
-    if command -v timeout >/dev/null 2>&1; then
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 2 systemctl unmask "$u" 2>/dev/null || true
+    if timeout 2 systemctl is-active --quiet "$u" 2>/dev/null; then
       timeout 2 systemctl stop "$u" 2>/dev/null || true
       timeout 1 systemctl kill -s SIGKILL "$u" 2>/dev/null || true
-    else
+    fi
+  else
+    systemctl unmask "$u" 2>/dev/null || true
+    if systemctl is-active --quiet "$u" 2>/dev/null; then
       systemctl stop "$u" 2>/dev/null || true
     fi
   fi
@@ -366,8 +370,8 @@ stop_getty getty@tty1.service
 stop_getty getty@tty2.service
 stop_getty getty@tty3.service
 if command -v loginctl >/dev/null 2>&1; then
-  for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '$2=="0" && ($4=="tty2" || $4=="tty3") {print $1}'); do
-    loginctl terminate-session "$s" 2>/dev/null || true
+  for s in $(timeout 2 loginctl list-sessions --no-legend 2>/dev/null | awk '$2=="0" && ($4=="tty2" || $4=="tty3") {print $1}'); do
+    timeout 2 loginctl terminate-session "$s" 2>/dev/null || true
   done
 fi
 chvt 1 2>/dev/null || true

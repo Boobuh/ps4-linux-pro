@@ -89,14 +89,24 @@ fi
 ensure_getty_guardrail
 
 x_responsive() {
-  # NEVER-AGAIN (2026-12-18): Xorg+jwm can exist while xset hangs (GPU hang) → KB/mouse dead
-  local xa=/home/psxita/.Xauthority
-  [ -f "$xa" ] || xa=/root/.Xauthority
-  if command -v timeout >/dev/null 2>&1; then
-    timeout 2 env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita xset q >/dev/null 2>&1
-  else
-    env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita xset q >/dev/null 2>&1
-  fi
+  # NEVER-AGAIN (2026-12-18): Xorg+jwm can exist while xset hangs (GPU hang) → KB/mouse dead.
+  # Root Xorg is launched without -auth (-nolisten tcp): probe without XAUTHORITY first
+  # (empty/stale ~/.Xauthority caused false-fails right after boot) and allow 4s + 1 retry
+  # under heavy boot I/O so healthy X is never misclassified as wedged.
+  local xa="" try
+  [ -s /home/psxita/.Xauthority ] && xa=/home/psxita/.Xauthority
+  [ -z "$xa" ] && [ -s /root/.Xauthority ] && xa=/root/.Xauthority
+  for try in 1 2; do
+    if command -v timeout >/dev/null 2>&1; then
+      timeout 4 env -u XAUTHORITY DISPLAY=:0 HOME=/home/psxita xset q >/dev/null 2>&1 && return 0
+      [ -n "$xa" ] && timeout 4 env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita xset q >/dev/null 2>&1 && return 0
+    else
+      env -u XAUTHORITY DISPLAY=:0 HOME=/home/psxita xset q >/dev/null 2>&1 && return 0
+      [ -n "$xa" ] && env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita xset q >/dev/null 2>&1 && return 0
+    fi
+    [ "$try" = 1 ] && sleep 1
+  done
+  return 1
 }
 
 desktop_up() {
@@ -144,19 +154,21 @@ ensure_language_tray() {
   fi
 }
 
-# Wedged X (procs up, input dead): kill heavy wine first, then fall through to reset
+# Wedged X (procs up, input dead): kill heavy wine first, then fall through to reset.
+# NEVER-AGAIN (2026-12-18): DO NOT call `ps4-x-input-watchdog.sh check` here while we
+# hold /run/ps4-desktop-ensure.lock — watchdog recursively invoked ps4-desktop-ensure.sh,
+# hit flock deadlock ("another ensure in progress — skip"), and triggered `systemctl reboot`
+# right in the middle of boot! Kill Wine inline and let THIS script reset X/WM below.
 if pgrep -x Xorg >/dev/null 2>&1 && [ -S /tmp/.X11-unix/X0 ] && ! x_responsive; then
-  step "Xorg present but unresponsive — input blocked; recovering"
-  if [ -x /usr/local/sbin/ps4-x-input-watchdog.sh ]; then
-    /usr/local/sbin/ps4-x-input-watchdog.sh check >>"$LOG" 2>&1 || true
-  else
-    # Minimal inline kill (exact comm)
-    ps -eo pid=,comm= 2>/dev/null | while read -r pid comm; do
-      case "$comm" in
-        Wow.exe|wineserver|winedevice.exe) kill -9 "$pid" 2>/dev/null || true ;;
-      esac
-    done
-  fi
+  step "Xorg present but unresponsive — killing heavy Wine (inline) and resetting X"
+  ps -eo pid=,comm= 2>/dev/null | while read -r pid comm; do
+    case "$comm" in
+      Wow.exe|wineserver|winedevice.exe|Battle.net.exe|Agent.exe)
+        kill -9 "$pid" 2>/dev/null || true
+        ;;
+    esac
+  done
+  sleep 1
 fi
 
 if desktop_up; then
