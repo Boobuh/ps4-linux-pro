@@ -1120,9 +1120,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-ensure.sh": {
-    "mtime": 1797593069.6860068,
-    "seen": 1797593120.145201,
-    "ast_hash": "ab06eebcd56dda0486a085923b27cff4",
+    "mtime": 1797595623.2225373,
+    "seen": 1797595657.2383628,
+    "ast_hash": "25170fe54ff5c87715135b49d959d2a5",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-icon-snap.sh": {
@@ -1138,9 +1138,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-launch.sh": {
-    "mtime": 1797594976.3262749,
-    "seen": 1797595530.5611498,
-    "ast_hash": "7cf2b548484922ff4e4803f4bb68ce06",
+    "mtime": 1797595636.0917354,
+    "seen": 1797595657.238365,
+    "ast_hash": "603a478e6469d0b4593329986b8b8fbd",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-mark-success.sh": {
@@ -2836,9 +2836,9 @@
     "semantic_hash": ""
   },
   "scripts/check-x-input-watchdog-no-boot-reboot.sh": {
-    "mtime": 1797595519.8817852,
-    "seen": 1797595530.561036,
-    "ast_hash": "ee3ad8f3caac65c58a27e6cac88e3515",
+    "mtime": 1797595647.811437,
+    "seen": 1797595657.2382562,
+    "ast_hash": "7a643d8a62d68143f52b25dfe7d609a8",
     "semantic_hash": ""
   },
   "scripts/check-boot-speed-skip.sh": {

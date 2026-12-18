@@ -249,11 +249,14 @@ if pgrep -x Xorg >/dev/null 2>&1 \
   || pgrep -x jwm >/dev/null 2>&1 \
   || pgrep -x mate-session >/dev/null 2>&1 \
   || [ -S /tmp/.X11-unix/X0 ] || [ -e /tmp/.X0-lock ]; then
-  if desktop_procs_up && machine_overloaded && ! gfx_hang_now; then
+  if [ "$_X_PROBED_OK" = 1 ]; then
+    # NEVER-AGAIN (2026-12-18): Xorg is alive and responsive — ONLY WM died.
+    # Never kill a healthy Xorg (tears down HDMI + open windows); let launch reuse Xorg and start jwm.
+    step "Xorg healthy (_X_PROBED_OK=1) but WM missing — preserving Xorg, launching WM only"
+  elif desktop_procs_up && machine_overloaded && ! gfx_hang_now; then
     step "fail-safe: refuse to kill live X/WM under load $(awk '{print $1}' /proc/loadavg 2>/dev/null)"
     exit 0
-  fi
-  if [ $((now - last_reset)) -lt 45 ] 2>/dev/null; then
+  elif [ $((now - last_reset)) -lt 45 ] 2>/dev/null; then
     step "partial desktop but reset cooldown (${now}-${last_reset}s) — skip kill, try launch only"
   else
     step "partial/dead desktop — resetting X/WM for relaunch"

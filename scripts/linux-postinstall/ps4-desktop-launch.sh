@@ -363,6 +363,32 @@ if [ -n "$_have_x" ] \
 fi
 
 
+xorg_reuse_responsive() {
+  local disp="${1:-:0}"
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 3 env -u XAUTHORITY DISPLAY="$disp" HOME="$UHOME" xset q >/dev/null 2>&1 && return 0
+    [ -s "$UHOME/.Xauthority" ] && timeout 3 env DISPLAY="$disp" XAUTHORITY="$UHOME/.Xauthority" HOME="$UHOME" xset q >/dev/null 2>&1 && return 0
+  else
+    env -u XAUTHORITY DISPLAY="$disp" HOME="$UHOME" xset q >/dev/null 2>&1 && return 0
+  fi
+  return 1
+}
+
+_REUSE_LIVE_X=0
+if [ -n "$_have_x" ] && xorg_reuse_responsive ":0"; then
+  _REUSE_LIVE_X=1
+  XDISP=:0
+  XSOCK=X0
+  XPID=$(xorg_live_pids | head -n 1)
+  [ -n "$XPID" ] && echo -500 >"/proc/$XPID/oom_score_adj" 2>/dev/null || true
+  step "reusing live responsive Xorg pid=$XPID (WM missing — never kill healthy Xorg)"
+  stop_getty getty@tty1.service
+  stop_getty getty@tty2.service
+  stop_getty getty@tty3.service
+  chvt 1 2>/dev/null || true
+fi
+
+if [ "$_REUSE_LIVE_X" != 1 ]; then
 step "begin xbin=$XBIN"
 
 # Stop gettys that fight X for VT/seat0 (tty1=display; tty2/3=recovery steal input)
@@ -449,9 +475,10 @@ if [ -f "$HDD/ps4-want-llvm-oldctor-xorg" ] && [ -f /usr/local/lib/libllvm_oldct
   XORG_LD_PRELOAD="/usr/local/lib/libllvm_oldctor.so${XORG_LD_PRELOAD:+:$XORG_LD_PRELOAD}"
   step "Xorg LD_PRELOAD libllvm_oldctor.so (opt-in)"
 fi
-env LD_PRELOAD="$XORG_LD_PRELOAD" "$XBIN" "$XDISP" vt1 -nolisten tcp -logfile /tmp/Xorg.ps4.log >/tmp/Xorg.ps4.out 2>&1 &
+nohup env LD_PRELOAD="$XORG_LD_PRELOAD" "$XBIN" "$XDISP" vt1 -nolisten tcp -logfile /tmp/Xorg.ps4.log >/tmp/Xorg.ps4.out 2>&1 </dev/null &
 XPID=$!
 disown $XPID 2>/dev/null || true
+echo -500 >"/proc/$XPID/oom_score_adj" 2>/dev/null || true
 ok=0
 for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
   if [ -S /tmp/.X11-unix/"$XSOCK" ] && kill -0 "$XPID" 2>/dev/null; then
@@ -468,8 +495,10 @@ for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
       XSOCK=X1
       rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true
       release_console_for_x
-      env LD_PRELOAD="$XORG_LD_PRELOAD" "$XBIN" "$XDISP" vt1 -nolisten tcp -logfile /tmp/Xorg.ps4.log >/tmp/Xorg.ps4.out 2>&1 &
+      nohup env LD_PRELOAD="$XORG_LD_PRELOAD" "$XBIN" "$XDISP" vt1 -nolisten tcp -logfile /tmp/Xorg.ps4.log >/tmp/Xorg.ps4.out 2>&1 </dev/null &
       XPID=$!
+      disown $XPID 2>/dev/null || true
+      echo -500 >"/proc/$XPID/oom_score_adj" 2>/dev/null || true
       continue
     fi
     restore_text_console
@@ -485,6 +514,7 @@ fi
 chmod a+rw /tmp/.X11-unix/"$XSOCK" 2>/dev/null || true
 echo "$XDISP" >/run/ps4-x11-display 2>/dev/null || true
 step "Xorg up pid=$XPID display=$XDISP"
+fi  # end if [ "$_REUSE_LIVE_X" != 1 ]
 
 # NEVER-AGAIN: ensure_wallpaper before splash → black HDMI while helpers run.
 # Splash FIRST (X just stole vt1 from fbcon logger) — ~2s cover while desktop maps.

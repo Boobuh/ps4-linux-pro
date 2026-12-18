@@ -93,6 +93,21 @@ if [[ -f "$OVERLAY_LAUNCH" ]]; then
   fi
 fi
 
+# Never kill a healthy Xorg when only WM (jwm) is missing; protect Xorg from OOM/SIGHUP
+if grep -q 'Xorg healthy (_X_PROBED_OK=1) but WM missing' "$ENS"; then
+  pass "desktop-ensure preserves healthy Xorg when only WM is missing"
+else
+  err "desktop-ensure still kills healthy Xorg when WM is missing"
+fi
+
+if grep -q 'xorg_reuse_responsive' "$LAUNCH" \
+  && grep -q 'oom_score_adj' "$LAUNCH" \
+  && grep -q 'nohup env LD_PRELOAD=' "$LAUNCH"; then
+  pass "desktop-launch reuses live responsive Xorg and protects Xorg with nohup + oom_score_adj=-500"
+else
+  err "desktop-launch missing live-Xorg reuse, nohup, or oom_score_adj=-500 protection"
+fi
+
 # ---------------------------------------------------------------------------
 # 2) Behavioral unit tests (isolated tmpdir with mocked system commands)
 # ---------------------------------------------------------------------------
@@ -342,6 +357,26 @@ if [[ "$(cat "$TMP/vt/vtcon0/bind")" == "0" && "$(cat "$TMP/vt/vtcon1/bind")" ==
   pass "unit: release_console_for_x sets dummy=0, framebuffer=1, fb0/blank=0"
 else
   err "unit: release_console_for_x produced dummy=$(cat "$TMP/vt/vtcon0/bind") fb=$(cat "$TMP/vt/vtcon1/bind") blank=$(cat "$TMP/fb0/blank")"
+fi
+
+# Test 15: xorg_reuse_responsive() returns 0 on live X and 1 on wedged/dead X
+python3 - "$LAUNCH" "$TMP/launch_reuse.sh" <<'PY'
+import pathlib, re, sys
+src = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+m = re.search(r"^xorg_reuse_responsive\(\) \{.*?^\}", src, flags=re.M | re.S)
+if not m:
+    raise SystemExit("could not extract xorg_reuse_responsive() from desktop-launch")
+pathlib.Path(sys.argv[2]).write_text(m.group(0) + "\n", encoding="utf-8")
+PY
+if bash -c "UHOME='$TMP'; timeout() { return 0; }; source '$TMP/launch_reuse.sh'; xorg_reuse_responsive :0"; then
+  pass "unit: xorg_reuse_responsive returns 0 when X responds (reuse live Xorg)"
+else
+  err "unit: xorg_reuse_responsive failed on live X"
+fi
+if ! bash -c "UHOME='$TMP'; timeout() { return 124; }; source '$TMP/launch_reuse.sh'; xorg_reuse_responsive :0"; then
+  pass "unit: xorg_reuse_responsive returns 1 when X is wedged/dead (rc=124)"
+else
+  err "unit: xorg_reuse_responsive falsely succeeded on wedged X"
 fi
 
 if [[ "$fail" -ne 0 ]]; then
