@@ -101,41 +101,21 @@ class KbTray(Gtk.StatusIcon):
         return True
 
     def _apply_icon(self, path: str | None) -> None:
+        # NEVER-AGAIN: do NOT pad via Pixbuf.fill+copy_area — that shredded
+        # EN/UA letterforms after reboot. Assets are already 48×48 crisp glyphs;
+        # load at size and set. size-changed still forces 48 so Dock can't
+        # stretch into a vertical glitch bar.
         try:
             if path:
                 from gi.repository import GdkPixbuf
 
-                # Load native, then scale uniformly into a square 48 canvas
-                # (preserves aspect; pads transparent — matches tray FILL=0.82).
-                src = GdkPixbuf.Pixbuf.new_from_file(path)
-                w, h = src.get_width(), src.get_height()
-                side = 48
-                if w <= 0 or h <= 0:
-                    raise ValueError("empty icon")
-                scale = min(side / float(w), side / float(h))
-                nw = max(1, int(round(w * scale)))
-                nh = max(1, int(round(h * scale)))
-                scaled = src.scale_simple(nw, nh, GdkPixbuf.InterpType.BILINEAR)
-                pb = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, side, side)
-                pb.fill(0x00000000)
-                ox = (side - nw) // 2
-                oy = (side - nh) // 2
-                scaled.copy_area(0, 0, nw, nh, pb, ox, oy)
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_size(path, 48, 48)
                 self._icon_px = 48
                 self.set_from_pixbuf(pb)
             else:
                 self.set_from_icon_name("preferences-desktop-keyboard")
         except Exception:
-            try:
-                if path:
-                    from gi.repository import GdkPixbuf
-
-                    pb = GdkPixbuf.Pixbuf.new_from_file_at_size(path, 48, 48)
-                    self.set_from_pixbuf(pb)
-                else:
-                    self.set_from_icon_name("preferences-desktop-keyboard")
-            except Exception:
-                self.set_from_icon_name("preferences-desktop-keyboard")
+            self.set_from_icon_name("preferences-desktop-keyboard")
 
     def refresh(self, force: bool = False) -> bool:
         lab = current_label()

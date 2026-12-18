@@ -772,10 +772,10 @@
     "semantic_hash": "b026bd826a43d04fe3a7c1849049151b"
   },
   "scripts/linux-postinstall/enable-dual-net-ps4.sh": {
-    "mtime": 1797309375.0194013,
-    "seen": 1797540858.169777,
-    "ast_hash": "f41325f276346e89ad7e4b0475171119",
-    "semantic_hash": "f41325f276346e89ad7e4b0475171119"
+    "mtime": 1797572558.5873086,
+    "seen": 1797573175.005754,
+    "ast_hash": "d6c9676d70507d9087d946d987728b46",
+    "semantic_hash": ""
   },
   "scripts/linux-postinstall/enable-early-ssh-ps4.sh": {
     "mtime": 1797385629.1780388,
@@ -934,9 +934,9 @@
     "semantic_hash": "d9648042102dcc114c6fe568dd96170d"
   },
   "scripts/linux-postinstall/heal-boot-warnings-ps4.sh": {
-    "mtime": 1797572181.384142,
-    "seen": 1797572289.8318021,
-    "ast_hash": "efa74d75e5191920531d75ab536459e3",
+    "mtime": 1797573169.0134342,
+    "seen": 1797573175.005791,
+    "ast_hash": "ff61ae22ab1088bfa5f865000d626645",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/hw-validate-ubuntu-new-slot.sh": {
@@ -1150,9 +1150,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-pre.sh": {
-    "mtime": 1797572081.3637266,
-    "seen": 1797572099.8250911,
-    "ast_hash": "3b23100a7bd0ea648eb572fd3c17c914",
+    "mtime": 1797572334.5577393,
+    "seen": 1797572547.285596,
+    "ast_hash": "401550c4a857dfc1e641a1c9b27b0a92",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-start.sh": {
@@ -1960,9 +1960,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-STATE.md": {
-    "mtime": 1797572241.7424293,
-    "seen": 1797572289.831986,
-    "ast_hash": "c793b034cb51757cc354321b728989ea",
+    "mtime": 1797572807.8032956,
+    "seen": 1797573175.006049,
+    "ast_hash": "cdcb967896d1917c03da43bf26205ca8",
     "semantic_hash": ""
   },
   "docs/PS4-HOMEBREW-LOADER-PATTERNS.md": {
@@ -2080,9 +2080,9 @@
     "semantic_hash": ""
   },
   "docs/WOW-FOREVER-PS4-OPT.md": {
-    "mtime": 1797565563.0850778,
-    "seen": 1797565571.204559,
-    "ast_hash": "66ce9fe64a36508744d6fa26aa17138a",
+    "mtime": 1797572304.9562647,
+    "seen": 1797572323.761677,
+    "ast_hash": "0b9edb7e99dc36727e2b58a8ec0019b6",
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/README.md": {
@@ -2392,9 +2392,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-launch-ps4.sh": {
-    "mtime": 1797565556.3269508,
-    "seen": 1797565571.2044659,
-    "ast_hash": "86ad5853f4deeb1ec564750630aa0dcc",
+    "mtime": 1797572299.2196918,
+    "seen": 1797572323.761575,
+    "ast_hash": "7e3e37ccaf057b645a7ab96cbf784f09",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-potato-config.sh": {
@@ -2512,9 +2512,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-HDMI-CEC.md": {
-    "mtime": 1797572245.2907288,
-    "seen": 1797572289.831987,
-    "ast_hash": "7643f57241dc2f24e6ee9a00c71bd5cb",
+    "mtime": 1797572806.7982607,
+    "seen": 1797573175.00605,
+    "ast_hash": "b2d9bd60e76eb462e42d9390b90c8abc",
     "semantic_hash": ""
   },
   "scripts/build-neocine-mts-cec-inner.sh": {
@@ -2566,9 +2566,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-SPEED-MAP.md": {
-    "mtime": 1797564432.3116803,
-    "seen": 1797564488.4578078,
-    "ast_hash": "8e8195292eec9f7ce4cc065a98045b15",
+    "mtime": 1797572353.616849,
+    "seen": 1797572547.2857442,
+    "ast_hash": "c58e0eb0ee9529375ee06516a4149e2e",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/enable-x-input-watchdog-ps4.sh": {
@@ -2614,9 +2614,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-kb-tray-applet.py": {
-    "mtime": 1797565135.0,
-    "seen": 1797565184.219711,
-    "ast_hash": "f5e4925b348c287748eb881fa5ac986c",
+    "mtime": 1797572313.054819,
+    "seen": 1797572323.761405,
+    "ast_hash": "a6552470de04356cf375238cce3b022d",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-start-easter-egg": {
@@ -2698,9 +2698,15 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/build-mesa-ps4-sidecar.sh": {
-    "mtime": 1797572286.8816955,
-    "seen": 1797572289.831763,
-    "ast_hash": "a8e72260f3219856fdab27db5b767c1b",
+    "mtime": 1797572980.727668,
+    "seen": 1797573175.005739,
+    "ast_hash": "fab08bbb4d91e6430bf2686d8f0a3377",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/ps4-cec-tv-switch.sh": {
+    "mtime": 1797572788.7495227,
+    "seen": 1797573175.005835,
+    "ast_hash": "d1134b062dcdf9016938cf0e682d44a9",
     "semantic_hash": ""
   }
 }

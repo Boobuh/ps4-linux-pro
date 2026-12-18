@@ -22,12 +22,14 @@ fix_perms_quiet_conf() {
   echo "-- systemd quiet conf world-writable"
   for f in /etc/systemd/system.conf.d/99-ps4-quiet.conf \
            /etc/systemd/journald.conf.d/99-ps4-quiet.conf \
+           /etc/systemd/logind.conf.d/99-ps4.conf \
            /etc/sysctl.d/99-ps4-quiet-console.conf; do
     [[ -f "$f" ]] || continue
     chmod 644 "$f" || true
     chown root:root "$f" 2>/dev/null || true
   done
-  find /etc/systemd -name '99-ps4-*.conf' -exec chmod 644 {} + 2>/dev/null || true
+  # 99-ps4.conf (no hyphen suffix) + 99-ps4-*.conf
+  find /etc/systemd -type f \( -name '99-ps4.conf' -o -name '99-ps4-*.conf' \) -exec chmod 644 {} + 2>/dev/null || true
 }
 
 fix_hidepid() {

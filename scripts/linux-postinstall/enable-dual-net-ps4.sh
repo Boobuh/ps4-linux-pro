@@ -54,6 +54,8 @@ SuccessExitStatus=0 1
 [Install]
 WantedBy=multi-user.target
 EOF
+  # NEVER-AGAIN: umask 000 → world-writable unit → PID1 HDMI spam
+  chmod 644 /etc/systemd/system/ps4-dual-net.service 2>/dev/null || true
   ln -sf ../ps4-dual-net.service /etc/systemd/system/multi-user.target.wants/ps4-dual-net.service
   systemctl daemon-reload 2>/dev/null || true
   systemctl enable ps4-dual-net.service 2>/dev/null || true

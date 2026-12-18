@@ -59,6 +59,15 @@ static int tx_optimistic = 1;
 module_param(tx_optimistic, int, 0644);
 MODULE_PARM_DESC(tx_optimistic, "report TX OK without line ACK proof (default 1)");
 
+/*
+ * NEVER-AGAIN 2026-12-18: writing the heuristic kick reg (0x8f) via ICC wedged
+ * the live console (SSH dead, power-hold). Default OFF — soft-NACK TX until the
+ * map is proven with tx_hw=1 on a disposable session.
+ */
+static int tx_hw = 0;
+module_param(tx_hw, int, 0644);
+MODULE_PARM_DESC(tx_hw, "1=touch MN864729 TX regs; 0=soft-NACK only (default 0)");
+
 struct ps4_cec_priv {
 	struct i2c_client *client;
 	struct cec_adapter *adap;
@@ -153,14 +162,10 @@ rearm:
 static int ps4_cec_adap_enable(struct cec_adapter *adap, bool enable)
 {
 	struct ps4_cec_priv *priv = cec_get_drvdata(adap);
-	int cur;
 
 	priv->enabled = enable;
 	if (enable) {
-		cur = ps4_cec_rd(priv->client, tx_kick_reg);
-		if (cur >= 0 && tx_kick_bit >= 0 && tx_kick_bit < 8)
-			ps4_cec_wr(priv->client, tx_kick_reg,
-				   (u8)(cur | BIT(tx_kick_bit)));
+		/* Do not poke kick_reg here — that path wedged ICC (2026-12-18). */
 		schedule_delayed_work(&priv->rx_work,
 				      msecs_to_jiffies(max(poll_ms, 10)));
 	} else {
@@ -188,16 +193,22 @@ static int ps4_cec_adap_transmit(struct cec_adapter *adap, u8 attempts,
 	int attempt;
 	int ret;
 
-	if (!msg || msg->len == 0 || msg->len > PS4_CEC_TX_MAX)
-		return -EINVAL;
+	if (!msg || msg->len == 0 || msg->len > PS4_CEC_TX_MAX) {
+		cec_transmit_attempt_done(adap, CEC_TX_STATUS_ERROR);
+		return 0;
+	}
+
+	/* Always finish the attempt — never leave cec-ctl blocked. */
+	if (!tx_hw) {
+		cec_transmit_attempt_done(adap, CEC_TX_STATUS_NACK);
+		return 0;
+	}
 
 	tries = attempts ? attempts : 1;
-	/* CEC free-time is in bit periods (~2.4ms); clamp to a sane usleep. */
-	wait_us = signal_free_time ? signal_free_time * 2400U : 2000U;
-	if (wait_us < 2000U)
-		wait_us = 2000U;
-	if (wait_us > 20000U)
-		wait_us = 20000U;
+	/* Cap wait hard — long sleeps + ICC = wedge risk. */
+	wait_us = signal_free_time ? signal_free_time * 2400U : 1000U;
+	if (wait_us > 3000U)
+		wait_us = 3000U;
 
 	for (attempt = 0; attempt < (int)tries; attempt++) {
 		ret = ps4_cec_push_msg(client, msg);
@@ -210,7 +221,7 @@ static int ps4_cec_adap_transmit(struct cec_adapter *adap, u8 attempts,
 			cec_transmit_attempt_done(adap, CEC_TX_STATUS_ERROR);
 			return 0;
 		}
-		usleep_range(wait_us, wait_us + 1000U);
+		usleep_range(wait_us, wait_us + 500U);
 		if (tx_optimistic) {
 			cec_transmit_attempt_done(adap, CEC_TX_STATUS_OK);
 			return 0;

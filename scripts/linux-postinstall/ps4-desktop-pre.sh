@@ -40,6 +40,13 @@ if [[ -n "${_BOOT_OPT_SRC:-}" ]]; then
 fi
 unset _BOOT_OPT_SRC
 mount -o remount,rw,errors=continue / 2>/dev/null || true
+# NEVER-AGAIN 2026-12-18: /dev/null as 644 → every `>/dev/null` Permission denied (looks like freeze)
+if [[ ! -c /dev/null ]]; then
+  rm -f /dev/null 2>/dev/null || true
+  mknod -m 666 /dev/null c 1 3 2>/dev/null || true
+else
+  chmod 666 /dev/null 2>/dev/null || true
+fi
 # Unified boot SoT — do not truncate; aliases join legacy filenames
 if [[ -x /bin/ps4-boot-paths.sh ]] || [[ -f /usr/local/lib/ps4-boot-paths.sh ]]; then
   # shellcheck disable=SC1091

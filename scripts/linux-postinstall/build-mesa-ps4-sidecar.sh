@@ -28,8 +28,8 @@ need() { command -v "$1" >/dev/null || { echo "MISSING $1"; exit 1; }; }
 need meson
 need ninja
 need gcc
-need git
 need python3
+# git optional — tarball fallback below when git/clone I/O fails
 
 # Build deps (no -Syu). Soft-fail if already present / unavailable.
 pacman -S --needed --noconfirm \
@@ -46,11 +46,36 @@ LLVM_OPT="-Dllvm=enabled"
 pacman -Q llvm-git >/dev/null 2>&1 || pacman -Q llvm >/dev/null 2>&1 || LLVM_OPT="-Dllvm=disabled"
 
 SRC="$BUILD_ROOT/mesa"
-if [[ ! -d "$SRC/.git" ]]; then
-  echo "=== cloning Mesa $MESA_REF ==="
+if [[ ! -d "$SRC/.git" && ! -f "$SRC/VERSION" && ! -f "$SRC/meson.build" ]]; then
+  echo "=== fetching Mesa $MESA_REF ==="
   rm -rf "$SRC"
-  git clone --depth 1 --branch "$MESA_REF" https://gitlab.freedesktop.org/mesa/mesa.git "$SRC" \
-    || git clone --depth 1 --branch "$MESA_REF" https://github.com/mesa3d/mesa.git "$SRC"
+  fetched=0
+  if command -v git >/dev/null 2>&1; then
+    git clone --depth 1 --branch "$MESA_REF" https://gitlab.freedesktop.org/mesa/mesa.git "$SRC" \
+      && fetched=1 || true
+  fi
+  if [[ "$fetched" -ne 1 ]]; then
+    # archive.mesa3d.org 404s for 21.x; GitLab archive is durable
+    tar_bz="$BUILD_ROOT/${MESA_REF}.tar.bz2"
+    url="https://gitlab.freedesktop.org/mesa/mesa/-/archive/${MESA_REF}/mesa-${MESA_REF}.tar.bz2"
+    echo "=== tarball $url ==="
+    if command -v curl >/dev/null 2>&1; then
+      curl -fsSL -o "$tar_bz" "$url"
+    elif command -v wget >/dev/null 2>&1; then
+      wget -O "$tar_bz" "$url"
+    else
+      python3 - "$url" "$tar_bz" <<'PY'
+import sys, urllib.request
+urllib.request.urlretrieve(sys.argv[1], sys.argv[2])
+PY
+    fi
+    mkdir -p "$SRC"
+    tar -xjf "$tar_bz" -C "$BUILD_ROOT"
+    # GitLab names the dir mesa-mesa-21.1.8 or mesa-mesa-21.1.8-…
+    extracted="$(find "$BUILD_ROOT" -maxdepth 1 -type d -name "mesa-${MESA_REF}*" | head -1)"
+    [[ -n "$extracted" ]] || extracted="$(find "$BUILD_ROOT" -maxdepth 1 -type d -name "mesa-mesa-*" | head -1)"
+    [[ -n "$extracted" && "$extracted" != "$SRC" ]] && mv "$extracted" "$SRC"
+  fi
 fi
 cd "$SRC"
 
@@ -100,7 +125,8 @@ PY
 
 BUILD_DIR="$BUILD_ROOT/build"
 rm -rf "$BUILD_DIR"
-echo "=== meson setup (llvm disabled — ACO + system llvm-libs) ==="
+# Mesa 21 RADV/radeonsi require LLVM at configure time (ACO still used at runtime).
+echo "=== meson setup (llvm=$LLVM_OPT) ==="
 meson setup "$BUILD_DIR" \
   --prefix="$PREFIX" \
   -Dgallium-drivers=radeonsi \
@@ -111,7 +137,8 @@ meson setup "$BUILD_DIR" \
   -Dglx=dri \
   -Degl=enabled \
   -Dgbm=enabled \
-  -Dllvm=disabled \
+  $LLVM_OPT \
+  -Dshared-llvm=enabled \
   -Dvalgrind=disabled \
   -Dbuildtype=release \
   -Db_ndebug=true

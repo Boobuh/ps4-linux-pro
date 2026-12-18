@@ -26,7 +26,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | GoldHEN FTP on Orbis | `10.0.1.7:2121` (IP can move); push scripts to `/data/linux/boot/` |
 | Arch SSH after Boot | Wi‑Fi `psxita@10.0.1.11` and/or LAN `psxita@10.0.1.7` (`eth0`) when up |
 | Built-in Baikal LAN (`ps4_gbe`) | Kernel **`5.4.247-neocine-1.1-mts`** (and `-mts-cec`) binds `104d:90d8` → `eth0`; NM `ps4-ethernet`; proven 2026-12-17 |
-| HDMI-CEC adapter (`ps4_cec`) | Kernel **`5.4.247-neocine-1.1-mts-cec`** + `cec.ko`/`ps4-cec.ko` → **`/dev/cec0`**, bound ICC `i2c-0` @ `0x3d`, MN864729 probe OK (2026-12-18). Bravia Sync TX/Active Source **not** proven yet |
+| HDMI-CEC adapter (`ps4_cec`) | Kernel **`5.4.247-neocine-1.1-mts-cec`** + modules → **`/dev/cec0`** @ ICC `0x3d` (2026-12-18). **TX kick wedged console** once — default `tx_hw=0`; use `ps4-cec-tv-switch.sh` only with timeouts |
 | `/ps4hdd` full RW | Explicit `rw` mount + `ps4-ensure-ps4hdd-rw.sh`; overwrite-existing on dirty UFS CG (2026-12-17) |
 | Bootargs without legacy cgroup cmdline | PKG path; no `unified_cgroup_hierarchy=0` |
 | Early + post-UFS boot watchdog handoff | Busybox `sleep`, durable cancel, no WD across `switch_root` |
@@ -97,6 +97,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Battle.net Agent hammering rootfs | 2026-12-16 21:47: `EXT4-fs error (loop0)` + UFS inode read fail while Agent/explorer wrote heavily — stop Wine if rootfs goes EIO |
 | Bravia Sync auto-heal / TV control | `/dev/cec0` now exists on `-mts-cec` after loading modules (2026-12-18), but **phys addr stays `f.f.f.f`**, LA not allocated, and a `cec-ctl` TX attempt hung — do not claim Sync. HPD can stay `connected` across a PS5 input switch with empty EDID/ELD (2026-12-16). Bounce remains the hard recovery — see **Orbis vs Linux HDMI** below |
 | Orbis app “Kernel bad size” on CEC bzImage | Active `bzImage` 7.8 MiB (`-mts-cec`) failed the hard **8 MiB** floor before catalog (empty HTTPS URL → “re-download” noop). Fixed in PKG **0.7.213** (catalog-first); restore proven `mts` 9.1 MiB if slots desync (2026-12-18) |
+| Arch.img HDD I/O collapse mid-session | 2026-12-18: after reboot, `blk_update_request` I/O errors on `sda`/`dm-0`/`loop0` → `/usr/bin/{git,curl,gcc,Xorg,tar,…}` EIO/segfault; no `:0`; SSH then reset. **Do not** build Mesa / pacman on that live root — restore LKG / next Boot after Orbis; sidecar Mesa build off-box (`tmp/mesa-sidecar-build`) |
 
 ---
 

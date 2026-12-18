@@ -91,7 +91,10 @@ Clock overlay patched **main** `.jwmrc` → **BAD** (17113B) while locales staye
 8. Soft reboot → unclean + **real EXT4 errors** → heal FORCE is correct.  
 9. Init gap ~150s with SUCCESS health — e2fsck kmsg missing from this initramfs build.  
 10. UFS boot.log is FTP SoT; `/data/.../ps4-boot.log` often missing.  
-11. Never reboot without explicit allow.
+11. Never reboot without explicit allow.  
+12. **Boot D photo (2026-12-18 05:29):** after `switch_root`, HDMI showed raw systemd orange (`world-writable` / `executable` unit files from `umask 000`) + red ordering cycles deleting `ps4-display-stay-on` / `ps4-hdmi-bounce-once` / `ps4-hdmi-bravia-heal`, then raw `audit: type=1130` — logger-only cliff.  
+13. `/dev/null` as **644** → every `>/dev/null` Permission denied → hangs that feel like “eternity”; heal + desktop-pre now force `chmod 666`.  
+14. Language Dock StatusIcon: `size-changed` must **return True** after square pixbuf (False lets GTK stretch → glitch bar).
 
 ## 10× plan status
 

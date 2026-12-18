@@ -35,7 +35,7 @@ Gladius DP ──► MN864729 (DP→HDMI) ──► HDMI plug (+ CEC wire)
 | `/dev/cec0` | **Yes** after `insmod cec` + `ps4-cec` (modules under `/lib/modules/…/extra/`) |
 | Probe | `scripts/linux-postinstall/ps4-hdmi-cec-probe.sh` → `CEC_USERSPACE=yes` |
 | ICC bus | **`i2c-0` = `icc`**. Driver binds **0x3d**; dmesg `MN864729 CEC` RX idle zeros |
-| TV Sync | **Not proven** — phys addr `f.f.f.f`, LA not allocated; one `cec-ctl` TX hung (killed; SSH OK) |
+| TV Sync | **Not proven** — `cec-ctl` TX/`--playback` **wedged console** 2026-12-18 (power-hold). Driver default `tx_hw=0` (soft-NACK). Helper: `ps4-cec-tv-switch.sh` (hard timeouts, no `--playback`) |
 | Recovery today | `ps4-hdmi-mode-bounce.sh` (720p↔1080p) — never ask to unplug |
 | Driver | `vendor/ps4-mn864729-cec/` — RX poll (f0f 0x61–63) + TX via writable 0x50 window (module params) |
 | Build gates | `check-ps4-cec-prebuild.sh` → Docker `build-neocine-mts-cec.sh` → `CLEAN_ps4_cec=1` / `CLEAN_ps4_tree=1` / `NOUNUSED_OK` |
