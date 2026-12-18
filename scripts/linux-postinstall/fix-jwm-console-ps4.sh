@@ -76,7 +76,6 @@ sanitize_jwmrc() {
   <RootMenu onroot="12">
     <Program label="Terminal">lxterminal</Program>
     <Program label="File Manager">pcmanfm</Program>
-    <Exit label="Logout" confirm="true"/>
     <Program label="Reboot">/usr/local/sbin/ps4-shutdown-with-splash.sh reboot</Program>
   </RootMenu>
   <Tray x="0" y="0" autohide="off">

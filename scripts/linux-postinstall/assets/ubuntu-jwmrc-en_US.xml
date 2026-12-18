@@ -41,7 +41,6 @@
   <Program label="Web browser">firefox</Program>
   <Separator/>
   <Restart label="Refresh"/>
-  <Exit confirm="false" label="Log out"/>
 </RootMenu>
 
 <WindowStyle>
