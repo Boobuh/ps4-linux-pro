@@ -290,6 +290,12 @@ start_session_helpers_bg() {
     if [ -x /usr/local/sbin/ps4-ui-boot-heal.sh ]; then
       run_bounded 10 /usr/local/sbin/ps4-ui-boot-heal.sh boot
     fi
+    # Preboot golden language switcher immediately on desktop boot (never wait for timer)
+    if pgrep -u "$UID_U" -x jwm >/dev/null 2>&1 \
+      && ! pgrep -u "$UID_U" -f 'ps4-kb-tray-applet\.py' >/dev/null 2>&1 \
+      && [ -x /usr/local/bin/ps4-kb-tray ]; then
+      run_as_user /usr/local/bin/ps4-kb-tray >/tmp/ps4-kb-tray.log 2>&1 &
+    fi
     if pgrep -u "$UID_U" -x jwm >/dev/null 2>&1 \
       && [ -x /usr/local/sbin/ps4-tray-order-lock.sh ]; then
       run_as_user /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once.log 2>&1 &

@@ -62,7 +62,7 @@ t = re.sub(
 t = re.sub(r"\s*/usr/local/sbin/ps4-tray-order-lock\.sh[^<\n]*&amp;\s*", "\n", t)
 t = re.sub(r"\s*/usr/local/bin/ps4-lightshot-tray-applet\.py &amp;\s*", "\n", t)
 t = re.sub(r"\s*/usr/local/bin/ps4-lightshot-tray(&amp;|&)?\s*", "\n", t)
-t = re.sub(r"\s*/usr/local/bin/ps4-kb-tray(-applet\.py)?(&amp;|&)?\s*", "\n", t)
+t = re.sub(r"\s*/usr/local/bin/ps4-kb-tray(?:-applet\.py)?(&amp;|&)?\s*", "\n", t)
 t = re.sub(r"\s*/usr/local/bin/ps4-lan-tray(-applet\.py)?(&amp;|&)?\s*", "\n", t)
 t = re.sub(r"\s*/usr/local/bin/ps4-wifi-tray(-applet\.py)?(&amp;|&)?\s*", "\n", t)
 t = re.sub(r"\s*/usr/local/bin/ps4-pasystray(&amp;|&)?\s*", "\n", t)
@@ -75,6 +75,9 @@ t = re.sub(
 if "ps4-tray-order-lock.sh once" not in t and "<StartupCommand>" in t:
     line = "       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;"
     t = t.replace("</StartupCommand>", line + "\n    </StartupCommand>", 1)
+# Keep golden language switcher prebooted in <StartupCommand> (only Dock StatusIcon)
+if "/usr/local/bin/ps4-kb-tray &amp;" not in t and "<StartupCommand>" in t:
+    t = t.replace("</StartupCommand>", "           /usr/local/bin/ps4-kb-tray &amp;\n    </StartupCommand>", 1)
 p.write_text(t, encoding="utf-8")
 print("patched", p)
 PY

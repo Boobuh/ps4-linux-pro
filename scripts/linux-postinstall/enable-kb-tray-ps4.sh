@@ -110,8 +110,15 @@ if "PS4-KB-BEGIN" not in t and "</Tray>" in t:
         "        <!-- PS4-KB-BEGIN --><!-- tray via ps4-kb-tray (single instance) --><!-- PS4-KB-END -->\n    </Tray>",
         1,
     )
-# Tray icons are started only by ps4-tray-order-lock (SoT) — not here.
+# Language switcher (ps4-kb-tray) is the ONLY Dock StatusIcon and MUST be prebooted
+# in <StartupCommand> (matches golden jwmrc-default.xml and ps4-tray-jwmrc-sot.py).
 t = re.sub(r"^[ \t]*/usr/local/bin/ps4-kb-tray(?:-applet\.py)?[ \t]*&amp;[ \t]*\n", "", t, flags=re.M)
+if "<StartupCommand>" in t and "/usr/local/bin/ps4-kb-tray &amp;" not in t:
+    t = t.replace(
+        "</StartupCommand>",
+        "           /usr/local/bin/ps4-kb-tray &amp;\n    </StartupCommand>",
+        1,
+    )
 if "ps4-kb-layout.sh apply-default" not in t and "<StartupCommand>" in t:
     t = t.replace(
         "</StartupCommand>",

@@ -128,8 +128,9 @@ desktop_up() {
 # NEVER-AGAIN (2026-12-18): desktop_up early-exit skipped language StatusIcon after
 # lock-stuck / relaunch — tray had shortcuts but no EN/UA. Always re-arm Dock applets.
 ensure_language_tray() {
-  local xa=/home/psxita/.Xauthority
-  [ -f "$xa" ] || xa=/root/.Xauthority
+  local xa=""
+  [ -s /home/psxita/.Xauthority ] && xa=/home/psxita/.Xauthority
+  [ -z "$xa" ] && [ -s /root/.Xauthority ] && xa=/root/.Xauthority
   # Real python applet only (wrapper argv must not match)
   # Match both `python3 -u /usr/local/bin/ps4-kb-tray-applet.py` and wrapped paths
   if pgrep -u psxita -f 'ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
@@ -140,7 +141,7 @@ ensure_language_tray() {
   # Subshell + 9>&- + disown: never leave child holding ensure.lock even if python3 CLOEXEC failed.
   (
     exec 9>&-
-    sudo -u psxita env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita \
+    sudo -u psxita env -u XAUTHORITY DISPLAY=:0 ${xa:+XAUTHORITY="$xa"} HOME=/home/psxita \
       XDG_RUNTIME_DIR=/run/user/$(id -u psxita) \
       /usr/local/bin/ps4-kb-tray
   ) >/tmp/ps4-kb-tray-ensure.log 2>&1 &
@@ -150,7 +151,7 @@ ensure_language_tray() {
   if [ -x /usr/local/bin/ps4-tray-clock ]; then
     (
       exec 9>&-
-      sudo -u psxita env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita \
+      sudo -u psxita env -u XAUTHORITY DISPLAY=:0 ${xa:+XAUTHORITY="$xa"} HOME=/home/psxita \
         XDG_RUNTIME_DIR=/run/user/$(id -u psxita) \
         /usr/local/bin/ps4-tray-clock
     ) >/tmp/ps4-tray-clock-ensure.log 2>&1 &

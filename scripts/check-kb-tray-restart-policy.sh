@@ -21,6 +21,20 @@ awk '/^ensure_kb_tray\(\)/{f=1} f&&/pkill -u "\$uid" -f .ps4-kb-tray-applet/{p=N
   || bad "pkill of applet is not gated behind KB_TRAY_MISS_MAX"
 cmp -s "$LOCK" "$ASSET" || bad "golden copy out of sync with ps4-tray-order-lock.sh"
 
+# Golden preboot contract: language switcher MUST be in golden jwmrc, golden bin,
+# desktop-launch preboot, and never stripped by enable-kb-tray / enable-tray-order.
+GOLDEN_JWM="$REPO/scripts/linux-postinstall/assets/psxitarch-safe-default/jwmrc-default.xml"
+GOLDEN_BIN="$REPO/scripts/linux-postinstall/assets/psxitarch-safe-default/bin"
+LAUNCH="$REPO/scripts/linux-postinstall/ps4-desktop-launch.sh"
+EN_KB="$REPO/scripts/linux-postinstall/enable-kb-tray-ps4.sh"
+EN_ORD="$REPO/scripts/linux-postinstall/enable-tray-order-ps4.sh"
+
+grep -q '/usr/local/bin/ps4-kb-tray &amp;' "$GOLDEN_JWM" || bad "golden jwmrc-default.xml missing ps4-kb-tray in StartupCommand"
+[[ -f "$GOLDEN_BIN/ps4-kb-tray" && -f "$GOLDEN_BIN/ps4-kb-tray-applet.py" ]] || bad "golden bin missing ps4-kb-tray wrapper or applet"
+grep -q '/usr/local/bin/ps4-kb-tray' "$LAUNCH" || bad "ps4-desktop-launch.sh does not preboot ps4-kb-tray"
+grep -q '/usr/local/bin/ps4-kb-tray &amp;' "$EN_KB" || bad "enable-kb-tray-ps4.sh strips ps4-kb-tray without re-adding it"
+grep -q '/usr/local/bin/ps4-kb-tray &amp;' "$EN_ORD" || bad "enable-tray-order-ps4.sh strips ps4-kb-tray without re-adding it"
+
 # Behavioral unit tests on the real ensure_kb_tray() body with mocked X/proc.
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT

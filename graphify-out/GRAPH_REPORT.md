@@ -1,7 +1,7 @@
 # Graph Report - ps4-linux-pro  (2026-12-18)
 
 ## Corpus Check
-- 405 files · ~412,826 words
+- 405 files · ~413,037 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 115 file(s) not represented in the graph (top: .mdc 34, (none) 20, .desktop 12)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `fa6808d2`
+- Built from commit: `244b2d85`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1166,7 +1166,7 @@ Cohesion: 0.83
 Nodes (3): die(), run(), ps4-cec-tv-switch.sh script
 
 ## Knowledge Gaps
-- **709 isolated node(s):** `SEEN`, `PATH`, `PATH`, `CHECK_INIT_TMP`, `PATH` (+704 more)
+- **709 isolated node(s):** `DISPLAY`, `DISPLAY`, `SEEN`, `PATH`, `PATH` (+704 more)
   These have ≤1 connection - possible missing edges. (Counts symbols only; 1382 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **126 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -1174,15 +1174,15 @@ Nodes (3): die(), run(), ps4-cec-tv-switch.sh script
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `String` connect `String` to `XmlWriter`, `JUnitReporter`, `BootTrace.c`, `AssertData`, `TestCase`, `SubcaseSignature`, `ContextOptions`, `Ps4Log.c`, `doctest.h`, `Ps4Log`?**
-  _High betweenness centrality (0.165) - this node is a cross-community bridge._
+  _High betweenness centrality (0.163) - this node is a cross-community bridge._
 - **Are the 21 inferred relationships involving `Graphics` (e.g. with `CreditView::Render()` and `chipWidth()`) actually correct?**
   _`Graphics` has 21 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `SEEN`, `PATH`, `PATH` to the rest of the system?**
+- **What connects `DISPLAY`, `DISPLAY`, `SEEN` to the rest of the system?**
   _709 weakly-connected nodes found - possible missing edges._
 - **Should `Application` be split into smaller, more focused modules?**
   _Cohesion score 0.06606606606606606 - nodes in this community are weakly interconnected._
 - **Why does `Foundation` connect `Foundation` to `LinuxMenuLogic`, `ConsoleLaunchE2E`, `ps4-linux-sync.swift`, `Ps4Log`, `ArchGrowLogic`, `ps4-linux-cursor-chats-migrate.swift`, `.validateBundledAssets`, `RemoteCheck`, `ps4-linux-legacy-titles.swift`, `.isKexecLoaderBin`, `ps4-linux-launcher-build.swift`, `ps4-linux-console-cycle.swift`, `.runIntegration`, `ps4-linux-remote.swift`?**
-  _High betweenness centrality (0.154) - this node is a cross-community bridge._
+  _High betweenness centrality (0.153) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `Controller` (e.g. with `CreditView::Update()` and `LinuxLoaderView::LeaveSubScreen()`) actually correct?**
   _`Controller` has 6 INFERRED edges - model-reasoned connections that need verification._
 - **Should `ps4_gbe.c` be split into smaller, more focused modules?**

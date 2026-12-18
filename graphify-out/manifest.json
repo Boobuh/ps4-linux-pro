@@ -784,10 +784,10 @@
     "semantic_hash": "d0d48dadee8b339d153797943a2c6f00"
   },
   "scripts/linux-postinstall/enable-kb-tray-ps4.sh": {
-    "mtime": 1797437056.7444112,
-    "seen": 1797540858.169825,
-    "ast_hash": "0fc89b09d91ecea8e1af46b4173a907c",
-    "semantic_hash": "0fc89b09d91ecea8e1af46b4173a907c"
+    "mtime": 1797595909.6086676,
+    "seen": 1797595940.138531,
+    "ast_hash": "62eb793b47733f312453d39a0743e556",
+    "semantic_hash": ""
   },
   "scripts/linux-postinstall/enable-lan-tray-ps4.sh": {
     "mtime": 1797441332.6699514,
@@ -838,10 +838,10 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/enable-tray-order-ps4.sh": {
-    "mtime": 1797464465.8887296,
-    "seen": 1797540858.170041,
-    "ast_hash": "967351a18d3d21a135e31cf65f17fd36",
-    "semantic_hash": "967351a18d3d21a135e31cf65f17fd36"
+    "mtime": 1797595915.3452067,
+    "seen": 1797595940.1385422,
+    "ast_hash": "25e1747a67cb0333f3d953da2fdf70f3",
+    "semantic_hash": ""
   },
   "scripts/linux-postinstall/enable-tray-uniform-lightshot-ps4.sh": {
     "mtime": 1797437206.0026803,
@@ -1120,9 +1120,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-ensure.sh": {
-    "mtime": 1797595623.2225373,
-    "seen": 1797595657.2383628,
-    "ast_hash": "25170fe54ff5c87715135b49d959d2a5",
+    "mtime": 1797595926.8222227,
+    "seen": 1797595940.138599,
+    "ast_hash": "0def2d0520b13c47c13f5a37b738bf4d",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-icon-snap.sh": {
@@ -1138,9 +1138,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-launch.sh": {
-    "mtime": 1797595736.325528,
-    "seen": 1797595751.624151,
-    "ast_hash": "6ffee2aeece3f227476d3cb5452b87db",
+    "mtime": 1797595919.3594368,
+    "seen": 1797595940.138602,
+    "ast_hash": "346f69ae1dc55a69ea8f50ac77788f0d",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-mark-success.sh": {
@@ -2848,9 +2848,9 @@
     "semantic_hash": ""
   },
   "scripts/check-kb-tray-restart-policy.sh": {
-    "mtime": 1797592891.0108042,
-    "seen": 1797593120.145081,
-    "ast_hash": "4e76d981c4680b548cdf832c5bc9a366",
+    "mtime": 1797595930.8018043,
+    "seen": 1797595940.138475,
+    "ast_hash": "19b22e20d52d4429158816bde3211302",
     "semantic_hash": ""
   }
 }
