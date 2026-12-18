@@ -1,16 +1,18 @@
-# PS4 desktop + Start + tray — golden safe-default (2026-12-17)
+# PS4 desktop + Start + tray — golden safe-default (2026-12-18)
 
 Canonical known-good **desktop**, **Start bar**, and **tray** for this console. Lightshot-proven.
+
+Visual example: [`restoration-example-hdmi.png`](restoration-example-hdmi.png) (full HDMI frame from the freeze session).
 
 ## What “golden” means
 
 | Piece | Spec |
 |-------|------|
 | Start | Mushroom `psxita-tray` → `root:8`, favorites + nested Applications |
-| Tray height | 48, **Opacity 1.0** (solid bar) |
-| Clock | Mid-tray overlay `ps4-tray-clock` (NOT JWM `<Clock>`), Ukrainian `LC_TIME=uk_UA`, **Yeseva One-21** |
-| Shortcuts | lightshot \| wifi \| lan \| bluetooth \| sound (TrayButtons, good-ink PNGs) |
-| Language | `ps4-kb-tray` StatusIcon in `<Dock/>` — EN↔UA **without** `jwm -reload` |
+| Tray height | 48, **Opacity 1.0** (solid bar); shortcut TrayButtons **width/height 48** |
+| Clock | Mid-tray overlay `ps4-tray-clock` (NOT JWM `<Clock>`), **Yeseva One-21**; weekday/month from **system language** (`/etc/locale.conf` / lang-config) |
+| Shortcuts | lightshot \| wifi \| lan \| bluetooth \| sound — **Segoe Fluent** PNGs (`assets/tray` + `apply-fluent-tray-icons-ps4.sh`) |
+| Language | `ps4-kb-tray` StatusIcon in `<Dock/>` — EN↔UA **without** `jwm -reload` (order-lock re-embeds after jwm restart) |
 | Desktop | pcmanfm wallpaper + icon positions, `sort=none`, full names |
 | RMB | Align Icons + **Refresh UI** (Windows-like view refresh) |
 | Conf | `/usr/local/share/ps4/ps4-tray.conf` |
@@ -46,11 +48,10 @@ Writes to **everywhere**:
 |------------|------|
 | `jwmrc-default.xml` | Golden `.jwmrc` (Start + tray) |
 | `ps4-tray.conf` | Golden tray SoT |
-| `tray-icons/` | Golden shortcut PNGs |
+| `tray-icons/` | Golden shortcut PNGs (Fluent) |
 | `desktop-ui/` | pcmanfm / libfm / desktop-items |
 | `file-manager-actions/` | Align Icons + Refresh UI |
 | `TRAY-SAFE-MANIFEST.txt` | Snapshot stamp + restore cmds |
-
-Visual HDMI crops: `assets/tray/reference/` (full bar + icons strip).
+| `restoration-example-hdmi.png` | Lightshot reference of this golden state |
 
 Do not replace with truncated configs (< ~10KB or missing `</Tray>` / `</JWM>` / shortcuts / Dock / `ps4-kb-tray` / overlay clock).

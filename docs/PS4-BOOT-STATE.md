@@ -1,7 +1,7 @@
 # PS4 Baikal Pro — WORKS / BREAKS (live scoreboard)
 
 **Hardware:** Baikal Pro (`DG1307SML87IB`), neocine `5.4.247`.  
-**Last proven:** 2026-12-17 — kernel `5.4.247-neocine-1.1-mts` with `ps4_gbe` → **`eth0` UP `10.0.1.7`**; `/ps4hdd` remounted full RW (`PS4HDD_RW_OK`). Prior: Arch Wi‑Fi SSH, Lightshot, desktop/start menu; Bravia no-signal still needs physical HDMI unplug.
+**Last proven:** 2026-12-17 — kernel `5.4.247-neocine-1.1-mts` with `ps4_gbe` → **`eth0` UP `10.0.1.7`**; `/ps4hdd` remounted full RW (`PS4HDD_RW_OK`). Prior: Arch Wi‑Fi SSH, Lightshot, desktop/start menu. **Bravia / no-signal recovery = 720p↔1080p mode bounce only** — never ask for physical HDMI unplug (2026-12-18).
 
 **2026-12-16 21:29 (user-confirmed TV picture):** After a Bravia switch + TV reboot the TV stayed black with `edid_bytes=0`. Recovered by a 1920x1080 → 1280x720 → 1920x1080 `xrandr` mode bounce (after one HPD cycle and a `force=on` 3s test had not helped). The 720p step logged `clock recovery failed` at 21:28:51–54 and the link then came back `Good`. Guard `ps4-hdmi-guard` is **stopped + masked** (`/etc/systemd/system/ps4-hdmi-guard.service` → `/dev/null`); watchdog no longer starts it. HDMI connect/disconnect now logged to `/var/log/ps4-hdmi-events.log`. Open: Battle.net window had unpainted strips and tray order looked different after recovery (not yet fixed). **Space+Enter** (either order, no key grab) runs that same one-shot bounce via `ps4-hdmi-space-enter.service` (2026-12-16 21:39). Ctrl+Space remains the layout toggle.
 
@@ -39,7 +39,8 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Align Icons H/V + to grid | Desktop **RMB** submenu via libfm DES-EMA (`~/.local/share/file-manager/actions/ps4-align-icons-*.desktop`) + Start menu; `show_wm_menu=0` kept (2026-12-16) |
 | Never `jwm -restart` from enable-align | That exited jwm with no respawn → Start+tray gone; enable script is USR1-only; Lightshot gate rule added (2026-12-16) |
 | HDMI DPMS stay-on (safe) | `ps4-display-stay-on.service` — keeps DPMS off; never `xrandr --off` (2026-12-16) |
-| HDMI Bravia soft-first heal | `ps4-hdmi-bravia-heal.service` — soft unblank on Monitor Off/Bad; rare HPD (≥90s); old 10Hz guard stays masked (2026-12-16) |
+| HDMI Bravia soft-first heal | `ps4-hdmi-bravia-heal.service` — soft unblank on Monitor Off/Bad; then **720p↔1080p mode bounce** (not HPD); old 10Hz guard stays masked (2026-12-18) |
+| HDMI no-signal agent recovery | `ps4-hdmi-mode-bounce.sh` only — **never** ask user to unplug cable (`ps4-hdmi-never-ask-unplug.mdc`, 2026-12-18) |
 | Boot display: two products | `BootDisplayMode` + `ps4-boot-display.sh` — **HdmiLogs** vs **Animation** isolated (cmdline/UI/init); anim tuning stays in splash only (2026-12-16) |
 | Anim smoothness | GIF = Mac source only; boot paints **fbraw**. Animator is a **bg worker** (high ionice/nice); preload is **async** so spinner never stalls on “waiting for disk…”. Never paint from `/ps4hdd` mid-spin (2026-12-17) |
 | Anim ≠ logs on HDMI | `ps4-hush-console.sh printk` must **not** mean logs (that rebound vtcon mid-anim). Anim = printk 0 + vtcon unbound; logs product gets full-width `stty cols 240` (2026-12-17) |
@@ -47,7 +48,8 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Tray KB switcher EN/UA | JWM icon-only **48×48** bold white EN/UA (no keyboard glyph); menu English US + Ukrainian only (2026-12-16) |
 | Tray LAN (wired) icon | White RJ45 art; **TrayButton shortcut** (instant) → nm-connection-editor; SoT order …\|lan\|wifi\|… (2026-12-17) |
 | Tray icons = shortcuts | Locked tray is JWM `TrayButton` + `ps4-tray-shortcut.sh` — not Dock StatusIcon processes; no multi-attempt embed (2026-12-17) |
-| Correct time + seconds | `Europe/Kyiv` + `systemd-timesyncd` (pool.ntp.org / Cloudflare); JWM clock `%H:%M:%S` (2026-12-16) |
+| Tray Fluent + gothic clock + EN Dock | Segoe Fluent shortcut PNGs; mid-tray `ps4-tray-clock` (Yeseva One 21, locale from `/etc/locale.conf`); language StatusIcon re-embeds after jwm restart. Golden freeze `assets/psxitarch-safe-default/` + `restoration-example-hdmi.png` (2026-12-18 Lightshot) |
+| Correct time + seconds | `Europe/Kyiv` + `systemd-timesyncd` (pool.ntp.org / Cloudflare); overlay clock `%A %d %B %Y %H:%M:%S` (2026-12-18) |
 | Fast desktop-prep (stamp-skip) | `ps4-boot-opt.sh` + `run_once` enables; early X/jwm launch; `ntpdate` **masked**, `NetworkManager-wait-online` **disabled**; stamps under `/ps4hdd/system/boot/ps4-enable-stamps/` (2026-12-16) |
 | Wine runners on disk | `~/Games/runners/wine-11.23-staging-amd64` + Wine-GE tree present (install path for Windows apps) |
 | **Battle.net launcher under Wine** | 2026-12-17 Lightshot: full UI (WoW Forever / Play / friends). Needs `wine explorer /desktop=BattleNet,…`, `ps4-run-heavy` **nice/ionice fallback** (user systemd scope fails), soft-GL (`GALLIUM_DRIVER=llvmpipe`). Cold start can look blank ~30–60s while CEF GPU process AVs then falls back |
@@ -89,7 +91,43 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | **Native WoW / Battle.net on Linux** | No official Linux client; Wine path only |
 | Battle.net without Wine virtual desktop | Window stays **IsUnMapped** / 113×2 — looks like “not opening” on JWM (fixed via `explorer /desktop=BattleNet`) |
 | Battle.net Agent hammering rootfs | 2026-12-16 21:47: `EXT4-fs error (loop0)` + UFS inode read fail while Agent/explorer wrote heavily — stop Wine if rootfs goes EIO |
-| Bravia Sync auto-heal without CEC | No `cec` module on disk and no `/dev/cec`. HPD stays `connected` across a PS5 input switch (watcher 21:32–21:33, no kernel event). DDC on `i2c-1` (connector `ddc`) address `0x50` returns ENXIO — the TV does not answer EDID. ELD stays `monitor_present=1` with empty name / id 0 (2026-12-16) |
+| Bravia Sync auto-heal without CEC | No `cec` module on disk and no `/dev/cec`. HPD stays `connected` across a PS5 input switch (watcher 21:32–21:33, no kernel event). DDC on `i2c-1` (connector `ddc`) address `0x50` returns ENXIO — the TV does not answer EDID. ELD stays `monitor_present=1` with empty name / id 0 (2026-12-16). Userspace CEC alone cannot close this gap — see **Orbis vs Linux HDMI** below |
+
+---
+
+## Orbis vs Linux HDMI (Bravia Sync / CEC)
+
+**Goal:** Orbis-like seamless TV input / Bravia Sync under Linux. Not impossible — blocked on **driver/firmware plumbing**, not “TV magic.”
+
+| Layer | Orbis (stock) | Linux (neocine Baikal / amdgpu) |
+|-------|---------------|----------------------------------|
+| HDMI video | MN864729 → TV | Same silicon; DRM/`amdgpu` modeset |
+| Bravia Sync / Device Link | **CEC** via southbridge/EMC + HDMI bridge | **No** `/dev/cec*`, no loaded `cec` adapter for MN864729 |
+| Link recovery after input switch | CEC + OS link management | **720p ↔ 1080p mode-bounce** (`ps4-hdmi-mode-bounce.sh`) — **never** ask to unplug HDMI |
+| Forbidden “heal” | n/a | Continuous HPD / `force` off→on loops → `clock recovery failed` until bounce |
+
+### Why Linux cannot Sync today
+
+1. **No CEC character device** on proven Baikal boots (`ls /dev/cec*` empty; BREAKS row 2026-12-16).
+2. **amdgpu DP-CEC** (where present on PC) is not the PS4 MN864729/ICC path — installing `cec-utils` alone does nothing useful.
+3. Historic **f0f / Orbis CEC** talks southbridge/EMC, not a Linux V4L2 CEC adapter userspace can open.
+4. After a PS5/other-input switch, **HPD often stays `connected`** while the Bravia stops clocking the PS4 lane — DRM thinks the cable is fine; only bounce re-trains.
+
+### Feasibility ladder (nothing impossible — ordered)
+
+| Step | What | Status |
+|------|------|--------|
+| A | Mode-bounce recovery (Space+Enter / `ps4-hdmi-mode-bounce.sh`) | **Works** — current SoT |
+| B | Probe `/dev/cec*` + ICC `i2c` + ELD | `scripts/linux-postinstall/ps4-hdmi-cec-probe.sh` |
+| C | Kernel: `ps4_cec` on MN864729 via ICC I2C (same pipeline as `ps4_gbe`) | **Scaffold** — `vendor/ps4-mn864729-cec/`; see `docs/PS4-HDMI-CEC.md` |
+| D | Userspace: `cec-ctl` Active Source / Image View On after link-up | Blocked on working C |
+| E | Optional: soft “input changed” heuristics (ELD/monitor_name flip) → bounce | Partial; bounce remains the hard recovery |
+
+**LAN precedent (2026-12-17):** stock neocine had no `eth0` → vendored `ps4_gbe` into feeRnt tree → `5.4.247-neocine-1.1-mts`. CEC is the same class of work: neocine already has `ps4_bridge` + `drivers/ps4/icc/i2c.c` (adapter **`icc`**); we still need a `cec_adapter` that drives MN864729 CEC regs (f0f map) and a rebuilt bzImage.
+
+**Verdict:** Seamless Sync is achievable **after** `/dev/cec0` TX/RX works. Until then bounce is the product behavior; do not chase HPD spam or cable unplug.
+
+**Probe evidence 2026-12-18 (Arch `5.4.247-neocine-1.1-mts`, SSH `10.0.1.7`):** no `/dev/cec*`; HDMI-A-1 `connected`/`enabled`, `force=unspecified`, `edid_bytes=0`; ELD `monitor_present=1` empty name; **`i2c-0` name=`icc`** (plus AMDGPU bit-busses + `card0-HDMI-A-1`). `cec-ctl` binary present but no device. See `tmp/ps4-hdmi-cec-probe.txt`.
 
 ---
 
@@ -98,5 +136,5 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 - Kernel USB driver name is still `xhci_aeolia` on **Baikal Pro** (southbridge xHCI). Hardware is Baikal; do not “fix” by chasing a different driver name.
 - **LAN:** `neocine-1.1-mts` provides `eth0` via `ps4_gbe`. Dual-net prefers cable when present; failsafe skips live `nmcli` when already online (SSH-safe). Stock (non-mts) neocine still has no copper driver.
 - After USB host death: software reboot often fails → **power-hold ~15s → Orbis → Boot**.
-- After Bravia Sync / TV input no-signal with `clock recovery failed`: **unplug HDMI ~5s** (or power-cycle TV). Do not re-enable auto HPD guard until a non-looping design exists.
+- After Bravia Sync / TV input no-signal with `clock recovery failed`: run **`ps4-hdmi-mode-bounce.sh`** (720p→1080p). **Never** ask to unplug HDMI or power-cycle the TV. Do not re-enable continuous HPD guard.
 - Verify UI with Lightshot + read the PNG before claiming success (`.cursor/rules/ps4-lightshot-verify.mdc`, `.cursor/rules/ps4-ui-screenshot-validate.mdc` — positions/quantity/quality/items).

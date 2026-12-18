@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Mid-tray clock: Ukrainian LC_TIME + Yeseva One via OVERLAY (ps4-tray-clock).
+# Mid-tray clock: gothic Yeseva One via OVERLAY (ps4-tray-clock).
+# Weekday/month follow system language (/etc/locale.conf) — not forced uk_UA.
 # NEVER installs JWM <Clock> — that redraws the whole tray every second and
 # makes TaskList (Pcmanfm) blink (NEVER-AGAIN 2026-12-17).
 set -euo pipefail
@@ -38,15 +39,12 @@ printf '%s\n' '#!/bin/sh' 'exec /usr/bin/python3 /usr/local/bin/ps4-tray-clock.p
   >/usr/local/bin/ps4-tray-clock
 chmod 755 /usr/local/bin/ps4-tray-clock
 
+# Drop legacy forced-uk LC_TIME from .xprofile (clock follows system language).
 XP="$H/.xprofile"
-touch "$XP"
-sed -i '/# PS4-TRAY-CLOCK-LOCALE/,/# PS4-TRAY-CLOCK-LOCALE-END/d' "$XP" 2>/dev/null || true
-cat >>"$XP" <<'EOF'
-# PS4-TRAY-CLOCK-LOCALE
-export LC_TIME=uk_UA.UTF-8
-# PS4-TRAY-CLOCK-LOCALE-END
-EOF
-chown "$U:$U" "$XP"
+if [[ -f "$XP" ]]; then
+  sed -i '/# PS4-TRAY-CLOCK-LOCALE/,/# PS4-TRAY-CLOCK-LOCALE-END/d' "$XP" 2>/dev/null || true
+  chown "$U:$U" "$XP"
+fi
 
 [[ -f "$JWMRC" ]] || { echo "missing $JWMRC" >&2; exit 1; }
 
@@ -102,7 +100,6 @@ done
 pkill -u "$U" -f 'ps4-tray-clock.py' 2>/dev/null || true
 sleep 0.2
 runuser -u "$U" -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} HOME="$H" \
-  LANG="${LANG:-uk_UA.UTF-8}" LC_TIME=uk_UA.UTF-8 \
   /usr/local/bin/ps4-tray-clock >/tmp/ps4-tray-clock.log 2>&1 &
 sleep 0.5
 

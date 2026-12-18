@@ -1,0 +1,34 @@
+---
+description: Never ask the user to unplug HDMI — recover with 720p↔1080p mode bounce
+alwaysApply: true
+---
+
+# HDMI no-signal — NEVER ask to unplug the cable
+
+The user forbids asking to unplug HDMI / power-cycle the TV. Bravia Sync on Baikal does **not** need a physical yank when Arch recovery is correct.
+
+## Required recovery (proven 2026-12-16)
+
+Run the one-shot **720p → 1080p** bounce — nothing else first:
+
+```bash
+sudo /usr/local/sbin/ps4-hdmi-mode-bounce.sh
+# or: bash scripts/linux-postinstall/ps4-hdmi-mode-bounce.sh
+```
+
+Same path as Space+Enter (`ps4-hdmi-space-enter.service`).
+
+## Agent rules
+
+1. **Never** tell the user to unplug HDMI, yank the cable, or power-cycle the TV for picture recovery.
+2. On no-signal / black TV / wedged X after games: **mode-bounce**, then restore jwm/desktop if needed, then Lightshot.
+3. Bravia heal / auto-recover must call **mode-bounce**, not debugfs HPD loops.
+4. Do **not** fall back to “please unplug” in chat, docs, or scripts you write.
+
+## Forbidden (still)
+
+- Continuous HPD guard / `force` off→on spam (`ps4-never-freeze-linux.mdc`)
+- `xrandr --output … --off`
+- Leaving `force=off`
+
+One-shot HPD is legacy; prefer bounce. If bounce fails, fix Arch scripts — do not ask the user for a cable.

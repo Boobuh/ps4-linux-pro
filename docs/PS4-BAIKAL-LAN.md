@@ -49,5 +49,6 @@ After a kernel with `eth0`:
 ## Related
 
 - `docs/PS4-BOOT-STATE.md` — “Expect built-in LAN on neocine” never-again  
+- `docs/PS4-HDMI-CEC.md` — same kernel pipeline for Bravia Sync (`ps4_cec` scaffold)  
 - `scripts/linux-postinstall/enable-dual-net-ps4.sh`  
 - Tray: `ps4-lan-tray-applet.py` (shows off until a real eth device exists)

@@ -1,47 +1,86 @@
 #!/bin/bash
-# One-shot HDMI retrain that restored the picture after a Bravia input switch
-# on 2026-12-16: drop to 720p, then back to 1080p.
+# One-shot HDMI retrain — proven Bravia / no-signal fix (2026-12-16):
+# drop to 720p, then back to 1080p. NEVER ask for a cable unplug.
 # Bound to Space+Enter by ps4-hdmi-space-enter.sh. Not a loop.
 # NEVER xrandr --off. NEVER debugfs force.
 set -u
 export DISPLAY="${DISPLAY:-:0}"
-for a in /home/psxita/.Xauthority /root/.Xauthority; do
-  [[ -f "$a" ]] && export XAUTHORITY="$a" && break
-done
+# Empty/missing Xauthority breaks clients; Xorg here often has no -auth.
+if [[ -n "${XAUTHORITY:-}" && ! -s "${XAUTHORITY}" ]]; then
+  unset XAUTHORITY
+fi
+if [[ -z "${XAUTHORITY:-}" ]]; then
+  for a in /home/psxita/.Xauthority /root/.Xauthority; do
+    [[ -s "$a" ]] && export XAUTHORITY="$a" && break
+  done
+fi
+# Prefer no XAUTHORITY over a zero-byte file
+[[ -n "${XAUTHORITY:-}" && -s "${XAUTHORITY}" ]] || unset XAUTHORITY
 
-exec 9>/tmp/ps4-hdmi-mode-bounce.lock
-flock -n 9 || exit 0
+XRANDR=(timeout 8 xrandr)
+XRANDR_SET=(timeout 12 xrandr)
 
+mkdir -p /var/lib/ps4-linux-pro /tmp
+# Prefer durable state dir; fall back to /tmp (chmod so user+root both work)
+STATE_DIR=/var/lib/ps4-linux-pro
+if [[ ! -w "$STATE_DIR" ]]; then
+  STATE_DIR=/tmp
+fi
+LOCK=$STATE_DIR/ps4-hdmi-mode-bounce.lock
+TS=$STATE_DIR/ps4-hdmi-mode-bounce.ts
 LOG=/tmp/ps4-hdmi-mode-bounce.log
+touch "$LOG" 2>/dev/null || true
+chmod a+rw "$LOG" 2>/dev/null || true
+
+exec 9>"$LOCK"
+flock -n 9 || { echo "bounce busy"; exit 0; }
+
 log() { echo "$(date '+%H:%M:%S') $*" | tee -a "$LOG" | logger -t ps4-hdmi-bounce; }
 
 now=$(date +%s)
-last=$(cat /tmp/ps4-hdmi-mode-bounce.ts 2>/dev/null || echo 0)
+last=$(cat "$TS" 2>/dev/null || echo 0)
 [[ "$last" =~ ^[0-9]+$ ]] || last=0
-if [[ $((now - last)) -lt 8 ]]; then
+# Allow PS4_BOUNCE_FORCE=1 to skip rate limit (agent recovery)
+if [[ "${PS4_BOUNCE_FORCE:-0}" != "1" && $((now - last)) -lt 8 ]]; then
   log "rate-limited"
   exit 0
 fi
-echo "$now" >/tmp/ps4-hdmi-mode-bounce.ts
+echo "$now" >"$TS" 2>/dev/null || echo "$now" >/tmp/ps4-hdmi-mode-bounce.ts
 
-out=$(xrandr 2>/dev/null | awk '/ connected/{print $1; exit}')
+out=$("${XRANDR[@]}" 2>/dev/null | awk '/ connected/{print $1; exit}')
 if [[ -z "$out" ]]; then
-  log "no connected output"
+  # Retry once without auth env
+  unset XAUTHORITY
+  out=$("${XRANDR[@]}" 2>/dev/null | awk '/ connected/{print $1; exit}')
+fi
+if [[ -z "$out" ]]; then
+  log "no connected output (xrandr hung or X dead)"
   exit 1
 fi
 
-log "start output=$out → 720p then 1080p"
-xrandr --newmode "1280x720_60.00" 74.50 1280 1344 1472 1664 720 723 728 748 -hsync +vsync 2>/dev/null || true
-xrandr --addmode "$out" "1280x720_60.00" 2>/dev/null || true
-if ! xrandr --output "$out" --mode "1280x720_60.00" --primary; then
-  log "720p failed — restore 1080p"
-  xrandr --output "$out" --mode 1920x1080 --rate 60 --primary 2>/dev/null || true
+# Prefer EDID-native 1280x720 if present, else modeline
+mode720="1280x720"
+if ! "${XRANDR[@]}" 2>/dev/null | grep -qE '[[:space:]]1280x720([[:space:]]|$)'; then
+  mode720="1280x720_60.00"
+  "${XRANDR_SET[@]}" --newmode "1280x720_60.00" 74.50 1280 1344 1472 1664 720 723 728 748 -hsync +vsync 2>/dev/null || true
+  "${XRANDR_SET[@]}" --addmode "$out" "1280x720_60.00" 2>/dev/null || true
+fi
+
+log "start output=$out → ${mode720} then 1920x1080"
+if ! "${XRANDR_SET[@]}" --output "$out" --mode "$mode720" --primary; then
+  log "720p failed — try restore 1080p"
+  "${XRANDR_SET[@]}" --output "$out" --mode 1920x1080 --rate 60 --primary 2>/dev/null || true
   exit 1
 fi
 sleep 2
-if ! xrandr --output "$out" --mode 1920x1080 --rate 60 --primary; then
-  log "1080p restore failed"
-  exit 1
+if ! "${XRANDR_SET[@]}" --output "$out" --mode 1920x1080 --rate 60 --primary; then
+  # Some EDID lists 1920x1080 without --rate
+  if ! "${XRANDR_SET[@]}" --output "$out" --mode 1920x1080 --primary; then
+    log "1080p restore failed"
+    exit 1
+  fi
 fi
+# Soft stay-on after bounce
+timeout 3 xset -dpms s off dpms force on >/dev/null 2>&1 || true
 log "done output=$out mode=1920x1080"
 echo "OK — HDMI mode bounce"

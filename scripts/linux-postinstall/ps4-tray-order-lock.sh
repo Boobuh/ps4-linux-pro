@@ -114,17 +114,36 @@ ensure_shortcuts_jwmrc() {
     >/dev/null 2>&1 || true
 }
 
+# StatusIcon must be embedded in JWM <Dock/>. A leftover applet after
+# jwm -restart stays alive but drops out of the tray (EN/UA missing).
+kb_tray_embedded() {
+  command -v xdotool >/dev/null 2>&1 || return 1
+  local id g
+  for id in $(xdotool search --name 'Keyboard layout' 2>/dev/null); do
+    g=$(xdotool getwindowgeometry "$id" 2>/dev/null) || continue
+    # Embedded Dock plug is ~48×48 near y=0, not a 10×10 orphan.
+    echo "$g" | grep -qE 'Geometry: 4[0-9]x4[0-9]|Geometry: 4[6-9]x4[6-9]|Geometry: 48x48' || continue
+    echo "$g" | grep -qE 'Position: [0-9]+,0 |Position: [0-9]+,1 ' && return 0
+    # Absolute geometry from xwininfo-style: +Y small
+    echo "$g" | grep -qE '\+[0-9]+\+0$|\+[0-9]+\+1$' && return 0
+  done
+  return 1
+}
+
 ensure_kb_tray() {
   [[ -x /usr/local/bin/ps4-kb-tray ]] || return 0
-  # already running?
-  if pgrep -u "$uid" -f 'ps4-kb-tray-applet.py' >/dev/null 2>&1; then
+  if pgrep -u "$uid" -f 'ps4-kb-tray-applet.py' >/dev/null 2>&1 \
+    && kb_tray_embedded; then
     return 0
   fi
+  # Alive but not in Dock (or missing) → restart so StatusIcon re-embeds.
+  pkill -u "$uid" -f 'ps4-kb-tray-applet.py' 2>/dev/null || true
+  sleep 0.3
   runuser -u "$U" -- env DISPLAY=:0 ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} \
     HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
     /usr/local/bin/ps4-kb-tray >/tmp/ps4-kb-tray.log 2>&1 &
-  sleep 0.3
+  sleep 0.5
 }
 
 # Isolated mid-tray clock (own window — must NOT be JWM <Clock>)
@@ -133,10 +152,10 @@ ensure_tray_clock() {
   if pgrep -u "$uid" -f 'ps4-tray-clock.py' >/dev/null 2>&1; then
     return 0
   fi
+  # LC_TIME comes from /etc/locale.conf inside ps4-tray-clock (system language).
   runuser -u "$U" -- env DISPLAY=:0 ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} \
     HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-    LC_TIME=uk_UA.UTF-8 \
     /usr/local/bin/ps4-tray-clock >/tmp/ps4-tray-clock.log 2>&1 &
   sleep 0.2
 }
@@ -172,8 +191,10 @@ if [[ "$MODE" == "status" ]]; then
   else
     echo "jwmrc=MISSING_SHORTCUTS"
   fi
-  if pgrep -u "$uid" -f 'ps4-kb-tray-applet.py' >/dev/null 2>&1; then
-    echo "language=kb-tray-alive"
+  if kb_tray_embedded; then
+    echo "language=kb-tray-embedded"
+  elif pgrep -u "$uid" -f 'ps4-kb-tray-applet.py' >/dev/null 2>&1; then
+    echo "language=kb-tray-ORPHAN"
   else
     echo "language=kb-tray-MISSING"
   fi

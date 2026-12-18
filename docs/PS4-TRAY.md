@@ -1,13 +1,17 @@
 # PS4 tray — source of truth
 
-## Model (2026-12-17): shortcuts + live language
+## Model (2026-12-18): shortcuts + live language + Fluent icons
+
+**Golden restore:** `scripts/linux-postinstall/assets/psxitarch-safe-default/` (HDMI example: `restoration-example-hdmi.png`). Freeze with `sudo snapshot-jwm-tray-safe-ps4.sh`; restore with `sudo ps4-jwmrc-failsafe.sh` / `restore-jwm-safe-default-ps4.sh`.
 
 Locked tray icons are **JWM `<TrayButton>` shortcuts**, except **language**:
 
 | Slot | How | Click |
 |------|-----|-------|
-| lightshot, wifi, lan, bluetooth, sound | TrayButton (instant with bar) | `ps4-tray-shortcut.sh <id>` |
+| lightshot, wifi, lan, bluetooth, sound | TrayButton (instant with bar); **Segoe Fluent** PNGs | `ps4-tray-shortcut.sh <id>` |
 | **language** | `ps4-kb-tray` StatusIcon in `<Dock/>` | toggles layout; glyph updates in place |
+
+Mid-tray clock (`ps4-tray-clock`): Yeseva One 21; weekday/month follow **system language** (`/etc/locale.conf`), not a forced `uk_UA`.
 
 **Why language is special:** JWM cannot refresh one TrayButton icon without `jwm -reload`, which flashes the whole Start/tray bar. Language therefore uses a StatusIcon that swaps EN/UA PNGs only.
 
@@ -54,6 +58,14 @@ Lint gate: `scripts/check-tray-dock-forbid.sh`.
 All shortcut PNGs + EN/UA language assets: **48×48**, content max-edge **~82%** of canvas. Run:
 
 `python3 scripts/linux-postinstall/ps4-tray-normalize-shortcut-icons.py`
+
+### Fluent / Segoe Fluent look (2026-12-18)
+
+Tray shortcut art is **Microsoft Fluent UI System Icons** (MIT) — same design language as Segoe Fluent Icons (the font cannot be redistributed cross-platform). White glyphs in `assets/tray/`; SVG sources + attribution in `assets/tray/fluent-src/`. Apply live:
+
+`sudo bash scripts/linux-postinstall/apply-fluent-tray-icons-ps4.sh`
+
+Then Lightshot before/after (`ps4-lightshot-before-after.mdc`).
 
 (`ps4-tray-apply.sh` runs this automatically.)
 

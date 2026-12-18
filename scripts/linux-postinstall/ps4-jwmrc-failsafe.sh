@@ -280,7 +280,7 @@ snapshot_good() {
     echo
     echo "height=$(awk -F= '/^height=/{print $2; exit}' "$TRAY_CONF_LIVE" 2>/dev/null || echo 48)"
     echo "language=ps4-kb-tray StatusIcon (Dock) — no jwm -reload on toggle"
-    echo "clock=Yeseva One-21 LC_TIME=uk_UA mid-tray overlay (no JWM Clock)"
+    echo "clock=Yeseva One-21 system-locale mid-tray overlay (no JWM Clock)"
     echo "restore=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh"
     echo "restore_alt=sudo /usr/local/sbin/restore-jwm-safe-default-ps4.sh"
     echo "resnapshot=sudo /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh"
@@ -309,7 +309,6 @@ restart_jwm_if_up() {
       pgrep -u "$U" -x jwm >/dev/null 2>&1 && kill -9 $(pgrep -u "$U" -x jwm) || true
       sleep 0.3
       runuser -u "$U" -- env DISPLAY=:0 ${auth:+XAUTHORITY="$auth"} HOME="$H" \
-        LANG="${LANG:-en_US.UTF-8}" LC_TIME=uk_UA.UTF-8 \
         /usr/bin/jwm >/tmp/ps4-jwm-failsafe-restart.log 2>&1 &
       sleep 1
     fi

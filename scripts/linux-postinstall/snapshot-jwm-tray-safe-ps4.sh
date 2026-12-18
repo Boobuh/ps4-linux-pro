@@ -200,8 +200,10 @@ fi
 # Enrich manifest with desktop coverage
 {
   echo "snapshot=$(date -Is 2>/dev/null || date)"
-  echo "covers=start-menu,tray-sot,tray-icons,lang-statusicon,uk-gothic-clock,desktop-items,pcmanfm,libfm,fm-actions-align,fm-actions-refresh-ui"
-  echo "golden=2026-12-17"
+  echo "covers=start-menu,tray-sot,tray-icons-fluent,lang-statusicon,gothic-clock-system-locale,desktop-items,pcmanfm,libfm,fm-actions-align,fm-actions-refresh-ui"
+  echo "golden=2026-12-18"
+  echo "tray_icons=Segoe Fluent (MIT) via assets/tray + apply-fluent-tray-icons-ps4.sh"
+  echo "clock=Yeseva One 21; weekday/month from /etc/locale.conf (lang-config)"
   echo "tray_opacity=1.0"
   echo "desktop_sort=none"
   echo "refresh_ui=DES-EMA ps4-refresh-ui.desktop → ps4-desktop-refresh-ui.sh"

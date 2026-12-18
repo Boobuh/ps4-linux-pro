@@ -89,8 +89,9 @@ def buttons_xml(items: list[tuple[str, str, str]]) -> str:
     for tid, icon, sid in items:
         if tid in DOCK_LIVE:
             continue
+        # Fixed 48×48 so a fat mid-tray clock Spacer cannot squeeze glyphs
         lines.append(
-            f'        <TrayButton icon="{icon}">'
+            f'        <TrayButton width="48" height="48" icon="{icon}">'
             f"exec:/usr/local/bin/ps4-tray-shortcut.sh {sid}</TrayButton>"
         )
     lines.append("        " + BUTTONS_END)

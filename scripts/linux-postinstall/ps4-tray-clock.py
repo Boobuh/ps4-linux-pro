@@ -4,6 +4,9 @@
 NEVER-AGAIN 2026-12-17: JWM <Clock … %S> redraws the entire tray every tick,
 so TaskList (Pcmanfm) blinks. This overlay sits on top of a mid-tray Spacer
 and updates text in-place; JWM tray stays static.
+
+Weekday/month names follow the *system* language (LANG /etc/locale.conf via
+lang-config) — not a hard-coded Ukrainian locale. Keyboard EN↔UA is unrelated.
 """
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import gi
 
@@ -22,19 +26,68 @@ from gi.repository import Gdk, GLib, Gtk, Pango
 # Match TrayStyle (safe-default jwmrc)
 BG = "#29353B"
 FG = "#FFFFFF"
+# Visual SoT: tmp/ps4-hdmi-tray-check.png — gothic Yeseva One 21; language from locale.
 FONT = "Yeseva One 21"
 FMT = "%A  %d %B %Y   %H:%M:%S"
 TRAY_H = 48
 PAD_X = 16
+MAX_W = 560
+MIN_W = 280
+# Re-read /etc/locale.conf periodically so lang-config takes effect without reboot.
+LOCALE_POLL_S = 5
 
 
-def set_uk_time_locale() -> None:
-    for loc in ("uk_UA.UTF-8", "uk_UA.utf8", "uk_UA"):
+def _read_locale_conf() -> str | None:
+    p = Path("/etc/locale.conf")
+    if not p.is_file():
+        return None
+    found: dict[str, str] = {}
+    try:
+        for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, val = line.partition("=")
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key in ("LC_TIME", "LC_ALL", "LANG") and val:
+                found[key] = val
+    except OSError:
+        return None
+    return found.get("LC_TIME") or found.get("LC_ALL") or found.get("LANG")
+
+
+def apply_system_time_locale() -> str:
+    """Set LC_TIME from env or /etc/locale.conf. Returns the locale name used."""
+    candidates: list[str] = []
+    for key in ("LC_TIME", "LC_ALL", "LANG"):
+        v = (os.environ.get(key) or "").strip()
+        if v and v not in candidates:
+            candidates.append(v)
+    conf = _read_locale_conf()
+    if conf and conf not in candidates:
+        candidates.append(conf)
+    # Expand bare xx_YY → xx_YY.UTF-8
+    expanded: list[str] = []
+    for c in candidates:
+        expanded.append(c)
+        if "." not in c and "_" in c:
+            expanded.append(f"{c}.UTF-8")
+            expanded.append(f"{c}.utf8")
+    expanded.append("C.UTF-8")
+    expanded.append("C")
+
+    last_err: Exception | None = None
+    for loc in expanded:
         try:
             locale.setlocale(locale.LC_TIME, loc)
-            return
-        except locale.Error:
+            return loc
+        except locale.Error as e:
+            last_err = e
             continue
+    if last_err:
+        print(f"ps4-tray-clock: locale fallback C ({last_err})", file=sys.stderr)
+    return "C"
 
 
 class TrayClock(Gtk.Window):
@@ -47,8 +100,10 @@ class TrayClock(Gtk.Window):
         self.set_keep_above(True)
         self.set_skip_taskbar_hint(True)
         self.set_skip_pager_hint(True)
-        self.set_type_hint(Gdk.WindowTypeHint.DOCK)
+        # DOCK + early resize races to 10×10 on this stack; NORMAL + map-event.
+        self.set_type_hint(Gdk.WindowTypeHint.NORMAL)
         self.set_app_paintable(True)
+        self.stick()
 
         css = Gtk.CssProvider()
         css.load_from_data(
@@ -78,18 +133,38 @@ class TrayClock(Gtk.Window):
 
         self._screen_w = Gdk.Screen.get_default().get_width()
         self.set_default_size(420, TRAY_H)
-        self.set_size_request(200, TRAY_H)
-        self.move(max(0, (self._screen_w // 2) - 210), 0)
+        self.set_size_request(MIN_W, TRAY_H)
+        self.connect("map-event", self._on_map)
 
+        self._locale_name = apply_system_time_locale()
         self._tick()
         # Align to next wall-clock second, then every 1000ms
         delay = max(50, 1000 - (int(time.time() * 1000) % 1000))
         GLib.timeout_add(delay, self._arm_second)
+        GLib.timeout_add_seconds(LOCALE_POLL_S, self._poll_locale)
+
+    def _on_map(self, *_args):
+        self._place(max(self.get_allocated_width(), 420))
+        return False
+
+    def _place(self, w: int) -> None:
+        w = max(MIN_W, min(MAX_W, int(w)))
+        self.resize(w, TRAY_H)
+        self.move(max(0, (self._screen_w // 2) - (w // 2)), 0)
 
     def _arm_second(self) -> bool:
         self._tick()
         GLib.timeout_add(1000, self._tick)
         return False
+
+    def _poll_locale(self) -> bool:
+        name = apply_system_time_locale()
+        if name != self._locale_name:
+            self._locale_name = name
+            # Force redraw with new weekday/month names
+            self._label.set_text("")
+            self._tick()
+        return True
 
     def _tick(self) -> bool:
         try:
@@ -98,12 +173,11 @@ class TrayClock(Gtk.Window):
             text = time.strftime("%Y-%m-%d %H:%M:%S")
         if self._label.get_text() != text:
             self._label.set_text(text)
-            # Resize width to text; keep centered on screen
             self._label.get_preferred_size()
             req = self._label.get_preferred_width()
-            w = max(200, (req[1] if req else 400) + PAD_X * 2)
-            self.resize(w, TRAY_H)
-            self.move(max(0, (self._screen_w // 2) - (w // 2)), 0)
+            natural = req[1] if req and len(req) > 1 else MAX_W
+            w = max(MIN_W, min(MAX_W, int(natural) + PAD_X * 2))
+            self._place(w)
         return True
 
     def _on_click(self, _w, event) -> bool:
@@ -135,8 +209,8 @@ def main() -> int:
         return 0
 
     os.environ.setdefault("DISPLAY", ":0")
-    set_uk_time_locale()
-    TrayClock().show_all()
+    win = TrayClock()
+    win.show_all()
     Gtk.main()
     return 0
 

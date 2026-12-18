@@ -1,10 +1,11 @@
-snapshot=2026-12-17T23:36:24+02:00
-covers=start-menu,tray-sot,lang-statusicon,uk-gothic-clock,tray-opacity-1.0
-golden=2026-12-17
-tray_order_rtl=sound,bluetooth,lan,wifi,lightshot,language
-height=48
-language=ps4-kb-tray StatusIcon (Dock) — no jwm -reload on toggle
-clock=Yeseva One-21 LC_TIME=uk_UA mid-tray overlay (no JWM Clock)
+snapshot=2026-12-18T03:51:36+02:00
+covers=start-menu,tray-sot,tray-icons-fluent,lang-statusicon,gothic-clock-system-locale,desktop-items,pcmanfm,libfm,fm-actions-align,fm-actions-refresh-ui
+golden=2026-12-18
+tray_icons=Segoe Fluent (MIT) via assets/tray + apply-fluent-tray-icons-ps4.sh
+clock=Yeseva One 21; weekday/month from /etc/locale.conf (lang-config)
+tray_opacity=1.0
+desktop_sort=none
+refresh_ui=DES-EMA ps4-refresh-ui.desktop → ps4-desktop-refresh-ui.sh
 restore=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh
 restore_alt=sudo /usr/local/sbin/restore-jwm-safe-default-ps4.sh
 resnapshot=sudo /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh

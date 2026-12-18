@@ -96,11 +96,11 @@ pcmanfm --desktop &amp;
         <!-- PS4-TRAY-CLOCK-END -->
 <Spacer/>
         <!-- PS4-TRAY-SHORTCUTS-BEGIN -->
-        <TrayButton icon="ps4-lightshot.png">exec:/usr/local/bin/ps4-tray-shortcut.sh lightshot</TrayButton>
-        <TrayButton icon="ps4-wifi-tray.png">exec:/usr/local/bin/ps4-tray-shortcut.sh wifi</TrayButton>
-        <TrayButton icon="ps4-lan-tray.png">exec:/usr/local/bin/ps4-tray-shortcut.sh lan</TrayButton>
-        <TrayButton icon="bluetooth-tray-white.png">exec:/usr/local/bin/ps4-tray-shortcut.sh bluetooth</TrayButton>
-        <TrayButton icon="ps4-sound-tray.png">exec:/usr/local/bin/ps4-tray-shortcut.sh sound</TrayButton>
+        <TrayButton width="48" height="48" icon="ps4-lightshot.png">exec:/usr/local/bin/ps4-tray-shortcut.sh lightshot</TrayButton>
+        <TrayButton width="48" height="48" icon="ps4-wifi-tray.png">exec:/usr/local/bin/ps4-tray-shortcut.sh wifi</TrayButton>
+        <TrayButton width="48" height="48" icon="ps4-lan-tray.png">exec:/usr/local/bin/ps4-tray-shortcut.sh lan</TrayButton>
+        <TrayButton width="48" height="48" icon="bluetooth-tray-white.png">exec:/usr/local/bin/ps4-tray-shortcut.sh bluetooth</TrayButton>
+        <TrayButton width="48" height="48" icon="ps4-sound-tray.png">exec:/usr/local/bin/ps4-tray-shortcut.sh sound</TrayButton>
         <!-- PS4-TRAY-SHORTCUTS-END -->
         <Dock/>
 </Tray>

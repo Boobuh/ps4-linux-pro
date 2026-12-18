@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Runs inside Docker (linux/amd64). Invoked by build-neocine-mts-cec.sh.
+set -euo pipefail
+export PATH=/usr/lib/ccache:$PATH
+apt-get update -qq
+apt-get install -y -qq build-essential bc bison flex libssl-dev libelf-dev \
+  gcc-11 g++-11 ccache xz-utils rsync python3 >/tmp/apt.log 2>&1 || { tail -40 /tmp/apt.log; exit 1; }
+update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-11 110
+update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-11 110
+update-alternatives --install /usr/bin/cc cc /usr/bin/gcc-11 110
+
+cd /work/kernel
+make mrproper >/dev/null 2>&1 || true
+cp /work/running.config .config
+
+for P in \
+    /work/mts/patches/5.4.247-bpcie-glue-read32-and-gbe-wiring.patch \
+    /work/mts/patches/5.4.247-baikal-sata-phy-trace-length.patch
+do
+  echo "APPLY $(basename "$P")"
+  if patch -p1 --forward --dry-run <"$P" >/tmp/patch-dry.log 2>&1; then
+    patch -p1 --forward <"$P" >/tmp/patch-apply.log 2>&1 || { cat /tmp/patch-apply.log; exit 1; }
+  else
+    echo "  (skip — already applied or not applicable)"
+  fi
+done
+
+mkdir -p drivers/net/ethernet/sony
+cp -f /work/mts/driver/ps4_gbe.c /work/mts/driver/Kconfig /work/mts/driver/Makefile \
+  drivers/net/ethernet/sony/
+if ! grep -q "ethernet/sony/Kconfig" drivers/net/ethernet/Kconfig; then
+  sed -i "/source \"drivers\/net\/ethernet\/smsc\/Kconfig\"/a\\source \"drivers/net/ethernet/sony/Kconfig\"" \
+    drivers/net/ethernet/Kconfig
+fi
+if ! grep -q "CONFIG_NET_VENDOR_SONY" drivers/net/ethernet/Makefile; then
+  sed -i "/obj-\$(CONFIG_NET_VENDOR_SMSC)/a\\obj-\$(CONFIG_NET_VENDOR_SONY) += sony/" \
+    drivers/net/ethernet/Makefile
+fi
+
+cp -f /work/cec/driver/ps4_cec.c drivers/ps4/ps4-cec.c
+if ! grep -q "PS4_CEC" drivers/ps4/Makefile; then
+  printf '\nobj-$(CONFIG_PS4_CEC) += ps4-cec.o\n' >> drivers/ps4/Makefile
+fi
+if ! grep -q "config PS4_CEC" drivers/media/Kconfig; then
+  cat >> drivers/media/Kconfig <<'EOF'
+
+config PS4_CEC
+	tristate "Sony PS4 MN864729 HDMI CEC (Baikal/Belize)"
+	depends on MEDIA_CEC_SUPPORT && I2C && X86
+	select CEC_CORE
+	help
+	  HDMI-CEC adapter for MN864729 via ICC I2C (neocine).
+EOF
+fi
+
+./scripts/config --enable CONFIG_NET_VENDOR_SONY
+./scripts/config --enable CONFIG_PS4_GBE
+./scripts/config --enable CONFIG_MEDIA_SUPPORT
+./scripts/config --enable CONFIG_MEDIA_CEC_SUPPORT
+./scripts/config --enable CONFIG_CEC_CORE
+./scripts/config --module CONFIG_PS4_CEC || ./scripts/config --enable CONFIG_PS4_CEC
+./scripts/config --set-str CONFIG_LOCALVERSION "-neocine-1.1-mts-cec"
+./scripts/config --disable CONFIG_LOCALVERSION_AUTO
+# Builtin firmware lives on the Mac host; Docker mounts it at /work/firmware.
+if [[ -d /work/firmware ]]; then
+  ./scripts/config --set-str CONFIG_EXTRA_FIRMWARE_DIR "/work/firmware"
+  # Drop any EXTRA_FIRMWARE entries that are not present in the mount.
+  cur=$(grep '^CONFIG_EXTRA_FIRMWARE=' .config | sed 's/^CONFIG_EXTRA_FIRMWARE="//;s/"$//')
+  keep=""
+  for f in $cur; do
+    if [[ -f "/work/firmware/$f" ]]; then
+      keep="${keep}${keep:+ }$f"
+    else
+      echo "  drop missing firmware: $f"
+    fi
+  done
+  ./scripts/config --set-str CONFIG_EXTRA_FIRMWARE "$keep"
+else
+  echo "WARN: no /work/firmware — clearing EXTRA_FIRMWARE to avoid build fail"
+  ./scripts/config --set-str CONFIG_EXTRA_FIRMWARE ""
+  ./scripts/config --set-str CONFIG_EXTRA_FIRMWARE_DIR ""
+fi
+
+make olddefconfig
+grep -E "CONFIG_PS4_GBE|CONFIG_PS4_CEC|CONFIG_CEC_CORE|CONFIG_MEDIA_CEC|CONFIG_LOCALVERSION=" .config || true
+
+# Cap parallelism — Docker Desktop ~8GiB; also virtiofs + high -j races .o.d files.
+JOBS="${PS4_MAKE_JOBS:-2}"
+echo "firmware mount: $(ls /work/firmware/mrvl 2>/dev/null | wc -l) mrvl files"
+echo "=== building bzImage (gcc $(gcc -dumpversion), -j${JOBS}) ==="
+make -j"${JOBS}" bzImage
+make -j"${JOBS}" modules
+rm -rf /work/out/modules
+make INSTALL_MOD_PATH=/work/out/modules modules_install
+# Also stage the CEC module for easy scp
+mkdir -p /work/out/cec-mod
+find /work/out/modules -name 'ps4-cec.ko' -exec cp -f {} /work/out/cec-mod/ \; 2>/dev/null || true
+find /work/out/modules -name 'cec.ko' -exec cp -f {} /work/out/cec-mod/ \; 2>/dev/null || true
+ls -la /work/out/cec-mod/ 2>/dev/null || true
+
+cp -f arch/x86/boot/bzImage /work/out/bzImage
+cp -f .config /work/out/config
+cp -f Module.symvers /work/out/Module.symvers 2>/dev/null || true
+cp -f System.map /work/out/System.map 2>/dev/null || true
+echo "BUILT $(stat -c%s /work/out/bzImage) bytes LOCALVERSION=-neocine-1.1-mts-cec"
