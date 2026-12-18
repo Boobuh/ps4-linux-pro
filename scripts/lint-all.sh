@@ -45,6 +45,7 @@ for c in \
   check-tray-clock-viewable.sh \
   check-desktop-refresh-no-move.sh \
   check-xorg-no-llvm-preload.sh \
+  check-x-input-watchdog-no-boot-reboot.sh \
   run-cpp-unit-tests.sh \
   check-no-blind-mkdir.sh \
   check-no-bare-sysrq.sh \

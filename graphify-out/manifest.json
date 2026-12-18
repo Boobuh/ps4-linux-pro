@@ -694,9 +694,9 @@
     "semantic_hash": "f5a709c9872c6e36400588c5f0dc600f"
   },
   "scripts/lint-all.sh": {
-    "mtime": 1797587306.5195668,
-    "seen": 1797587323.351691,
-    "ast_hash": "e5ee757c84d9a3931bf1071fd5d8b517",
+    "mtime": 1797589854.3902695,
+    "seen": 1797589863.259563,
+    "ast_hash": "c1d321df4a4adccb580771235c52960e",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/apply-pending-after-freeze-ps4.sh": {
@@ -2823,12 +2823,6 @@
     "ast_hash": "e7669160d2f4a0834ed615d93759740c",
     "semantic_hash": ""
   },
-  "scripts/linux-postinstall/sync-cursor-auth-from-mac.sh": {
-    "mtime": 1797582760.1050553,
-    "seen": 1797582815.1217332,
-    "ast_hash": "1b03c37a39a2ad154b32be7883d0d411",
-    "semantic_hash": ""
-  },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-kb-tray-render-glyphs.py": {
     "mtime": 1797583313.5429592,
     "seen": 1797583315.632884,
@@ -2839,6 +2833,12 @@
     "mtime": 1797587305.528193,
     "seen": 1797587323.351682,
     "ast_hash": "206cd1f9ca21debb5fc733ae621e55fd",
+    "semantic_hash": ""
+  },
+  "scripts/check-x-input-watchdog-no-boot-reboot.sh": {
+    "mtime": 1797589853.3294861,
+    "seen": 1797589863.259553,
+    "ast_hash": "5f36dcfeef6b71dad77b2b99105a82a6",
     "semantic_hash": ""
   }
 }
