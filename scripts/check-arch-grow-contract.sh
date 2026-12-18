@@ -121,6 +121,20 @@ need "$SWIFT_LOGIC" 'watchdogSecWhenGrowArmed' "Swift ArchGrowLogic must encode 
 # Overlay resize2fs binary present for pack
 need "$REPO/downloads/ps4-linux-baikal/overlays/e2fs/sbin/resize2fs" '.' "musl resize2fs overlay binary missing"
 
+# NEVER-AGAIN 2026-12-18: Orbis launcher writes /data/linux/boot/* (= /ps4hdd/data/linux/boot/*).
+# Initramfs must check /ps4hdd/data/linux/boot/ps4-arch-grow-gb BEFORE /ps4hdd/system/boot/ps4-arch-size-gb,
+# scan all paths for max GB (never early-break on stale smaller /ps4hdd/system/boot),
+# clear /ps4hdd/data/linux/boot/ps4-arch-grow-gb, and write /ps4hdd/data/linux/boot/ps4-arch-grow-status.
+need "$E2" '/ps4hdd/data/linux/boot/ps4-arch-grow-gb' "e2fsck-arch must read/clear Orbis /ps4hdd/data/linux/boot/ps4-arch-grow-gb"
+need "$E2" '/ps4hdd/data/linux/boot/ps4-arch-grow-status' "e2fsck-arch must dual-write /ps4hdd/data/linux/boot/ps4-arch-grow-status"
+need "$E2" '_cand.*-gt.*SIZE_SOT' "e2fsck-arch must take max target GB across all paths (never shadow 160 with stale 150)"
+data_grow_ln=$(grep -n '/ps4hdd/data/linux/boot/ps4-arch-grow-gb' "$E2" | head -1 | cut -d: -f1)
+sys_size_ln=$(grep -n '/ps4hdd/system/boot/ps4-arch-size-gb' "$E2" | head -1 | cut -d: -f1)
+if [[ -z "$data_grow_ln" || -z "$sys_size_ln" || "$data_grow_ln" -gt "$sys_size_ln" ]]; then
+  echo "FAIL: e2fsck-arch must check /ps4hdd/data/linux/boot/ps4-arch-grow-gb before /ps4hdd/system/boot/ps4-arch-size-gb"
+  fail=1
+fi
+
 # Nested: meta arch_gb lockstep after grow DONE
 if ! bash "$REPO/scripts/check-arch-grow-meta-sync.sh"; then
   fail=1

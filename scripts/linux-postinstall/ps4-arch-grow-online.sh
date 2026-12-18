@@ -39,13 +39,25 @@ read_gb() {
 
 TARGET_GB=${1:-}
 if [[ -z "$TARGET_GB" ]]; then
-  for f in /ps4hdd/system/boot/ps4-arch-size-gb /data/linux/boot/ps4-arch-size-gb \
-           /ps4hdd/system/boot/ps4-install-gb.txt /data/linux/boot/ps4-install-gb.txt; do
-    if TARGET_GB=$(read_gb "$f"); then
-      blog "online grow target from $f = ${TARGET_GB}G"
-      break
+  _src=""
+  for f in \
+    /ps4hdd/data/linux/boot/ps4-arch-grow-gb \
+    /ps4hdd/data/linux/boot/ps4-arch-size-gb \
+    /ps4hdd/data/linux/boot/ps4-install-gb.txt \
+    /data/linux/boot/ps4-arch-grow-gb \
+    /data/linux/boot/ps4-arch-size-gb \
+    /data/linux/boot/ps4-install-gb.txt \
+    /ps4hdd/system/boot/ps4-arch-grow-gb \
+    /ps4hdd/system/boot/ps4-arch-size-gb \
+    /ps4hdd/system/boot/ps4-install-gb.txt; do
+    if _cand=$(read_gb "$f"); then
+      if [[ -z "$TARGET_GB" || "$_cand" -gt "$TARGET_GB" ]]; then
+        TARGET_GB=$_cand
+        _src=$f
+      fi
     fi
   done
+  [[ -n "$TARGET_GB" ]] && blog "online grow target from ${_src} = ${TARGET_GB}G"
 fi
 TARGET_GB=${TARGET_GB:-150}
 [[ "$TARGET_GB" -ge 50 && "$TARGET_GB" -le 800 ]] || {
@@ -126,7 +138,7 @@ for d in /ps4hdd/system/boot /ps4hdd/data/linux/boot /data/linux/boot; do
   printf '%s\n' "$TARGET_GB" >"$d/ps4-install-gb.txt"
   chmod 0666 "$d/ps4-arch-size-gb" "$d/ps4-install-gb.txt" 2>/dev/null || true
 done
-rm -f /ps4hdd/system/boot/ps4-arch-grow-gb /data/linux/boot/ps4-arch-grow-gb 2>/dev/null || true
+rm -f /ps4hdd/data/linux/boot/ps4-arch-grow-gb /ps4hdd/system/boot/ps4-arch-grow-gb /data/linux/boot/ps4-arch-grow-gb 2>/dev/null || true
 
 write_grow_status() {
   local st=$1 reason=$2
@@ -144,7 +156,7 @@ WHEN=${when}
 REASON=${reason}
 ${verdict}
 "
-  for sf in /ps4hdd/system/boot/ps4-arch-grow-status /data/linux/boot/ps4-arch-grow-status; do
+  for sf in /ps4hdd/system/boot/ps4-arch-grow-status /ps4hdd/data/linux/boot/ps4-arch-grow-status /data/linux/boot/ps4-arch-grow-status; do
     printf '%s' "$body" >"$sf" 2>/dev/null || true
     chmod 0666 "$sf" 2>/dev/null || true
   done

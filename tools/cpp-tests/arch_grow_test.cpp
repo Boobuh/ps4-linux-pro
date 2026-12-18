@@ -63,14 +63,15 @@ TEST_CASE("Dual flag path tables") {
   CHECK(ArchGrow::kOrbisSizeSoTPathCount == 2);
   CHECK(ArchGrow::kOrbisGrowFlagPathCount == 2);
   CHECK(ArchGrow::kOrbisGrowStatusPathCount == 2);
-  CHECK(ArchGrow::kInitramfsGrowFlagPathCount == 6);
+  CHECK(ArchGrow::kInitramfsGrowFlagPathCount == 9);
   CHECK(std::string(ArchGrow::kOrbisSizeSoTPaths[0]) == "/data/linux/boot/ps4-arch-size-gb");
   CHECK(std::string(ArchGrow::kOrbisSizeSoTPaths[1]) == "/user/system/boot/ps4-arch-size-gb");
   CHECK(std::string(ArchGrow::kOrbisGrowFlagPaths[0]) == "/data/linux/boot/ps4-arch-grow-gb");
   CHECK(std::string(ArchGrow::kOrbisGrowFlagPaths[1]) == "/user/system/boot/ps4-arch-grow-gb");
   CHECK(std::string(ArchGrow::kOrbisGrowStatusPaths[0]) == "/data/linux/boot/ps4-arch-grow-status");
-  CHECK(std::string(ArchGrow::kInitramfsGrowFlagPaths[0]) == "/ps4hdd/system/boot/ps4-arch-size-gb");
-  CHECK(std::string(ArchGrow::kInitramfsGrowFlagPaths[2]) == "/ps4hdd/system/boot/ps4-install-gb.txt");
+  CHECK(std::string(ArchGrow::kInitramfsGrowFlagPaths[0]) == "/ps4hdd/data/linux/boot/ps4-arch-grow-gb");
+  CHECK(std::string(ArchGrow::kInitramfsGrowFlagPaths[1]) == "/ps4hdd/data/linux/boot/ps4-arch-size-gb");
+  CHECK(std::string(ArchGrow::kInitramfsGrowFlagPaths[2]) == "/ps4hdd/data/linux/boot/ps4-install-gb.txt");
 }
 
 TEST_CASE("SizeSoTGbToWrite leaves SoT alone on 0,0 clear") {

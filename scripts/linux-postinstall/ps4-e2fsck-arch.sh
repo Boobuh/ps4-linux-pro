@@ -193,6 +193,7 @@ SIZE_SOT_SRC=
 # NEVER-AGAIN 2026-12-18: empty SoT → "skipped" was misread as "grow failed / still 100G".
 GROW_DEFAULT_GB=150
 GROW_STATUS=/ps4hdd/system/boot/ps4-arch-grow-status
+GROW_STATUS_PS4HDD_DATA=/ps4hdd/data/linux/boot/ps4-arch-grow-status
 GROW_STATUS_DATA=/data/linux/boot/ps4-arch-grow-status
 
 # Read integer GB from a stamp. Prefer sed (always in busybox); tr -cd as fallback.
@@ -263,7 +264,7 @@ WHEN=${_when}
 REASON=${_reason}
 ${_verdict}
 "
-	for _sf in "$GROW_STATUS" "$GROW_STATUS_DATA"; do
+	for _sf in "$GROW_STATUS" "$GROW_STATUS_PS4HDD_DATA" "$GROW_STATUS_DATA"; do
 		_sd=$(dirname "$_sf")
 		[ -d "$_sd" ] || mkdir -p "$_sd" 2>/dev/null || true
 		[ -d "$_sd" ] || continue
@@ -285,22 +286,29 @@ ${_verdict}
 	esac
 }
 
+# NEVER-AGAIN 2026-12-18: Orbis launcher is sandboxed and can only write /data/linux/boot/*
+# (= /ps4hdd/data/linux/boot/* on Linux), NOT /user/system/boot/* (= /ps4hdd/system/boot/*).
+# Scan ALL candidate paths with /ps4hdd/data/linux/boot/* FIRST and take the MAX valid GB
+# (Arch.img can only grow, never shrink — so a stale 150 in /ps4hdd/system/boot/ can NEVER
+# shadow a fresh 160 written by the launcher to /ps4hdd/data/linux/boot/ps4-arch-grow-gb).
 for _sf in \
-	/ps4hdd/system/boot/ps4-arch-size-gb \
+	/ps4hdd/data/linux/boot/ps4-arch-grow-gb \
 	/ps4hdd/data/linux/boot/ps4-arch-size-gb \
-	/data/linux/boot/ps4-arch-size-gb \
-	/user/system/boot/ps4-arch-size-gb \
-	/ps4hdd/system/boot/ps4-install-gb.txt \
 	/ps4hdd/data/linux/boot/ps4-install-gb.txt \
+	/data/linux/boot/ps4-arch-grow-gb \
+	/data/linux/boot/ps4-arch-size-gb \
 	/data/linux/boot/ps4-install-gb.txt \
-	/user/system/boot/ps4-install-gb.txt \
 	/ps4hdd/system/boot/ps4-arch-grow-gb \
-	/data/linux/boot/ps4-arch-grow-gb
+	/ps4hdd/system/boot/ps4-arch-size-gb \
+	/ps4hdd/system/boot/ps4-install-gb.txt \
+	/user/system/boot/ps4-arch-size-gb \
+	/user/system/boot/ps4-install-gb.txt
 do
 	_cand=$(grow_read_gb_file "$_sf") || continue
-	SIZE_SOT=$_cand
-	SIZE_SOT_SRC=$_sf
-	break
+	if [ -z "$SIZE_SOT" ] || [ "$_cand" -gt "$SIZE_SOT" ] 2>/dev/null; then
+		SIZE_SOT=$_cand
+		SIZE_SOT_SRC=$_sf
+	fi
 done
 # Always stamp resolve into boot log (even when empty) so a skipped grow is visible.
 _cur_pre=$(stat -c %s "$IMG" 2>/dev/null || wc -c <"$IMG" 2>/dev/null || echo 0)
@@ -336,7 +344,7 @@ grow_size_sot_write() {
 
 # Clear only legacy one-shot grow flag after SUCCESS (keep size SoT).
 grow_flag_clear() {
-	rm -f /ps4hdd/system/boot/ps4-arch-grow-gb /data/linux/boot/ps4-arch-grow-gb 2>/dev/null || true
+	rm -f /ps4hdd/data/linux/boot/ps4-arch-grow-gb /ps4hdd/system/boot/ps4-arch-grow-gb /data/linux/boot/ps4-arch-grow-gb 2>/dev/null || true
 }
 
 if [ -n "$SIZE_SOT" ]; then

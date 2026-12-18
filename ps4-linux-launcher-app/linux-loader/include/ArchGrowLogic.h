@@ -226,15 +226,19 @@ constexpr const char *kOrbisGrowStatusPaths[] = {
 };
 constexpr int kOrbisGrowStatusPathCount = 2;
 
-// Initramfs read order for target GB (size SoT first, then install-gb, then grow-gb).
+// Initramfs read order for target GB (Orbis-writable /ps4hdd/data/linux/boot/* FIRST,
+// then /data and /ps4hdd/system/boot; initramfs scans all and takes max GB).
 constexpr const char *kInitramfsGrowFlagPaths[] = {
-    "/ps4hdd/system/boot/ps4-arch-size-gb",
+    "/ps4hdd/data/linux/boot/ps4-arch-grow-gb",
+    "/ps4hdd/data/linux/boot/ps4-arch-size-gb",
+    "/ps4hdd/data/linux/boot/ps4-install-gb.txt",
+    "/data/linux/boot/ps4-arch-grow-gb",
     "/data/linux/boot/ps4-arch-size-gb",
-    "/ps4hdd/system/boot/ps4-install-gb.txt",
     "/data/linux/boot/ps4-install-gb.txt",
     "/ps4hdd/system/boot/ps4-arch-grow-gb",
-    "/data/linux/boot/ps4-arch-grow-gb",
+    "/ps4hdd/system/boot/ps4-arch-size-gb",
+    "/ps4hdd/system/boot/ps4-install-gb.txt",
 };
-constexpr int kInitramfsGrowFlagPathCount = 6;
+constexpr int kInitramfsGrowFlagPathCount = 9;
 
 } // namespace ArchGrow
