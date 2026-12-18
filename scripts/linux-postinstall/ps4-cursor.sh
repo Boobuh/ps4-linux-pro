@@ -59,6 +59,84 @@ if [[ "${avail_kb:-0}" -lt 400000 ]]; then
   exit 1
 fi
 
+# NEVER-AGAIN (2026-12-18): hard/sysrq reboots on PS4 ext4 loopback can tear
+# SQLite WAL pages in globalStorage/state.vscdb → Cursor "Storage Error" loop.
+# Pre-flight quick_check + .recover + rolling .ps4-good backup before Electron.
+heal_cursor_state_db() {
+  command -v sqlite3 >/dev/null 2>&1 || return 0
+  local dir="$HOME/.config/Cursor/User/globalStorage"
+  local db="$dir/state.vscdb"
+  local good="$dir/state.vscdb.ps4-good"
+  [[ -f "$db" ]] || return 0
+
+  # Ensure user ownership (never fail on root-owned stray files)
+  [[ -w "$db" ]] || return 0
+
+  local chk
+  chk="$(sqlite3 "$db" 'PRAGMA quick_check;' 2>&1 | head -n 1 || true)"
+  if [[ "$chk" == "ok" ]]; then
+    # Refresh rolling known-good backup every ~6h (atomic .backup)
+    local need_bk=0
+    if [[ ! -s "$good" ]]; then
+      need_bk=1
+    else
+      local now mtime
+      now="$(date +%s)"
+      mtime="$(stat -c %Y "$good" 2>/dev/null || echo 0)"
+      (( now - mtime >= 21600 )) && need_bk=1
+    fi
+    if [[ "$need_bk" == 1 ]]; then
+      rm -f "$good.tmp"
+      if sqlite3 "$db" ".backup '$good.tmp'" >/dev/null 2>&1 && [[ -s "$good.tmp" ]]; then
+        mv -f "$good.tmp" "$good"
+        echo "state.vscdb: healthy (updated .ps4-good backup)" >>"$LOG"
+      else
+        rm -f "$good.tmp"
+      fi
+    fi
+    return 0
+  fi
+
+  local ts qbase rec
+  ts="$(date +%Y%m%d-%H%M%S)"
+  qbase="$dir/state.vscdb.corrupt-$ts"
+  echo "state.vscdb: CORRUPT ($chk) — quarantining to $(basename "$qbase") and recovering" >>"$LOG"
+  mv -f "$db" "$qbase"
+  [[ -f "$db-wal" ]] && mv -f "$db-wal" "$qbase-wal" 2>/dev/null || true
+  [[ -f "$db-shm" ]] && mv -f "$db-shm" "$qbase-shm" 2>/dev/null || true
+
+  # Prune older corrupt snapshots (keep newest 2)
+  # shellcheck disable=SC2012
+  ls -1t "$dir"/state.vscdb.corrupt-* 2>/dev/null | grep -vE -- '-(wal|shm)$' | tail -n +3 | while read -r old; do
+    rm -f "$old" "$old-wal" "$old-shm" 2>/dev/null || true
+  done
+
+  rec="$dir/state.vscdb.recovered-$ts"
+  rm -f "$rec"
+  if sqlite3 "$qbase" ".recover" 2>>"$LOG" | sqlite3 "$rec" 2>>"$LOG"; then
+    local rchk rrows
+    rchk="$(sqlite3 "$rec" 'PRAGMA quick_check;' 2>&1 | head -n 1 || true)"
+    rrows="$(sqlite3 "$rec" 'SELECT count(*) FROM ItemTable;' 2>/dev/null || echo 0)"
+    if [[ "$rchk" == "ok" && "${rrows:-0}" -gt 0 ]]; then
+      mv -f "$rec" "$db"
+      cp -f "$db" "$good" 2>/dev/null || true
+      echo "state.vscdb: RECOVERED ok ($rrows ItemTable rows)" >>"$LOG"
+      return 0
+    fi
+  fi
+  rm -f "$rec"
+
+  if [[ -s "$good" ]] && [[ "$(sqlite3 "$good" 'PRAGMA quick_check;' 2>&1 | head -n 1 || true)" == "ok" ]]; then
+    cp -f "$good" "$db"
+    echo "state.vscdb: restored from .ps4-good backup" >>"$LOG"
+    return 0
+  fi
+
+  echo "state.vscdb: unrecoverable — letting Cursor create a clean state.vscdb" >>"$LOG"
+  return 0
+}
+heal_cursor_state_db || true
+
 # Low-RAM Electron defaults for PS4 (override with CURSOR_EXTRA_ARGS)
 export ELECTRON_OZONE_PLATFORM_HINT="${ELECTRON_OZONE_PLATFORM_HINT:-x11}"
 EXTRA=(
