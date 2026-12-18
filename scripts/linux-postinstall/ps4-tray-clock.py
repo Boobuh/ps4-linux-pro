@@ -273,12 +273,45 @@ class TrayClock(Gtk.Window):
         self._place(max(self.get_allocated_width(), 420))
         return False
 
+    def _x_viewable(self) -> bool:
+        # GTK get_mapped() can stay True while JWM/X left the window unmapped or
+        # iconified (reload/restart right after boot) — check the real X state.
+        gdk_win = self.get_window()
+        if gdk_win is None:
+            return False
+        # GDK never learns about an external XUnmapWindow (viewable/state stay
+        # "ok"), so ask the X server directly; fall back to GDK flags.
+        try:
+            out = subprocess.run(
+                ["xwininfo", "-name", "ps4-tray-clock"],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            ).stdout
+            for line in out.splitlines():
+                if "Map State:" in line:
+                    return "IsViewable" in line
+        except Exception:
+            pass
+        bad = Gdk.WindowState.ICONIFIED | Gdk.WindowState.WITHDRAWN
+        return gdk_win.is_viewable() and not (gdk_win.get_state() & bad)
+
     def _ensure_mapped(self) -> bool:
         try:
-            gdk_win = self.get_window()
-            if gdk_win is None or not self.get_mapped():
+            if not self._x_viewable():
+                gw = self.get_window()
+                print(
+                    "ps4-tray-clock: window not viewable "
+                    f"(state={int(gw.get_state()) if gw else None} "
+                    f"viewable={gw.is_viewable() if gw else None}) — remap",
+                    file=sys.stderr,
+                )
+                self.deiconify()
+                self.hide()
                 self.show_all()
                 self.present()
+                self.stick()
+                self.set_keep_above(True)
                 self._place(max(self.get_allocated_width(), 420))
             else:
                 self.set_keep_above(True)

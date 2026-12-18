@@ -174,6 +174,12 @@ fix_hdmi_unit_no_cycle() {
       chmod 644 "$f" 2>/dev/null || true
     fi
   done
+  # 2026-12-18: boot picture is already fine — the blind 720p→1080p bounce after
+  # desktop only caused a 1s blink/white-noise. Keep it off (next boot; no --now).
+  # Recovery stays: ps4-hdmi-bravia-heal (only when picture is bad) + Space+Enter.
+  if systemctl is-enabled ps4-hdmi-bounce-once.service >/dev/null 2>&1; then
+    systemctl disable ps4-hdmi-bounce-once.service >/dev/null 2>&1 || true
+  fi
 }
 
 fix_logger_sot_from_data() {
