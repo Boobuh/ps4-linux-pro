@@ -8,7 +8,19 @@ U="${SUDO_USER:-psxita}"
 pacman -Sy --noconfirm --needed docker docker-compose docker-buildx 2>/dev/null \
   || pacman -Sy --noconfirm --needed docker docker-compose
 
-systemctl enable --now docker.service
+# Not WantedBy=multi-user: that put docker on the desktop critical path (~24s).
+# The timer starts it once graphical.target is up. Start now for this install.
+_timer_src="$(cd "$(dirname "$0")" && pwd)/ps4-docker-after-desktop.timer"
+if [[ ! -f "$_timer_src" ]]; then
+  echo "missing $_timer_src — refusing to enable docker on multi-user" >&2
+  exit 1
+fi
+install -m 644 "$_timer_src" /etc/systemd/system/ps4-docker-after-desktop.timer
+systemctl daemon-reload
+systemctl enable ps4-docker-after-desktop.timer
+systemctl disable docker.service
+systemctl start docker.service
+unset _timer_src
 
 if id "$U" >/dev/null 2>&1; then
   usermod -aG docker "$U"

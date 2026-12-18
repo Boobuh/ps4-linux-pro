@@ -130,6 +130,33 @@ kb_tray_embedded() {
   return 1
 }
 
+# NEVER-AGAIN 2026-12-18: watch mode calls ensure_kb_tray every 8s. One xdotool
+# miss (X slow under load, applet still embedding after JWM start, or
+# XAUTHORITY stripped) used to pkill the live applet and relaunch it, so EN/UA
+# never settled in <Dock/>. Restart only after KB_TRAY_MISS_MAX consecutive
+# ANSWERED misses; an unqueryable X is "unknown" and never restarts.
+KB_TRAY_MISS_MAX=6   # 6 watch ticks (~48s) of "alive but not in Dock"
+
+# Prints: embedded | missing | unknown (X not queryable — never restart on this).
+kb_tray_dock_state() {
+  local xa="" out
+  [[ -f /home/$U/.Xauthority ]] && xa="/home/$U/.Xauthority"
+  out=$(timeout 8 runuser -u "$U" -- env DISPLAY=:0 ${xa:+XAUTHORITY=$xa} \
+    HOME=/home/$U XDG_RUNTIME_DIR=/run/user/$uid \
+    bash -c 'command -v xdotool >/dev/null || exit 75
+xdotool get_desktop >/dev/null 2>&1 || exit 75
+for id in $(xdotool search --name "Keyboard layout" 2>/dev/null); do
+  xdotool getwindowgeometry "$id" 2>/dev/null
+done' 2>/dev/null) || { echo unknown; return 0; }
+  # Embedded Dock plug is 4x-by-4x px; a 10x10 orphan or no window → missing.
+  if echo "$out" | grep -qE 'Geometry: 4[0-9]x4[0-9]'; then
+    echo embedded
+  else
+    echo missing
+  fi
+  return 0
+}
+
 ensure_kb_tray() {
   local wrap=/usr/local/bin/ps4-kb-tray
   local py=/usr/local/bin/ps4-kb-tray-applet.py
@@ -141,15 +168,29 @@ ensure_kb_tray() {
     log "ensure_kb_tray: $py too small/corrupt — skip"
     return 0
   fi
-  # xdotool must run as $U with DISPLAY — root often can't see Dock plugs.
+  local miss_f="/run/user/$uid/ps4-kb-tray.miss" state n
   if pgrep -u "$uid" -f 'python.*ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
-    if runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
-      HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
-      bash -c 'command -v xdotool >/dev/null && id=$(xdotool search --name "Keyboard layout" 2>/dev/null | head -1) && [[ -n "$id" ]] && g=$(xdotool getwindowgeometry "$id" 2>/dev/null) && echo "$g" | grep -qE "Geometry: 4[0-9]x4[0-9]|Geometry: 48x48"' 2>/dev/null; then
+    state=$(kb_tray_dock_state)
+    case "$state" in
+      embedded)
+        rm -f "$miss_f" 2>/dev/null || true
+        return 0
+        ;;
+      unknown)
+        return 0
+        ;;
+    esac
+    n=$(( $(cat "$miss_f" 2>/dev/null || echo 0) + 1 ))
+    if (( n < KB_TRAY_MISS_MAX )); then
+      echo "$n" >"$miss_f" 2>/dev/null || true
       return 0
     fi
+    log "ensure_kb_tray: applet alive but not in Dock for $n checks — restart"
+  else
+    log "ensure_kb_tray: applet not running — starting"
   fi
-  # Alive but not in Dock (or missing) → restart so StatusIcon re-embeds.
+  # Restart path: dead applet, or alive but invisible past the grace threshold.
+  rm -f "$miss_f" 2>/dev/null || true
   pkill -u "$uid" -f 'ps4-kb-tray-applet.py' 2>/dev/null || true
   rm -f /run/user/"$uid"/ps4-kb-tray.lock 2>/dev/null || true
   sleep 0.3

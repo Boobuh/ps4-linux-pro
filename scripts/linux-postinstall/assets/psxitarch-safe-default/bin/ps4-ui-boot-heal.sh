@@ -209,16 +209,61 @@ PY
   fi
 }
 
+# mtime+size of the manifest. A matching stamp means this boot already
+# proved the files, so skip the PIL walk and the jwmrc python pass.
+UI_STAMP=/var/lib/ps4/ui-boot-heal.ok
+UI_STAMP_HDD=$HDD/ps4-ui-boot-heal.ok
+
+ui_fingerprint() {
+  local line live mt sz
+  while IFS= read -r line; do
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    live=${line%%|*}
+    [[ -f "$live" && ! -L "$live" ]] || return 1
+    mt=$(stat -c %Y "$live" 2>/dev/null || stat -f %m "$live" 2>/dev/null) || return 1
+    sz=$(stat -c %s "$live" 2>/dev/null || stat -f %z "$live" 2>/dev/null) || return 1
+    printf '%s|%s|%s\n' "$live" "$mt" "$sz"
+  done <<<"$MANIFEST"
+}
+
+ui_stamp_matches() {
+  local cur stamp
+  cur=$(ui_fingerprint) || return 1
+  [[ -n "$cur" ]] || return 1
+  for stamp in "$UI_STAMP" "$UI_STAMP_HDD"; do
+    [[ -f "$stamp" ]] || continue
+    [[ "$(cat "$stamp" 2>/dev/null)" == "$cur" ]] && return 0
+  done
+  return 1
+}
+
+ui_stamp_write() {
+  local cur
+  cur=$(ui_fingerprint) || return 0
+  [[ -n "$cur" ]] || return 0
+  mkdir -p "$CACHE_DIR" 2>/dev/null || true
+  printf '%s\n' "$cur" >"$UI_STAMP" 2>/dev/null || true
+  printf '%s\n' "$cur" >"$UI_STAMP_HDD" 2>/dev/null || true
+}
+
 heal_jwmrc() {
   expired && return 0
-  if [[ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]]; then
-    if ! /usr/local/sbin/ps4-jwmrc-failsafe.sh check "$U" >/dev/null 2>&1; then
-      log "jwmrc BAD → failsafe restore"
-      /usr/local/sbin/ps4-jwmrc-failsafe.sh "$U" >/dev/null 2>&1 || true
-    else
-      log "jwmrc OK"
-    fi
+  [[ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]] || return 0
+  # No stamp yet: a full check is ~10s and blows this deadline. desktop-pre
+  # runs the unbounded check before X and writes the stamp.
+  if [[ ! -f /var/lib/ps4/jwmrc-ok.stamp && ! -f "$HDD/ps4-jwmrc-ok.stamp" ]]; then
+    log "jwmrc not stamped — desktop-pre validates before X"
+    return 0
   fi
+  if /usr/local/sbin/ps4-jwmrc-failsafe.sh check "$U" >/dev/null 2>&1; then
+    log "jwmrc OK"
+    return 0
+  fi
+  local left
+  left=$(time_left)
+  [[ "$left" -ge 3 ]] || { log "jwmrc BAD — defer restore (budget ${left}s)"; return 0; }
+  log "jwmrc BAD → failsafe restore"
+  timeout "$left" /usr/local/sbin/ps4-jwmrc-failsafe.sh "$U" >/dev/null 2>&1 || true
 }
 
 # After X/jwm: restart missing applets (bounded leftover budget)
@@ -272,9 +317,16 @@ cmd_check() {
 
 cmd_boot() {
   log "START deadline=${DEADLINE_S}s"
+  if ui_stamp_matches; then
+    log "SKIP unchanged (stamp)"
+    return 0
+  fi
   heal_helpers
   heal_jwmrc
   heal_live_applets
+  if ! expired; then
+    ui_stamp_write
+  fi
   log "DONE elapsed=$((SECONDS - STARTED))s"
 }
 

@@ -350,6 +350,17 @@ schedule_e2fsck_if_needed() {
     mkdir -p /data/linux/boot 2>/dev/null || true
     echo "scheduled $(date -Is 2>/dev/null || date)" >/data/linux/boot/ps4-arch-e2fsck-force 2>/dev/null || true
     # Leave DONE/SKIP — e2fsck FORCE path clears them when it actually runs
+  elif dmesg 2>/dev/null | grep -qE 'Buffer I/O error on dev(ice)? loop0|I/O error 10 writing to inode'; then
+    # Physical sda sector EIO. A full e2fsck of Arch.img cannot remap a dead
+    # sector and would add minutes to the next boot. Record it; do not FORCE.
+    echo "-- Arch.img sector EIO — record only, no boot e2fsck"
+    _io=$(dmesg 2>/dev/null | grep -E 'I/O error, dev sda|I/O error 10 writing to inode' | tail -n 5 || true)
+    if [[ -n "${_io:-}" ]]; then
+      printf '%s\n' "$_io" >/ps4hdd/system/boot/ps4-arch-io-bad-sector
+      mkdir -p /data/linux/boot 2>/dev/null || true
+      cp -f /ps4hdd/system/boot/ps4-arch-io-bad-sector /data/linux/boot/ps4-arch-io-bad-sector 2>/dev/null || true
+    fi
+    unset _io
   else
     echo "-- no EXT[24]-fs error in dmesg — skip force e2fsck"
   fi

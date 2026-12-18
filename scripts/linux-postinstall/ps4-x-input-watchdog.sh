@@ -174,6 +174,15 @@ while true; do
     sleep 5
     continue
   fi
+  # Same false kill as desktop-ensure: a 4s xset timeout while load is huge
+  # means the probe never ran, not that the GPU wedged. Do not reset X or reboot.
+  _load=$(awk '{print $1+0}' /proc/loadavg 2>/dev/null || echo 0)
+  if awk "BEGIN{exit !($_load >= 8)}" && ! dmesg 2>/dev/null | tail -n 40 | grep -q 'amdgpu_job_timedout'; then
+    log "xset slow under load ${_load} — not a hang, leave X up"
+    FAIL=0
+    sleep 8
+    continue
+  fi
   FAIL=$((FAIL + 1))
   log "xset fail count=$FAIL (Xorg present)"
   # 3 strikes ≈ ~15s of dead X while processes claim desktop is up

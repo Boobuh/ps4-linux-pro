@@ -81,9 +81,19 @@ for _hf in \
   ps4-ui-boot-heal.sh \
   ps4-boot-failsafe.sh ps4-desktop-ensure.sh
 do
+  # Prefer the newer readable copy. /ps4hdd can return EIO on new dirents
+  # while /data/linux/boot still accepts the upload (2026-12-18).
   _src=
-  [ -f "/data/linux/boot/$_hf" ] && _src="/data/linux/boot/$_hf"
-  [ -f "$HDD/$_hf" ] && _src="$HDD/$_hf"
+  _hdd="$HDD/$_hf"
+  _data="/data/linux/boot/$_hf"
+  if [ -f "$_hdd" ] && [ -r "$_hdd" ]; then
+    _src=$_hdd
+  fi
+  if [ -f "$_data" ] && [ -r "$_data" ]; then
+    if [ -z "$_src" ] || [ "$_data" -nt "$_src" ]; then
+      _src=$_data
+    fi
+  fi
   [ -n "$_src" ] || continue
   case "$_hf" in
   *.service)
@@ -96,7 +106,7 @@ do
     ;;
   esac
 done
-unset _hf _src
+unset _hf _src _hdd _data
 # NEVER-AGAIN: umask 000 made unit files 666/777 → systemd console spam
 chmod 644 /etc/systemd/system/ps4-*.service /etc/systemd/system/ps4-*.timer 2>/dev/null || true
 # Boot-speed: never timeout 15 × N on the critical path (was ~52s).
@@ -107,6 +117,44 @@ sctl() { systemctl "$@" 2>/dev/null || true; }
 # 16s+ on blame — mask wait-online (SSH-safe; does not stop NM)
 sctl disable NetworkManager-wait-online.service
 sctl mask NetworkManager-wait-online.service
+
+# Boot-speed: this unit is Before=desktop-prep and used to block ~18s.
+# The one check before X is later in this script. Stamp skips it when unchanged.
+if [[ -L /etc/systemd/system/multi-user.target.wants/ps4-jwmrc-failsafe.service ]]; then
+  sctl disable ps4-jwmrc-failsafe.service
+  rm -f /etc/systemd/system/multi-user.target.wants/ps4-jwmrc-failsafe.service
+fi
+
+# Docker stays running if it is already up. Next boot starts it from the
+# graphical timer so it does not compete with desktop-prep for the disk.
+_timer_src=
+_hdd_timer=$HDD/ps4-docker-after-desktop.timer
+_data_timer=/data/linux/boot/ps4-docker-after-desktop.timer
+if [ -f "$_hdd_timer" ] && [ -r "$_hdd_timer" ]; then
+  _timer_src=$_hdd_timer
+fi
+if [ -f "$_data_timer" ] && [ -r "$_data_timer" ]; then
+  if [ -z "$_timer_src" ] || [ "$_data_timer" -nt "$_timer_src" ]; then
+    _timer_src=$_data_timer
+  fi
+fi
+_timer_dst=/etc/systemd/system/ps4-docker-after-desktop.timer
+if [ -n "$_timer_src" ] && [ -f "$_timer_src" ]; then
+  if ! cmp -s "$_timer_src" "$_timer_dst" 2>/dev/null; then
+    cp -f "$_timer_src" "$_timer_dst" 2>/dev/null || true
+    chmod 644 "$_timer_dst" 2>/dev/null || true
+    sctl daemon-reload
+  fi
+fi
+if [ -f "$_timer_dst" ]; then
+  if [[ ! -L /etc/systemd/system/graphical.target.wants/ps4-docker-after-desktop.timer ]]; then
+    sctl enable ps4-docker-after-desktop.timer
+  fi
+  if [[ -L /etc/systemd/system/multi-user.target.wants/docker.service ]]; then
+    sctl disable docker.service
+  fi
+fi
+unset _timer_src _timer_dst _hdd_timer _data_timer
 
 # NEVER-AGAIN 2026-12-16: systemctl mask getty@tty* persists across reboot.
 # If desktop-launch then fails (I/O / VT), boot lands on kernel logs with no X and no login.

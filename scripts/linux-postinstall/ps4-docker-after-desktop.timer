@@ -1,0 +1,10 @@
+[Unit]
+Description=Start Docker after the desktop is up
+
+[Timer]
+OnActiveSec=5s
+AccuracySec=1s
+Unit=docker.service
+
+[Install]
+WantedBy=graphical.target

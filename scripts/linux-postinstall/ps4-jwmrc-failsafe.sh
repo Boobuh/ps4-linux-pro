@@ -187,6 +187,42 @@ is_good_tray_conf() {
   return 0
 }
 
+# Boot-speed: a full python pass is ~10s on this disk and used to run three
+# times before X (systemd unit + ui-heal + desktop-pre). mtime+size of the
+# three jwmrcs and tray.conf is enough to skip when nothing changed.
+JWM_STAMP=/var/lib/ps4/jwmrc-ok.stamp
+JWM_STAMP_HDD=$HDD/ps4-jwmrc-ok.stamp
+
+jwmrc_fingerprint() {
+  local f mt sz
+  for f in "$H/.jwmrc" "$H/.jwmrc-en_US" "$H/.jwmrc-uk_UA" "$TRAY_CONF_LIVE"; do
+    [[ -f "$f" ]] || return 1
+    mt=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) || return 1
+    sz=$(stat -c %s "$f" 2>/dev/null || stat -f %z "$f" 2>/dev/null) || return 1
+    printf '%s|%s|%s\n' "$f" "$mt" "$sz"
+  done
+}
+
+jwmrc_stamp_matches() {
+  local cur stamp
+  cur=$(jwmrc_fingerprint) || return 1
+  [[ -n "$cur" ]] || return 1
+  for stamp in "$JWM_STAMP" "$JWM_STAMP_HDD"; do
+    [[ -f "$stamp" ]] || continue
+    [[ "$(cat "$stamp" 2>/dev/null)" == "$cur" ]] && return 0
+  done
+  return 1
+}
+
+jwmrc_stamp_write() {
+  local cur
+  cur=$(jwmrc_fingerprint) || return 0
+  [[ -n "$cur" ]] || return 0
+  mkdir -p /var/lib/ps4 2>/dev/null || true
+  printf '%s\n' "$cur" >"$JWM_STAMP" 2>/dev/null || true
+  printf '%s\n' "$cur" >"$JWM_STAMP_HDD" 2>/dev/null || true
+}
+
 describe_start_menu() {
   local f=$1
   python3 - "$f" <<'PY'
@@ -511,6 +547,10 @@ heal_locale_jwmrcs_from_main() { heal_jwmrcs_from_any_good; }
 
 cmd_check() {
   local bad=0 f
+  if jwmrc_stamp_matches; then
+    log "OK unchanged (stamp)"
+    return 0
+  fi
   for f in "$H/.jwmrc" "$H"/.jwmrc-en_US "$H"/.jwmrc-uk_UA; do
     [[ -e "$f" ]] || continue
     if is_good_jwmrc "$f"; then
@@ -527,6 +567,7 @@ cmd_check() {
     bad=1
   fi
   write_status >/dev/null || true
+  [[ "$bad" -eq 0 ]] && jwmrc_stamp_write
   return "$bad"
 }
 
@@ -586,20 +627,18 @@ jwmrc_guard_after() {
 EOF
   chmod 755 /usr/local/sbin/ps4-jwmrc-safe-sed.sh
 
+  # Not WantedBy=multi-user and not Before=desktop-prep. That unit blocked
+  # prep for ~18s; desktop-pre runs the one check before X.
   cat >/etc/systemd/system/ps4-jwmrc-failsafe.service <<'EOF'
 [Unit]
-Description=PS4 JWM start-menu failsafe (before desktop)
+Description=PS4 JWM start-menu failsafe (manual; not on the boot critical path)
 DefaultDependencies=no
 After=local-fs.target
-Before=ps4-desktop-prep.service getty@tty1.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/ps4-jwmrc-failsafe.sh psxita
 RemainAfterExit=yes
-
-[Install]
-WantedBy=multi-user.target
 EOF
 
   cat >/etc/systemd/system/ps4-jwmrc-failsafe-after-prep.service <<'EOF'
@@ -615,7 +654,8 @@ RemainAfterExit=yes
 EOF
 
   systemctl daemon-reload
-  systemctl enable ps4-jwmrc-failsafe.service 2>/dev/null || true
+  systemctl disable ps4-jwmrc-failsafe.service 2>/dev/null || true
+  rm -f /etc/systemd/system/multi-user.target.wants/ps4-jwmrc-failsafe.service 2>/dev/null || true
   systemctl disable ps4-jwmrc-failsafe-after-prep.service 2>/dev/null || true
   rm -f /etc/systemd/system/multi-user.target.wants/ps4-jwmrc-failsafe-after-prep.service 2>/dev/null || true
 
@@ -634,6 +674,10 @@ case "$CMD" in
   status) write_status ;;
   snapshot) snapshot_good; write_status >/dev/null || true ;;
   *)
+    if jwmrc_stamp_matches; then
+      log "OK unchanged (stamp)"
+      exit 0
+    fi
     if ! cmd_check; then
       # Prefer cheap copy from any good profile (main or locale) — no RESTORE/reload
       if heal_jwmrcs_from_any_good && cmd_check; then

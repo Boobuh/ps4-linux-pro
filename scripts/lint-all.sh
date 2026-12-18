@@ -46,6 +46,8 @@ for c in \
   check-desktop-refresh-no-move.sh \
   check-xorg-no-llvm-preload.sh \
   check-x-input-watchdog-no-boot-reboot.sh \
+  check-boot-speed-skip.sh \
+  check-kb-tray-restart-policy.sh \
   run-cpp-unit-tests.sh \
   check-no-blind-mkdir.sh \
   check-no-bare-sysrq.sh \

@@ -154,12 +154,26 @@ ensure_language_tray() {
   fi
 }
 
+# Load is high and the disk is slow: xset's 4s budget expires before it runs.
+# That is not a wedged GPU. Killing X here flips HDMI back to the boot log and
+# the timer relaunches X, which fails the probe again (the loop the user sees).
+machine_overloaded() {
+  awk '{exit !($1+0 >= 8)}' /proc/loadavg 2>/dev/null
+}
+gfx_hang_now() {
+  dmesg 2>/dev/null | tail -n 40 | grep -q 'amdgpu_job_timedout'
+}
+
 # Wedged X (procs up, input dead): kill heavy wine first, then fall through to reset.
 # NEVER-AGAIN (2026-12-18): DO NOT call `ps4-x-input-watchdog.sh check` here while we
 # hold /run/ps4-desktop-ensure.lock — watchdog recursively invoked ps4-desktop-ensure.sh,
 # hit flock deadlock ("another ensure in progress — skip"), and triggered `systemctl reboot`
 # right in the middle of boot! Kill Wine inline and let THIS script reset X/WM below.
 if pgrep -x Xorg >/dev/null 2>&1 && [ -S /tmp/.X11-unix/X0 ] && ! x_responsive; then
+  if machine_overloaded && ! gfx_hang_now; then
+    step "X probe slow under load $(awk '{print $1}' /proc/loadavg 2>/dev/null) — leave X up"
+    exit 0
+  fi
   step "Xorg present but unresponsive — killing heavy Wine (inline) and resetting X"
   ps -eo pid=,comm= 2>/dev/null | while read -r pid comm; do
     case "$comm" in
