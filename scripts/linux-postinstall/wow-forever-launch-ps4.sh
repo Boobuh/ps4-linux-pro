@@ -33,6 +33,16 @@ export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u "$U" 2>/dev/null ||
 
 # CRITICAL: strip BN soft-GL / disable-vulkan overrides
 unset LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER MESA_GL_VERSION_OVERRIDE MESA_GLSL_VERSION_OVERRIDE
+# Prefer sidecar patched Mesa (hang mitigations) when present — never for Xorg.
+MESA_PS4="${MESA_PS4_PREFIX:-/opt/mesa-ps4-patched}"
+if [[ -f "$MESA_PS4/lib/libvulkan_radeon.so" ]]; then
+  export LD_LIBRARY_PATH="$MESA_PS4/lib:${LD_LIBRARY_PATH:-}"
+  export LIBGL_DRIVERS_PATH="${LIBGL_DRIVERS_PATH:-$MESA_PS4/lib/dri}"
+  if [[ -f "$MESA_PS4/share/vulkan/icd.d/radeon_icd.x86_64.json" ]]; then
+    export VK_ICD_FILENAMES="$MESA_PS4/share/vulkan/icd.d/radeon_icd.x86_64.json"
+  fi
+  echo "mesa-sidecar=$MESA_PS4"
+fi
 # Prefer RADV ICD over llvmpipe
 export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/radeon_icd.x86_64.json}"
 export DXVK_HUD="${DXVK_HUD:-fps}"

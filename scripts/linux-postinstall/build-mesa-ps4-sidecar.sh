@@ -63,41 +63,44 @@ marker = "/* PS4_LINUX_PRO: no compute IB chain */"
 if marker in text:
     print("radv_amdgpu_cs.c already patched")
 else:
-    old = "   if (cs->ws->use_ib_bos) {\n      cs->ib_buffer ="
-    new = f"""   {marker}
-   bool use_ib_bos = cs->ws->use_ib_bos;
+    # Per-CS flag so grow/finalize match create (do not mutate shared winsys).
+    if "bool use_ib_bos;" not in text:
+        text = text.replace(
+            "   bool is_chained;\n",
+            "   bool is_chained;\n   bool use_ib_bos; /* PS4: may differ from ws for compute */\n",
+            1,
+        )
+    old = "   cs->ws = radv_amdgpu_winsys(ws);\n   radv_amdgpu_init_cs(cs, ring_type);\n\n   if (cs->ws->use_ib_bos) {"
+    new = f"""   cs->ws = radv_amdgpu_winsys(ws);
+   radv_amdgpu_init_cs(cs, ring_type);
+
+   {marker}
+   cs->use_ib_bos = cs->ws->use_ib_bos;
    {{
       const uint32_t pci = cs->ws->info.pci_id;
       if (pci >= 0x9920u && pci <= 0x9924u && cs->hw_ip == AMDGPU_HW_IP_COMPUTE)
-         use_ib_bos = false; /* MEC hangs on chained compute IBs (rtyker F-C1) */
+         cs->use_ib_bos = false; /* MEC hangs on chained compute IBs (rtyker F-C1) */
    }}
-   if (use_ib_bos) {{
-      cs->ib_buffer ="""
+   if (cs->use_ib_bos) {{"""
     if old not in text:
-        raise SystemExit("create() use_ib_bos pattern missing — wrong Mesa version")
+        raise SystemExit("create() pattern missing — wrong Mesa version")
     text = text.replace(old, new, 1)
-    # Grow path: never emit CHAIN on PS4 compute
-    chain = "   radeon_emit(&cs->base, S_3F2_CHAIN(1) | S_3F2_VALID(1));"
-    chain_new = """   /* PS4_LINUX_PRO: skip chain on compute */
-   {
-      const uint32_t pci = cs->ws->info.pci_id;
-      if (pci >= 0x9920u && pci <= 0x9924u && cs->hw_ip == AMDGPU_HW_IP_COMPUTE)
-         radeon_emit(&cs->base, S_3F2_VALID(1));
-      else
-         radeon_emit(&cs->base, S_3F2_CHAIN(1) | S_3F2_VALID(1));
-   }"""
-    if chain not in text:
-        print("WARN: S_3F2_CHAIN site missing")
-    else:
-        text = text.replace(chain, chain_new, 1)
+    # Prefer per-CS flag everywhere in this file
+    text = text.replace("cs->ws->use_ib_bos", "cs->use_ib_bos")
+    # fix the assignment line we just wrote (would have become cs->use_ib_bos = cs->use_ib_bos)
+    text = text.replace(
+        "   cs->use_ib_bos = cs->use_ib_bos;",
+        "   cs->use_ib_bos = cs->ws->use_ib_bos;",
+        1,
+    )
     cs.write_text(text)
-    print("patched radv_amdgpu_cs.c")
+    print("patched radv_amdgpu_cs.c (per-CS use_ib_bos, PS4 compute off)")
 print("HiZ/CMASK: wow launcher keeps RADV_DEBUG=nohiz,nodcc,nongg")
 PY
 
 BUILD_DIR="$BUILD_ROOT/build"
 rm -rf "$BUILD_DIR"
-echo "=== meson setup ($LLVM_OPT) ==="
+echo "=== meson setup (llvm disabled — ACO + system llvm-libs) ==="
 meson setup "$BUILD_DIR" \
   --prefix="$PREFIX" \
   -Dgallium-drivers=radeonsi \
@@ -109,22 +112,9 @@ meson setup "$BUILD_DIR" \
   -Degl=enabled \
   -Dgbm=enabled \
   -Dllvm=disabled \
-  -Dshared-llvm=disabled \
   -Dvalgrind=disabled \
   -Dbuildtype=release \
-  -Db_ndebug=true \
-  $LLVM_OPT 2>/dev/null || \
-meson setup "$BUILD_DIR" \
-  --prefix="$PREFIX" \
-  -Dgallium-drivers=radeonsi \
-  -Dvulkan-drivers=amd \
-  -Dplatforms=x11 \
-  -Dglx=dri \
-  -Degl=enabled \
-  -Dgbm=enabled \
-  -Dllvm=disabled \
-  -Dvalgrind=disabled \
-  -Dbuildtype=release
+  -Db_ndebug=true
 
 echo "=== ninja -j$JOBS (long) ==="
 ninja -C "$BUILD_DIR" -j"$JOBS"
