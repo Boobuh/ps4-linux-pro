@@ -74,7 +74,45 @@ else
   }
 fi
 step "begin $(date -Is 2>/dev/null || date)"
-# Pull newest boot-speed helpers from HDD/FTP before anything else
+
+# Fail-open background page-cache prefetch (POSIX_FADV_WILLNEED) for Xorg/jwm/pcmanfm.
+# Never blocks boot, never writes to disk, exits 0 silently if anything is missing.
+ps4_boot_prefetch_bg() {
+  command -v python3 >/dev/null 2>&1 || return 0
+  (
+    python3 - <<'PY' 2>/dev/null || true
+import os
+paths = [
+    "/usr/lib/Xorg",
+    "/usr/bin/jwm",
+    "/usr/bin/pcmanfm",
+    "/usr/local/bin/ps4-kb-tray-applet.py",
+    "/usr/local/bin/ps4-tray-clock.py",
+    "/home/psxita/.jwmrc",
+    "/home/psxita/.icons/jwm/wallpsxita.png",
+]
+fadv = getattr(os, "posix_fadvise", None)
+willneed = getattr(os, "POSIX_FADV_WILLNEED", None)
+if fadv is None or willneed is None:
+    raise SystemExit(0)
+for p in paths:
+    try:
+        fd = os.open(p, os.O_RDONLY)
+        try:
+            sz = os.fstat(fd).st_size
+            if sz > 0:
+                fadv(fd, 0, min(sz, 32 * 1024 * 1024), willneed)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+PY
+  ) </dev/null >/dev/null 2>&1 &
+  disown $! 2>/dev/null || true
+}
+ps4_boot_prefetch_bg
+
+# Pull newest boot-speed helpers from HDD/FTP before anything else (skip write when identical)
 for _hf in \
   ps4-desktop-pre.sh ps4-desktop-polish.sh ps4-desktop-polish.service \
   ps4-desktop-prep.service heal-boot-warnings-ps4.sh ps4-jwmrc-failsafe.sh \
@@ -98,16 +136,22 @@ do
   [ -n "$_src" ] || continue
   case "$_hf" in
   *.service)
-    cp -f "$_src" "/etc/systemd/system/$_hf" 2>/dev/null || true
-    chmod 644 "/etc/systemd/system/$_hf" 2>/dev/null || true
+    _dst="/etc/systemd/system/$_hf"
+    if ! cmp -s "$_src" "$_dst" 2>/dev/null; then
+      cp -f "$_src" "$_dst" 2>/dev/null || true
+      chmod 644 "$_dst" 2>/dev/null || true
+    fi
     ;;
   *)
-    cp -f "$_src" "/usr/local/sbin/$_hf" 2>/dev/null || true
-    chmod 755 "/usr/local/sbin/$_hf" 2>/dev/null || true
+    _dst="/usr/local/sbin/$_hf"
+    if ! cmp -s "$_src" "$_dst" 2>/dev/null; then
+      cp -f "$_src" "$_dst" 2>/dev/null || true
+      chmod 755 "$_dst" 2>/dev/null || true
+    fi
     ;;
   esac
 done
-unset _hf _src _hdd _data
+unset _hf _src _dst _hdd _data
 # NEVER-AGAIN: umask 000 made unit files 666/777 → systemd console spam
 chmod 644 /etc/systemd/system/ps4-*.service /etc/systemd/system/ps4-*.timer 2>/dev/null || true
 # Boot-speed: never timeout 15 × N on the critical path (was ~52s).
@@ -115,9 +159,9 @@ sctl() { systemctl "$@" 2>/dev/null || true; }
 # File-level speedups (skip systemctl when already done)
 [[ -L /etc/systemd/system/ntpdate.service ]] \
   || { sctl disable ntpdate.service; sctl mask ntpdate.service; }
-# 16s+ on blame — mask wait-online (SSH-safe; does not stop NM)
-sctl disable NetworkManager-wait-online.service
-sctl mask NetworkManager-wait-online.service
+# 16s+ on blame — mask wait-online (SSH-safe; does not stop NM); skip D-Bus call when already masked
+[[ "$(readlink /etc/systemd/system/NetworkManager-wait-online.service 2>/dev/null || true)" == "/dev/null" ]] \
+  || { sctl disable NetworkManager-wait-online.service; sctl mask NetworkManager-wait-online.service; }
 
 # Boot-speed: this unit is Before=desktop-prep and used to block ~18s.
 # The one check before X is later in this script. Stamp skips it when unchanged.
@@ -220,16 +264,37 @@ ln -sf /dev/null /etc/systemd/system/ps4-startx.service 2>/dev/null || true
 rm -f /etc/systemd/system/multi-user.target.wants/ps4-startx.service 2>/dev/null || true
 rm -f /etc/systemd/system/getty@tty1.service 2>/dev/null || true
 
-# Full permissions + xserverrc
-if [ -x /usr/local/sbin/ps4-fix-permissions.sh ]; then
-  /usr/local/sbin/ps4-fix-permissions.sh psxita || true
-elif [ -x "$HDD/ps4-fix-permissions.sh" ]; then
-  bash "$HDD/ps4-fix-permissions.sh" psxita || true
-elif [ -x /usr/local/sbin/ps4-fix-xorg-wrap-devnull.sh ]; then
-  /usr/local/sbin/ps4-fix-xorg-wrap-devnull.sh psxita || true
-elif [ -x "$HDD/ps4-fix-xorg-wrap-devnull.sh" ]; then
-  bash "$HDD/ps4-fix-xorg-wrap-devnull.sh" psxita || true
+# Full permissions + xserverrc (fail-open stamp: skip when script + Xwrapper + sudoers unchanged)
+_PERMS_STAMP=/var/cache/ps4/perms-ok.stamp
+_perms_fp() {
+  local f mt sz
+  for f in /usr/local/sbin/ps4-fix-permissions.sh /etc/X11/Xwrapper.config /etc/sudoers.d/psxita-nopasswd; do
+    [ -f "$f" ] || return 1
+    mt=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) || return 1
+    sz=$(stat -c %s "$f" 2>/dev/null || stat -f %z "$f" 2>/dev/null) || return 1
+    printf '%s|%s|%s\n' "$f" "$mt" "$sz"
+  done
+}
+_perms_cur=$(_perms_fp 2>/dev/null || true)
+if [ -n "$_perms_cur" ] && [ -f "$_PERMS_STAMP" ] && [ "$(cat "$_PERMS_STAMP" 2>/dev/null || true)" = "$_perms_cur" ]; then
+  step "skip ps4-fix-permissions (cache stamp ok)"
+else
+  if [ -x /usr/local/sbin/ps4-fix-permissions.sh ]; then
+    /usr/local/sbin/ps4-fix-permissions.sh psxita || true
+  elif [ -x "$HDD/ps4-fix-permissions.sh" ]; then
+    bash "$HDD/ps4-fix-permissions.sh" psxita || true
+  elif [ -x /usr/local/sbin/ps4-fix-xorg-wrap-devnull.sh ]; then
+    /usr/local/sbin/ps4-fix-xorg-wrap-devnull.sh psxita || true
+  elif [ -x "$HDD/ps4-fix-xorg-wrap-devnull.sh" ]; then
+    bash "$HDD/ps4-fix-xorg-wrap-devnull.sh" psxita || true
+  fi
+  _perms_cur=$(_perms_fp 2>/dev/null || true)
+  if [ -n "$_perms_cur" ]; then
+    mkdir -p /var/cache/ps4 2>/dev/null || true
+    printf '%s\n' "$_perms_cur" >"$_PERMS_STAMP" 2>/dev/null || true
+  fi
 fi
+unset _PERMS_STAMP _perms_cur
 [ -x /usr/local/sbin/ps4-xorg-log-prep.sh ] && /usr/local/sbin/ps4-xorg-log-prep.sh || true
 
 XBIN=/usr/lib/Xorg
@@ -242,40 +307,29 @@ done
 [ -n "$XBIN" ] && [ ! -e /usr/lib/Xorg ] && ln -sf "$XBIN" /usr/lib/Xorg 2>/dev/null || true
 step "xbin=$XBIN"
 
-# Install helpers
+# Install startx-once helper only if changed (desktop-launch already synced via newer-copy loop above)
 step "install helpers"
-for src in \
-  "$HDD/ps4-desktop-launch.sh" \
-  /usr/local/sbin/ps4-desktop-launch.sh \
-  "$HDD/ps4-startx-once.sh" \
-  /usr/local/sbin/ps4-startx-once.sh
- do
+for src in "$HDD/ps4-startx-once.sh" /usr/local/sbin/ps4-startx-once.sh; do
   [ -f "$src" ] || continue
-  case "$src" in
-    *desktop-launch*)
-      cp -f "$src" /usr/local/sbin/ps4-desktop-launch.sh
-      chmod 755 /usr/local/sbin/ps4-desktop-launch.sh
-      ;;
-    *startx-once*)
-      cp -f "$src" /home/psxita/.ps4-startx-once
-      chmod 755 /home/psxita/.ps4-startx-once
-      chown psxita:psxita /home/psxita/.ps4-startx-once
-      ;;
-  esac
+  if ! cmp -s "$src" /home/psxita/.ps4-startx-once 2>/dev/null; then
+    cp -f "$src" /home/psxita/.ps4-startx-once
+    chmod 755 /home/psxita/.ps4-startx-once
+    chown psxita:psxita /home/psxita/.ps4-startx-once
+  fi
 done
-# Prefer HDD launch script if present
-[ -f "$HDD/ps4-desktop-launch.sh" ] && cp -f "$HDD/ps4-desktop-launch.sh" /usr/local/sbin/ps4-desktop-launch.sh && chmod 755 /usr/local/sbin/ps4-desktop-launch.sh
 
 step "profile hooks (no bare exec startx)"
-for pf in /home/psxita/.bash_profile /home/psxita/.profile; do
-  cat >"$pf" <<'P'
-# PS4: never bare exec startx (getty start-limit / black HDMI 2026-12-16)
+_PROF_WANT='# PS4: never bare exec startx (getty start-limit / black HDMI 2026-12-16)
 [[ -f ~/.bashrc ]] && . ~/.bashrc
 # Desktop is launched by ps4-desktop-launch.sh (root X + jwm). Profile is fallback only.
-[[ -f ~/.ps4-startx-once ]] && source ~/.ps4-startx-once
-P
-  chown psxita:psxita "$pf" 2>/dev/null || true
+[[ -f ~/.ps4-startx-once ]] && source ~/.ps4-startx-once'
+for pf in /home/psxita/.bash_profile /home/psxita/.profile; do
+  if [ ! -f "$pf" ] || [ "$(cat "$pf" 2>/dev/null || true)" != "$_PROF_WANT" ]; then
+    printf '%s\n' "$_PROF_WANT" >"$pf"
+    chown psxita:psxita "$pf" 2>/dev/null || true
+  fi
 done
+unset _PROF_WANT
 
 reclaim_fbcon
 step "fbcon reclaim (frame buffer only)"
@@ -343,12 +397,16 @@ fi
 # --- FAST PATH: xinitrc + launch; polish async (boot-speed 2026-12-18) ---
 step "xinitrc early (jwm)"
 if [ -f "$HDD/ps4-want-mate" ] && [ -x /usr/bin/mate-session ]; then
-  printf '%s\n' '#!/bin/sh' 'exec mate-session >/tmp/mate-session.log 2>&1' >/home/psxita/.xinitrc
+  _XINIT_WANT=$'#!/bin/sh\nexec mate-session >/tmp/mate-session.log 2>&1'
 else
-  printf '%s\n' '#!/bin/sh' 'exec jwm >/tmp/jwm-session.log 2>&1' >/home/psxita/.xinitrc
+  _XINIT_WANT=$'#!/bin/sh\nexec jwm >/tmp/jwm-session.log 2>&1'
 fi
-chmod 755 /home/psxita/.xinitrc
-chown psxita:psxita /home/psxita/.xinitrc
+if [ ! -f /home/psxita/.xinitrc ] || [ "$(cat /home/psxita/.xinitrc 2>/dev/null || true)" != "$_XINIT_WANT" ]; then
+  printf '%s\n' "$_XINIT_WANT" >/home/psxita/.xinitrc
+  chmod 755 /home/psxita/.xinitrc
+  chown psxita:psxita /home/psxita/.xinitrc
+fi
+unset _XINIT_WANT
 
 step "launch desktop EARLY (root X + jwm)"
 # Launch/jwmrc self-log via logger — never >> SoT (bare OK/state=/tool stderr)

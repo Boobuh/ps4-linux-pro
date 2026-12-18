@@ -1150,9 +1150,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-pre.sh": {
-    "mtime": 1797595510.7642457,
-    "seen": 1797595530.561153,
-    "ast_hash": "0559f24d5de5574802aa8bf970ca277a",
+    "mtime": 1797596078.564316,
+    "seen": 1797596097.7484381,
+    "ast_hash": "76e1b133e27af2c5fe709b13d690689f",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-start.sh": {
@@ -2842,9 +2842,9 @@
     "semantic_hash": ""
   },
   "scripts/check-boot-speed-skip.sh": {
-    "mtime": 1797590933.5682843,
-    "seen": 1797591401.7957602,
-    "ast_hash": "1fb399901e2c4a4edf9b4319f296f3c5",
+    "mtime": 1797596085.816935,
+    "seen": 1797596097.7483048,
+    "ast_hash": "fa75d4de04b0078d7326fe51cd3ffa8c",
     "semantic_hash": ""
   },
   "scripts/check-kb-tray-restart-policy.sh": {

@@ -75,6 +75,14 @@ fi
 ' bash "$tmp/home" "$tmp/tray.conf" "$tmp/hdd" "$tmp/stamp" "$tmp/hdd/stamp" "$funcs" \
   || bad "jwmrc stamp did not track mtime"
 
+# desktop-pre fail-open caches & skips (no wasted writes / D-Bus calls on unchanged boot)
+grep -q 'ps4_boot_prefetch_bg' "$PRE" || bad "desktop-pre missing background POSIX_FADV_WILLNEED prefetch"
+grep -q 'POSIX_FADV_WILLNEED' "$PRE" || bad "desktop-pre prefetch missing POSIX_FADV_WILLNEED"
+grep -q 'readlink /etc/systemd/system/NetworkManager-wait-online.service' "$PRE" || bad "desktop-pre still runs unconditional systemctl mask wait-online"
+grep -q '_PERMS_STAMP=/var/cache/ps4/perms-ok.stamp' "$PRE" || bad "desktop-pre missing fail-open perms cache stamp"
+grep -q 'cmp -s "\$_src" "\$_dst"' "$PRE" || bad "desktop-pre helper sync still copies unchanged files every boot"
+grep -q '\[ -f "\$HDD/ps4-desktop-launch.sh" \] && cp -f' "$PRE" && bad "desktop-pre still clobbers newer /data/linux/boot/ps4-desktop-launch.sh"
+
 if ((fail)); then
   echo "FAIL check-boot-speed-skip"
   exit 1
