@@ -42,13 +42,21 @@ mount -o remount,rw,errors=continue / 2>/dev/null || true
 [[ -d "$HDD_BOOT" ]] || HDD_BOOT=$DATA_BOOT
 HEALTH="$HDD_BOOT/ps4-boot-health"
 
-# LOGGER-ONLY: stamp SoT (stdout/journal may still see sudo lines)
+# LOGGER-ONLY: SoT via ps4_boot_log / emitter — never echo >>ps4-boot.log
 _fs_blog() {
+  if ! command -v ps4_boot_log >/dev/null 2>&1; then
+    # shellcheck disable=SC1091
+    . /usr/local/lib/ps4-boot-paths.sh 2>/dev/null || . /bin/ps4-boot-paths.sh 2>/dev/null || true
+  fi
   if command -v ps4_boot_log >/dev/null 2>&1; then
     ps4_boot_log failsafe "$*"
-  else
-    echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [failsafe] $*" >>"$HDD_BOOT/ps4-boot.log" 2>/dev/null || true
+    return 0
   fi
+  for _b in /usr/local/sbin/ps4-boot-log.sh /bin/ps4-boot-log.sh "$HDD_BOOT/ps4-boot-log.sh"; do
+    [ -x "$_b" ] || continue
+    PS4_BLOG_STAGE=failsafe PS4_BLOG_FORCE=1 "$_b" info "$*" >/dev/null 2>&1 || true
+    return 0
+  done
 }
 
 # Sticky last-good: NEVER overwritten by BOOTING (survives missing prev after switch_root).
@@ -106,18 +114,16 @@ health_set() {
 }
 
 snapshot_list() {
+  # NEVER restore live SoT scripts/units from LKG — Mac/heal updates would be
+  # stomped every false-BOOTING repair (Boot I: old failsafe + hush sudo returned).
   cat <<'EOF'
 /etc/fstab
 /etc/X11/xorg.conf.d
 /home/psxita/.xinitrc
 /etc/systemd/system/ps4-zram-swap.service
-/etc/systemd/system/ps4-xorg-log-prep.service
-/etc/systemd/system/ps4-boot-failsafe.service
 /etc/systemd/system/ps4-boot-watchdog.service
 /etc/systemd/system/ps4-early-ssh.service
 /etc/systemd/system/ps4-dual-net.service
-/usr/local/sbin/ps4-xorg-log-prep.sh
-/usr/local/sbin/ps4-boot-failsafe.sh
 /usr/local/sbin/ps4-boot-watchdog-arch.sh
 /usr/local/sbin/ps4-early-ssh.sh
 /usr/local/sbin/enable-dual-net-ps4.sh
@@ -285,11 +291,7 @@ cmd_mark_failed() {
   ps4_ensure_dir /var/lib/ps4-linux-boot
   echo "${1:-boot failed}" >"$NEED_REPAIR_DISK"
   # Persist reason
-  if command -v ps4_boot_log >/dev/null 2>&1; then
-    ps4_boot_log fail "$*"
-  else
-    echo "[$(date -Is 2>/dev/null || date)] [fail] $*" >>"$HDD_BOOT/ps4-boot.log" 2>/dev/null || true
-  fi
+  _fs_blog "FAIL: $*"
   [[ -x /usr/local/sbin/ps4-boot-splash.sh ]] && run_sh /usr/local/sbin/ps4-boot-splash.sh fail "$*" || true
 }
 

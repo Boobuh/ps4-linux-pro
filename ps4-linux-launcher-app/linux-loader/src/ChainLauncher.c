@@ -49,9 +49,10 @@ int main(void) {
   logEbootOnDiskSize();
 
   bootTraceStep("01 load SYSTEM_SERVICE");
+  // Keep PKG splash through LoadExec / in-process menu load — guest App::Run
+  // dismisses it on the first rendered menu frame (no blue "Loading…" flash).
   if (sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SYSTEM_SERVICE) == 0) {
-    (void)sceSystemServiceHideSplashScreen();
-    bootTraceStep("02 splash hidden (early)");
+    bootTraceStep("02 SYSTEM_SERVICE OK (splash held for menu)");
   }
 
   for (int i = 0; kMenuPlainPaths[i] != NULL; i++) {

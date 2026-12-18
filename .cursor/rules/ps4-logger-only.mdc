@@ -1,0 +1,33 @@
+---
+description: Boot/HDMI logs — ONLY unified logger (NEVER-AGAIN)
+alwaysApply: true
+---
+
+# LOGGER-ONLY (NEVER-AGAIN)
+
+Boot logs product + SoT (`/ps4hdd|/data/.../ps4-boot.log`) + HDMI text in `ps4_bootdisp=logs` must go through **one** stack:
+
+| Allowed | API |
+|---------|-----|
+| HDMI + stamp | `ps4-boot-log.sh` → `ps4_blog_*` / `info\|warn\|err\|ok` |
+| SoT append only | `ps4_boot_log <stage> msg` from `ps4-boot-paths.sh` |
+| Initramfs | `_he` / `ps4_blog` / `/bin/ps4-boot-log.sh` (same emitter) |
+
+Docs: `docs/PS4-BOOT-LOGS.md`. Gate: `bash scripts/check-logger-only.sh` (in `lint-all.sh`).
+
+## Forbidden (any new or “temporary” path)
+
+- Direct `>> …/ps4-boot.log` / bare `echo`/`printf` into SoT outside `ps4-boot-log.sh` + `ps4_boot_log`/`ps4_append`
+- Raw HDMI: `echo -ne`/`printf` ANSI `>>>` to `/dev/console`/`tty0`/`tty1`
+- Raising console printk: `kernel.printk = [2-9]…`, `dmesg -n [2-8]`, `printf '[2-9]' >/proc/sys/kernel/printk` in logs mode
+- systemd Manager painting status on console (`ShowStatus=yes`, `log_target=console` for logs bootargs)
+- Using `logger -t` / journal-only as a **stand-in** for Boot SoT or HDMI unified lines
+- Second Welcome / `start-logs` after switch_root (use `continue-logs` only)
+- Failsafe/LKG RESTORE of SoT logger scripts/units that reintroduce sudo or loud printk
+
+## When editing boot/desktop/init scripts
+
+1. Prefer `ps4_boot_log <stage> "…"` (SoT) or `ps4-boot-log.sh info|warn|err` (HDMI+SoT).
+2. Do **not** add an `echo … >>ps4-boot.log` “fallback”.
+3. Keep printk quiet (`1 4 1 7`) once logger owns the glass; never ship `printk=6` drop-ins.
+4. After logger/quiet/hush/sysctl changes: run `check-logger-only.sh`.

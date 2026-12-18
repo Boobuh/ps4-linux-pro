@@ -48,5 +48,12 @@ XRC
 chmod 755 /home/"$U"/.xserverrc
 chown 1000:1000 /home/"$U"/.xserverrc 2>/dev/null || true
 cp -f /home/"$U"/.xserverrc /etc/X11/xinit/xserverrc 2>/dev/null || true
-echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] ps4-priv: fallback-ok" >>/ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
+# LOGGER-ONLY
+# shellcheck disable=SC1091
+. /usr/local/lib/ps4-boot-paths.sh 2>/dev/null || . /bin/ps4-boot-paths.sh 2>/dev/null || true
+if command -v ps4_boot_log >/dev/null 2>&1; then
+  ps4_boot_log desktop "ps4-priv: fallback-ok"
+elif [ -x /usr/local/sbin/ps4-boot-log.sh ]; then
+  PS4_BLOG_STAGE=desktop PS4_BLOG_FORCE=1 /usr/local/sbin/ps4-boot-log.sh info "ps4-priv: fallback-ok" >/dev/null 2>&1 || true
+fi
 exit 0

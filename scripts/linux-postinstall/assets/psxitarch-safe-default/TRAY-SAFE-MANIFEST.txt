@@ -1,9 +1,9 @@
-snapshot=2026-12-18T05:38:55+02:00
-covers=start-menu,tray-sot,tray-icons-fluent,lang-statusicon,gothic-clock-system-locale,start-easter-egg,desktop-items,pcmanfm,libfm,fm-actions-align,fm-actions-refresh-ui,ui-boot-heal
+snapshot=2026-12-18T10:11:21+02:00
+covers=start-menu,tray-sot,tray-icons-fluent,lang-statusicon,apple-sf-clock,apple-sf-pager,start-easter-egg,desktop-items,pcmanfm,libfm,fm-actions-align,fm-actions-refresh-ui,ui-boot-heal
 golden=2026-12-18
-label=golden-desktop-start-tray-datetime
+label=golden-desktop-start-tray-apple-sf
 tray_icons=Segoe Fluent (MIT) via assets/tray + apply-fluent-tray-icons-ps4.sh
-clock=Yeseva One 21 overlay ps4-tray-clock; weekday/month from /etc/locale.conf (lang-config)
+clock=ps4-tray-clock overlay SF Pro Text 17 (tray-clock.conf); pager TrayStyle/PagerStyle=SF Pro Text-12; weekday/month from /etc/locale.conf
 start_egg=ps4-start-easter-egg X11 Map/Unmap PS logo while root menu open
 tray_opacity=1.0
 desktop_sort=none

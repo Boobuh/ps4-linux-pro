@@ -48,25 +48,27 @@ TRAY_CONF_LIVE=/usr/local/share/ps4/ps4-tray.conf
 TRAY_CONF_SAFE=$SAFE_HOME/ps4-tray.conf
 TRAY_CONF_HDD=$HDD/ps4-tray.conf
 
-# Unified LOGGER SoT — never dump bare OK/BAD into ps4-boot.log (callers often >>boot.log).
+# Unified LOGGER SoT — never echo >>ps4-boot.log
 _blog() {
   local msg="$*"
+  if ! command -v ps4_boot_log >/dev/null 2>&1; then
+    # shellcheck source=/dev/null
+    for _p in /usr/local/lib/ps4-boot-paths.sh /bin/ps4-boot-paths.sh "$HDD/ps4-boot-paths.sh"; do
+      [[ -f "$_p" ]] || continue
+      # shellcheck disable=SC1090
+      . "$_p" 2>/dev/null || true
+      break
+    done
+  fi
   if command -v ps4_boot_log >/dev/null 2>&1; then
     ps4_boot_log jwmrc "$msg"
     return 0
   fi
-  # shellcheck source=/dev/null
-  for _p in /usr/local/lib/ps4-boot-paths.sh /bin/ps4-boot-paths.sh "$HDD/ps4-boot-paths.sh"; do
-    [[ -f "$_p" ]] || continue
-    # shellcheck disable=SC1090
-    . "$_p" 2>/dev/null || true
-    break
+  for _b in /usr/local/sbin/ps4-boot-log.sh /bin/ps4-boot-log.sh "$HDD/ps4-boot-log.sh"; do
+    [[ -x "$_b" ]] || continue
+    PS4_BLOG_STAGE=jwmrc PS4_BLOG_FORCE=1 "$_b" info "$msg" >/dev/null 2>&1 || true
+    return 0
   done
-  if command -v ps4_boot_log >/dev/null 2>&1; then
-    ps4_boot_log jwmrc "$msg"
-    return 0
-  fi
-  echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [jwmrc] $msg" >>"$HDD/ps4-boot.log" 2>/dev/null || true
 }
 log() {
   local msg="$*"
@@ -288,7 +290,10 @@ snapshot_good() {
   cp -a "$f" "$SAFE_HOME/.jwmrc-en_US" 2>/dev/null || true
   cp -a "$f" "$SAFE_HOME/.jwmrc-uk_UA" 2>/dev/null || true
   cp -a "$f" "$HDD/jwmrc-safe-default.xml" 2>/dev/null || true
+  cp -a "$f" "$HDD/jwmrc-default.xml" 2>/dev/null || true
   cp -a "$f" /usr/local/share/ps4-linux-pro/jwmrc-safe-default.xml 2>/dev/null || true
+  # Keep share jwmrc-default.xml in lockstep (restore/heal may read either name)
+  cp -a "$f" /usr/local/share/ps4-linux-pro/jwmrc-default.xml 2>/dev/null || true
   # Tray SoT conf
   cp -a "$TRAY_CONF_LIVE" "$TRAY_CONF_SAFE"
   cp -a "$TRAY_CONF_LIVE" "$TRAY_CONF_HDD" 2>/dev/null || true
@@ -300,16 +305,17 @@ snapshot_good() {
   fi
   {
     echo "snapshot=$(date -Is 2>/dev/null || date)"
-    echo "covers=start-menu,tray-sot,lang-statusicon,uk-gothic-clock,tray-opacity-1.0"
-    echo "golden=2026-12-17"
+    echo "label=golden-desktop-start-tray-apple-sf"
+    echo "covers=desktop,start-menu,tray-sot,lang-statusicon,pager-sf,clock-sf,tray-opacity-1.0"
+    echo "golden=2026-12-18"
     echo -n "tray_order_rtl="
     awk -F'|' '/^(sound|bluetooth|wifi|lan|lightshot|language)\|/{printf "%s%s", (n++?",":""), $1}' "$TRAY_CONF_LIVE" 2>/dev/null || true
     echo
     echo "height=$(awk -F= '/^height=/{print $2; exit}' "$TRAY_CONF_LIVE" 2>/dev/null || echo 48)"
     echo "language=ps4-kb-tray StatusIcon (Dock) — no jwm -reload on toggle"
-    echo "clock=ps4-tray-clock overlay (SF via conf); pager=SF Pro Text-12; system-locale (no JWM Clock)"
-    echo "restore=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh"
-    echo "restore_alt=sudo /usr/local/sbin/restore-jwm-safe-default-ps4.sh"
+    echo "clock=ps4-tray-clock overlay SF Pro Text 17 (tray-clock.conf); pager TrayStyle/PagerStyle=SF Pro Text-12"
+    echo "restore=Start → Restore safe desktop  OR  sudo restore-jwm-safe-default-ps4.sh"
+    echo "restore_alt=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh"
     echo "resnapshot=sudo /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh"
   } | tee "$SAFE_HOME/TRAY-SAFE-MANIFEST.txt" >"$HDD/TRAY-SAFE-MANIFEST.txt" 2>/dev/null || \
     cat >"$SAFE_HOME/TRAY-SAFE-MANIFEST.txt"

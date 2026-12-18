@@ -79,8 +79,9 @@ extern "C" int ps4_linux_app_main(void) {
     APP_LOG_ERROR("SYSTEM_SERVICE module load failed");
     failSafeGuestStop("SYSTEM_SERVICE module failed");
   }
-  (void)sceSystemServiceHideSplashScreen();
-  bootTraceStep("11b splash hidden (post SYSTEM_SERVICE)");
+  // Keep PKG splash until Application presents the first real menu frame
+  // (see Application::Run). Hiding here flashed a blue "Loading…" screen.
+  bootTraceStep("11b SYSTEM_SERVICE OK (splash still up)");
 
   bootTraceStep("12 VIDEO_OUT");
   if (sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_VIDEO_OUT) != 0) {
@@ -144,7 +145,7 @@ extern "C" int ps4_linux_app_main(void) {
 
   bootTrace("app: modules OK, constructing Application");
   APP_LOG_INFO("Core modules loaded");
-  bootTraceStep("19 before Application (splash until first frame)");
+  bootTraceStep("19 before Application (splash held for first menu frame)");
 
 #if defined(PS4LINUX_STOP_BEFORE_APPLICATION)
   bootTraceStep("19 hide splash before Application");
@@ -158,7 +159,7 @@ extern "C" int ps4_linux_app_main(void) {
   bootTraceStep("20 Application ctor");
   Application *s_MainApp = new Application();
   bootTraceStep("21 Application Run loop");
-  APP_LOG_INFO("Application constructed, entering main loop");
+  APP_LOG_INFO("Application constructed, entering main loop (splash until first frame)");
   s_MainApp->Run();
   delete s_MainApp;
 

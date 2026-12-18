@@ -51,6 +51,8 @@ _inst "$SCRIPT_DIR/ps4-kb-layout.sh" /usr/local/bin/ps4-kb-layout.sh
 _inst "$SCRIPT_DIR/ps4-kb-tray-applet.py" /usr/local/bin/ps4-kb-tray-applet.py
 _inst "$SCRIPT_DIR/ps4-kb-tray.sh" /usr/local/bin/ps4-kb-tray
 _inst "$SCRIPT_DIR/ps4-tray-clock.py" /usr/local/bin/ps4-tray-clock.py
+_inst "$SCRIPT_DIR/ps4-tray-clock-font.sh" /usr/local/sbin/ps4-tray-clock-font.sh
+_inst "$SCRIPT_DIR/enable-tray-apple-sf-ps4.sh" /usr/local/sbin/enable-tray-apple-sf-ps4.sh
 # Real shell wrapper — never symlink wrap→py (writing the launcher nukes the .py)
 if [[ -f "$SCRIPT_DIR/ps4-tray-clock.sh" ]]; then
   _inst "$SCRIPT_DIR/ps4-tray-clock.sh" /usr/local/bin/ps4-tray-clock
@@ -77,7 +79,7 @@ _inst "$SCRIPT_DIR/ps4-ui-boot-heal.sh" /usr/local/sbin/ps4-ui-boot-heal.sh
 python3 /usr/local/sbin/ps4-tray-jwmrc-sot.py \
   "$H/.jwmrc" "$H"/.jwmrc-{en_US,uk_UA,de_DE,es_ES,fr_FR,it_IT} 2>/dev/null || true
 
-# Keep Ukrainian gothic mid-clock font / overlay clock / opaque tray
+# Apple SF for pager TrayStyle/PagerStyle; mid-tray clock is Gtk overlay (own conf).
 python3 - <<PY
 from pathlib import Path
 import re
@@ -239,6 +241,24 @@ if [[ -f "$H/.config/libfm/libfm.conf" ]]; then
   cp -a "$H/.config/libfm/libfm.conf" "$HDD/desktop-ui/libfm.conf" 2>/dev/null || true
 fi
 
+# --- Freeze Apple SF clock font conf (pager fonts live in jwmrc) ---
+CLOCK_CONF="$H/.config/ps4/tray-clock.conf"
+if [[ ! -f "$CLOCK_CONF" ]]; then
+  install -d "$H/.config/ps4"
+  printf '%s\n' \
+    '# ps4-tray-clock — datetime font' \
+    'family=SF Pro Text' \
+    'size=17' \
+    'pango=SF Pro Text Regular 17' >"$CLOCK_CONF"
+  chown "$U:$U" "$CLOCK_CONF" "$H/.config/ps4" 2>/dev/null || true
+fi
+install -d "$SAFE_HOME/desktop-ui" /usr/local/share/ps4 2>/dev/null || true
+cp -a "$CLOCK_CONF" "$SAFE_HOME/desktop-ui/tray-clock.conf"
+cp -a "$CLOCK_CONF" "$HDD/desktop-ui/tray-clock.conf" 2>/dev/null || true
+cp -a "$CLOCK_CONF" /usr/local/share/ps4/tray-clock.conf
+cp -a "$CLOCK_CONF" /usr/local/share/ps4-linux-pro/desktop-ui/tray-clock.conf 2>/dev/null || \
+  { mkdir -p /usr/local/share/ps4-linux-pro/desktop-ui; cp -a "$CLOCK_CONF" /usr/local/share/ps4-linux-pro/desktop-ui/tray-clock.conf; }
+
 # --- Freeze desktop RMB actions (Align + Refresh UI) ---
 if [[ -d "$H/.local/share/file-manager/actions" ]]; then
   cp -a "$H/.local/share/file-manager/actions/." "$SAFE_HOME/file-manager-actions/" 2>/dev/null || true
@@ -257,11 +277,11 @@ fi
 # Enrich manifest with desktop coverage
 {
   echo "snapshot=$(date -Is 2>/dev/null || date)"
-  echo "covers=start-menu,tray-sot,tray-icons-fluent,lang-statusicon,gothic-clock-system-locale,start-easter-egg,desktop-items,pcmanfm,libfm,fm-actions-align,fm-actions-refresh-ui,ui-boot-heal"
+  echo "covers=start-menu,tray-sot,tray-icons-fluent,lang-statusicon,apple-sf-clock,apple-sf-pager,start-easter-egg,desktop-items,pcmanfm,libfm,fm-actions-align,fm-actions-refresh-ui,ui-boot-heal"
   echo "golden=2026-12-18"
-  echo "label=golden-desktop-start-tray-datetime"
+  echo "label=golden-desktop-start-tray-apple-sf"
   echo "tray_icons=Segoe Fluent (MIT) via assets/tray + apply-fluent-tray-icons-ps4.sh"
-  echo "clock=ps4-tray-clock overlay (Apple SF via conf); pager TrayStyle/PagerStyle=SF Pro Text-12; weekday/month from /etc/locale.conf"
+  echo "clock=ps4-tray-clock overlay SF Pro Text 17 (tray-clock.conf); pager TrayStyle/PagerStyle=SF Pro Text-12; weekday/month from /etc/locale.conf"
   echo "start_egg=ps4-start-easter-egg X11 Map/Unmap PS logo while root menu open"
   echo "tray_opacity=1.0"
   echo "desktop_sort=none"

@@ -217,6 +217,12 @@ restore_desktop_ui() {
     [[ -f "$src_dir/desktop-items-0.conf" ]] && cp -a "$src_dir/desktop-items-0.conf" "$cfg/"
     [[ -f "$src_dir/pcmanfm.conf" ]] && cp -a "$src_dir/pcmanfm.conf" "$cfg/"
     [[ -f "$src_dir/libfm.conf" ]] && cp -a "$src_dir/libfm.conf" "$H/.config/libfm/libfm.conf"
+    # Apple SF clock font conf (pager fonts come from golden jwmrc)
+    if [[ -f "$src_dir/tray-clock.conf" ]]; then
+      install -d "$H/.config/ps4"
+      cp -a "$src_dir/tray-clock.conf" "$H/.config/ps4/tray-clock.conf"
+      install -m644 "$src_dir/tray-clock.conf" /usr/local/share/ps4/tray-clock.conf 2>/dev/null || true
+    fi
     echo "desktop-ui: restored from $src_dir"
     break
   done

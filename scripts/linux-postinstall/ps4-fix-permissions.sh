@@ -13,9 +13,20 @@ GIDN=$(id -g "$U" 2>/dev/null || echo "$UIDN")
 HDD=/ps4hdd/system/boot
 
 log() {
-  _line="[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] ps4-perms: $*"
-  echo "$_line" >>"$HDD/ps4-boot.log" 2>/dev/null || true
-  chmod 0666 "$HDD/ps4-boot.log" 2>/dev/null || true
+  # LOGGER-ONLY
+  if ! command -v ps4_boot_log >/dev/null 2>&1; then
+    # shellcheck disable=SC1091
+    . /usr/local/lib/ps4-boot-paths.sh 2>/dev/null || . /bin/ps4-boot-paths.sh 2>/dev/null || true
+  fi
+  if command -v ps4_boot_log >/dev/null 2>&1; then
+    ps4_boot_log desktop "ps4-perms: $*"
+    return 0
+  fi
+  for _b in /usr/local/sbin/ps4-boot-log.sh /bin/ps4-boot-log.sh "$HDD/ps4-boot-log.sh"; do
+    [ -x "$_b" ] || continue
+    PS4_BLOG_STAGE=desktop PS4_BLOG_FORCE=1 "$_b" info "ps4-perms: $*" >/dev/null 2>&1 || true
+    return 0
+  done
 }
 
 ensure_dir() {

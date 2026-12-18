@@ -15,5 +15,6 @@ Before any live CEC / ICC / `/dev/icc` / `tx_mode` work:
 4. CQ page `0x80` ≠ SMBus `@0x3d` — do not retarget TX there from the 2026-12-18 dumps alone.
 5. Clean Boot soft session already reconfirmed CQ + `/dev/cec0` (2026-12-18 ~09:52) — do not re-kick “to check”.
 6. **Offline TX hunt exhausted** (2026-12-18): no public kick map; EMC blobs encrypted; next is **Orbis UART / I2C sniff** — see `docs/PS4-HDMI-CEC.md` Offline TX map hunt + `scripts/linux-postinstall/ps4-cec-orbis-tx-capture-notes.md`.
+7. **Guess without UART:** `docs/PS4-CEC-TX-GUESS-MAP.md` — only H1/H5/H6 fill-only; never re-kick H2/`0x8f`.
 
 Sick-rootfs Orbis reboot: **`ps4-orbis-reboot-sick-rootfs.mdc`**.

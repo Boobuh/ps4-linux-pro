@@ -1,8 +1,6 @@
-PS4 Linux Pro — golden restore point
-label=golden-desktop-start-tray-datetime
-date=2026-12-18
-covers=Start menu, tray (Fluent shortcuts + language Dock), gothic datetime overlay, desktop icons/wallpaper, Start→PS easter egg
-example=restoration-example-hdmi.png
-restore=sudo /usr/local/sbin/restore-jwm-safe-default-ps4.sh
-restore_alt=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh
-resnapshot=sudo /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh
+PS4 Linux Pro — golden failsafe restore point
+date=2026-12-18T10:12:46+02:00
+label=golden-desktop-start-tray-apple-sf
+includes=desktop icons + Start menu + tray shortcuts + pager SF + clock SF + language glyphs
+restore=Start → Restore safe desktop  OR  sudo /usr/local/sbin/restore-jwm-safe-default-ps4.sh
+tiers=~/.ps4-linux-pro-ui-safe  /ps4hdd/system/boot  /usr/local/share/ps4-linux-pro  repo assets/psxitarch-safe-default

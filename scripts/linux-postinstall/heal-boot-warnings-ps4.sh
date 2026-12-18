@@ -176,6 +176,30 @@ fix_hdmi_unit_no_cycle() {
   done
 }
 
+fix_logger_sot_from_data() {
+  # NEVER-AGAIN Boot I: packed initramfs cp's stale /bin/ps4-hush-console.sh over
+  # Arch every Boot (wiped _skip_vtcon). Re-apply SoT from /data before desktop.
+  echo "-- LOGGER-ONLY SoT from /data/linux/boot (override packed init)"
+  local srcdst
+  for srcdst in \
+    ps4-hush-console.sh \
+    ps4-boot-log.sh \
+    ps4-desktop-pre.sh \
+    ps4-boot-failsafe.sh
+  do
+    if [[ -x /data/linux/boot/$srcdst ]]; then
+      cp -f "/data/linux/boot/$srcdst" "/usr/local/sbin/$srcdst" 2>/dev/null || true
+      chmod 755 "/usr/local/sbin/$srcdst" 2>/dev/null || true
+      echo "-- restored $srcdst from /data"
+    fi
+  done
+  # Units: no sudo, printk-quiet present (init old heredoc may reintroduce sudo)
+  if [[ -f /etc/systemd/system/ps4-hush-console.service ]]; then
+    sed -i 's|^ExecStart=/usr/bin/sudo -n /usr/local/sbin/ps4-hush-console.sh logs|ExecStart=/usr/local/sbin/ps4-hush-console.sh logs|' \
+      /etc/systemd/system/ps4-hush-console.service 2>/dev/null || true
+  fi
+}
+
 fix_systemd_logger_only_conf() {
   # Kill raw PID1 "configuration file" / multi-user status on HDMI (LOGGER-ONLY).
   echo "-- systemd Manager ShowStatus=no / LogTarget=journal"
@@ -198,14 +222,33 @@ SL
   fi
   chmod 644 /etc/systemd/system.conf.d/ps4-logger-only.conf 2>/dev/null || true
   # NEVER-AGAIN 2026-12-18: raw `audit: type=1130/1131/1138` on HDMI after switch_root
+  # NEVER-AGAIN Boot I photo: 99-ps4-quiet-console.conf had printk=6 and sorted
+  # AFTER 99-ps4-logger-only → undid quiet → audit cliff until hush-early.
   echo "-- audit disabled (auditctl -e 0 + sysctl stamp; cmdline audit=0 next Boot)"
-  mkdir -p /etc/sysctl.d
-  cat >/etc/sysctl.d/99-ps4-logger-only.conf <<'SYS'
-# LOGGER-ONLY: keep console quiet; unified logger owns HDMI text
+  mkdir -p /etc/sysctl.d /etc/systemd/system-generators
+  # Kill/overwrite any printk-loud drop-ins (name order must not win over quiet)
+  rm -f /etc/sysctl.d/99-ps4-quiet-console.conf 2>/dev/null || true
+  cat >/etc/sysctl.d/99-ps4-quiet-console.conf <<'SYS'
+# LOGGER-ONLY (was printk=6 — NEVER again). Same value as zzz logger-only.
 kernel.printk = 1 4 1 7
 SYS
-  chmod 644 /etc/sysctl.d/99-ps4-logger-only.conf 2>/dev/null || true
-  sysctl -p /etc/sysctl.d/99-ps4-logger-only.conf >/dev/null 2>&1 || true
+  cat >/etc/sysctl.d/zzz-ps4-logger-only.conf <<'SYS'
+# LOGGER-ONLY: last sysctl.d win — unified logger owns HDMI text
+kernel.printk = 1 4 1 7
+SYS
+  rm -f /etc/sysctl.d/99-ps4-logger-only.conf 2>/dev/null || true
+  chmod 644 /etc/sysctl.d/99-ps4-quiet-console.conf /etc/sysctl.d/zzz-ps4-logger-only.conf 2>/dev/null || true
+  sysctl -p /etc/sysctl.d/zzz-ps4-logger-only.conf >/dev/null 2>&1 || true
+  # Generator: quiet printk BEFORE any sysinit unit (beats audit type=1130 race)
+  cat >/etc/systemd/system-generators/ps4-logger-only-quiet <<'GEN'
+#!/bin/sh
+# PS4 LOGGER-ONLY — runs before units; keep HDMI free of raw kmsg/audit.
+printf '1 4 1 7' >/proc/sys/kernel/printk 2>/dev/null || true
+dmesg -n 1 2>/dev/null || true
+command -v auditctl >/dev/null 2>&1 && auditctl -e 0 >/dev/null 2>&1 || true
+exit 0
+GEN
+  chmod 755 /etc/systemd/system-generators/ps4-logger-only-quiet 2>/dev/null || true
   if command -v auditctl >/dev/null 2>&1; then
     auditctl -e 0 >/dev/null 2>&1 || true
   fi
@@ -228,10 +271,10 @@ PQ
 Description=PS4 unified logger continue after local-fs
 DefaultDependencies=no
 After=local-fs.target ps4-printk-quiet.service
-Before=basic.target
+Before=basic.target ps4-hush-console.service
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'printf "1 4 1 7" >/proc/sys/kernel/printk 2>/dev/null; dmesg -n 1 2>/dev/null; command -v auditctl >/dev/null 2>&1 && auditctl -e 0 >/dev/null 2>&1; B=/usr/local/sbin/ps4-boot-log.sh; [ -x "$B" ] && "$B" continue-logs; true'
+ExecStart=/bin/sh -c 'printf "1 4 1 7" >/proc/sys/kernel/printk 2>/dev/null; dmesg -n 1 2>/dev/null; command -v auditctl >/dev/null 2>&1 && auditctl -e 0 >/dev/null 2>&1; for f in ps4-boot-log.sh ps4-hush-console.sh; do [ -x /data/linux/boot/$f ] && cp -f /data/linux/boot/$f /usr/local/sbin/$f && chmod 755 /usr/local/sbin/$f; done; B=/usr/local/sbin/ps4-boot-log.sh; [ -x "$B" ] && "$B" continue-logs; true'
 RemainAfterExit=yes
 [Install]
 WantedBy=sysinit.target
@@ -349,6 +392,7 @@ fix_dhcpcd_unit_file_only
 fix_dual_net_files_only
 fix_systemd_unit_modes
 fix_hdmi_unit_no_cycle
+fix_logger_sot_from_data
 fix_systemd_logger_only_conf
 fix_regulatory_link_only
 schedule_e2fsck_if_needed

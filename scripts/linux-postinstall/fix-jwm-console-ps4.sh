@@ -19,13 +19,13 @@ echo "=== fix-jwm-console-ps4 $(date) ==="
 mount -o remount,rw,errors=continue / 2>/dev/null || true
 umask 022
 
-# --- 1) Quiet kernel console (stop spaghetti on HDMI fbcon) ---
-echo 3 >/proc/sys/kernel/printk 2>/dev/null || true
-dmesg -n 3 2>/dev/null || true
-# Persist quiet printk
+# --- 1) Quiet kernel console (LOGGER-ONLY — never raise dmesg/printk for HDMI) ---
+printf '1 4 1 7' >/proc/sys/kernel/printk 2>/dev/null || true
+dmesg -n 1 2>/dev/null || true
 mkdir -p /etc/sysctl.d
+# NEVER printk=6 here — that sorted after logger-only and reopened the HDMI audit cliff.
 cat >/etc/sysctl.d/99-ps4-quiet-console.conf <<'EOF'
-kernel.printk = 3 4 1 3
+kernel.printk = 1 4 1 7
 EOF
 sysctl -p /etc/sysctl.d/99-ps4-quiet-console.conf 2>/dev/null || true
 

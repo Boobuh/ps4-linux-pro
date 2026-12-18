@@ -16,13 +16,16 @@ else
 fi
 
 # Boot log SoT only — /run used solely when UFS boot dirs are not mounted yet.
+# LOGGER-ONLY: never printf >>ps4-boot.log
 slog() {
+	if ! command -v ps4_boot_log >/dev/null 2>&1; then
+		# shellcheck disable=SC1091
+		. /usr/local/lib/ps4-boot-paths.sh 2>/dev/null || . /bin/ps4-boot-paths.sh 2>/dev/null || true
+	fi
 	if command -v ps4_boot_log >/dev/null 2>&1; then
 		ps4_boot_log splash "$*"
-	elif [ -d /ps4hdd/system/boot ]; then
-		_line="[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [splash] $*"
-		printf '%s\n' "$_line" >>/ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
-		chmod 0666 /ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
+	elif [ -x /bin/ps4-boot-log.sh ]; then
+		PS4_BLOG_STAGE=splash PS4_BLOG_FORCE=1 /bin/ps4-boot-log.sh info "$*" >/dev/null 2>&1 || true
 	else
 		# Pre-UFS only (tmpfs) — flushed into SoT once paths exist
 		printf '%s\n' "[splash] $*" >>/run/ps4-splash.log 2>/dev/null || true
@@ -141,8 +144,9 @@ bind_vtcon() {
 			sysw "$v/bind" 1
 		done
 	fi
-	sysw /proc/sys/kernel/printk "4 4 1 7"
-	dmesg -n 4 2>/dev/null || true
+	# LOGGER-ONLY: never raise console (was 4 — raw kmsg on HDMI in logs mode)
+	sysw /proc/sys/kernel/printk "1 4 1 7"
+	dmesg -n 1 2>/dev/null || true
 }
 
 unbind_vtcon() {

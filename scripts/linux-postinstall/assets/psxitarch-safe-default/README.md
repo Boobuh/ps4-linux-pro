@@ -10,7 +10,8 @@ Visual example: [`restoration-example-hdmi.png`](restoration-example-hdmi.png) (
 |-------|------|
 | Start | Mushroom `psxita-tray` → `root:8`; open menu → PS logo Easter egg (`ps4-start-easter-egg`, X11 Map/Unmap) |
 | Tray height | 48, **Opacity 1.0** (solid bar); shortcut TrayButtons **width/height 48** |
-| Clock / datetime | Mid-tray overlay `ps4-tray-clock` (NOT JWM `<Clock>`), **Yeseva One-21**; weekday/month from **system language** (`/etc/locale.conf` / lang-config) |
+| Clock / datetime | Mid-tray overlay `ps4-tray-clock` (NOT JWM `<Clock>`), **Apple SF Pro Text 17** via `tray-clock.conf`; weekday/month from **system language** (`/etc/locale.conf` / lang-config) |
+| Pager 1–4 | JWM `TrayStyle` + `PagerStyle` **SF Pro Text-12** (never gothic Yeseva on TrayStyle) |
 | Shortcuts | lightshot \| wifi \| lan \| bluetooth \| sound — **Segoe Fluent** PNGs (`assets/tray` + `apply-fluent-tray-icons-ps4.sh`) |
 | Language | `ps4-kb-tray` StatusIcon in `<Dock/>` — EN↔UA **without** `jwm -reload`; **`ps4-desktop-ensure`** re-arms it whenever desktop is up (2026-12-18: early-exit used to skip it) |
 | Desktop | pcmanfm wallpaper + icon positions, `sort=none`, full names |

@@ -123,8 +123,6 @@ pcmanfm --desktop &amp;
         </Active>
     </WindowStyle>
     <TrayStyle group="false" list="desktop">
-        <!-- Apple SF: labeled Pager 1–4 uses TrayStyle Font on this JWM build.
-             Mid-tray datetime is Gtk overlay (ps4-tray-clock) — own font conf. -->
         <Font>SF Pro Text-12</Font>
         <Background>#29353B</Background>
         <Foreground>#FFFFFF</Foreground>
@@ -141,7 +139,6 @@ pcmanfm --desktop &amp;
       <Background>#222D32</Background>
 </TaskListStyle>
     <PagerStyle>
-        <!-- Apple SF for desktop 1 2 3 4 labels (NEVER inherit gothic TrayStyle) -->
         <Font>SF Pro Text-12</Font>
         <Outline>#000000</Outline>
         <Foreground>#2F3D44</Foreground>

@@ -23,16 +23,20 @@ if [[ -x /bin/ps4-boot-paths.sh ]] || [[ -f /usr/local/lib/ps4-boot-paths.sh ]];
   . /bin/ps4-boot-paths.sh 2>/dev/null || . /usr/local/lib/ps4-boot-paths.sh 2>/dev/null || true
 fi
 command -v ps4_boot_log_aliases >/dev/null 2>&1 && ps4_boot_log_aliases 2>/dev/null || true
-: >>"$HDD/ps4-boot.log" 2>/dev/null || true
+command -v ps4_boot_log_ensure >/dev/null 2>&1 && ps4_boot_log_ensure 2>/dev/null || true
 if declare -F ps4_boot_step >/dev/null 2>&1; then
   step() { ps4_boot_step "polish: $*"; }
 else
   step() {
     if command -v ps4_boot_log >/dev/null 2>&1; then
       ps4_boot_log desktop "desktop-polish: $*"
-    else
-      echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] desktop-polish: $*" >>"$HDD/ps4-boot.log" 2>/dev/null || true
+      return 0
     fi
+    for _b in /usr/local/sbin/ps4-boot-log.sh /bin/ps4-boot-log.sh "$HDD/ps4-boot-log.sh"; do
+      [[ -x "$_b" ]] || continue
+      PS4_BLOG_STAGE=desktop PS4_BLOG_FORCE=1 "$_b" info "desktop-polish: $*" >/dev/null 2>&1 || true
+      return 0
+    done
   }
 fi
 sctl() { systemctl "$@" 2>/dev/null || true; }

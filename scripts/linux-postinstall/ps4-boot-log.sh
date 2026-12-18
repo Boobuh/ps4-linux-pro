@@ -496,7 +496,10 @@ ps4_blog_continue_logs() {
 	ps4_blog_is_logs || return 0
 	[ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
 	ps4_blog_console_quiet_raw
-	ps4_blog_geom >/dev/null 2>&1 || true
+	# Skip geom/stty when already continued — tty resize mid-paint blinks HDMI
+	if [ ! -f /run/ps4-arch-blog-hello ]; then
+		ps4_blog_geom >/dev/null 2>&1 || true
+	fi
 	touch /run/ps4-logs-started /run/ps4-logger-only /run/ps4-console-live /run/ps4-dmesg-replayed 2>/dev/null || true
 	# Dual SoT writable (UFS + GoldHEN /data) — never lose append mid-Arch
 	for _lf in /ps4hdd/system/boot/ps4-boot.log /data/linux/boot/ps4-boot.log /user/system/boot/ps4-boot.log; do
@@ -506,6 +509,8 @@ ps4_blog_continue_logs() {
 		chmod 0666 "$_lf" 2>/dev/null || true
 	done
 	# Fill the /sbin/init → continue gap with stamped ring lines (raw must stay quiet)
+	# Do this BEFORE the continues banner so SoT has no hole; HDMI catch-up is
+	# quiet-only when printk already muted (no raw audit paint).
 	if [ ! -f /run/ps4-cliff-caught ]; then
 		ps4_blog_cliff_catchup 2>/dev/null || true
 	fi

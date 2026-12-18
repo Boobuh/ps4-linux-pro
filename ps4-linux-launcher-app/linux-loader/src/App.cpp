@@ -53,27 +53,15 @@ Application::Application() {
     ShowFatalReason("Graphics failed — reboot PS4 and try again.");
   }
   APP_LOG_INFO("Graphics OK %dx%d", Graph->GetScreenWidth(), Graph->GetScreenHeight());
-  Graph->FrameBufferFill(PS4LINUX_UI_BG);
-  Graph->SwapBuffer(0);
-  (void)sceSystemServiceHideSplashScreen();
-  bootTraceStep("19b blue framebuffer presented");
+  // Do NOT hide the PKG splash or flip a blue "Loading menu…" interstitial here —
+  // keep Orbis splash until Run() presents the first real menu frame.
+  bootTraceStep("19b Graphics ready (splash still up; no loading interstitial)");
   logKernel(LL_Debug, "%s", "Initialize Controller...");
   Ctrl = new Controller();
   APP_LOG_INFO("Controller OK");
   bootTrace("app: Controller constructed");
   logKernel(LL_Debug, "%s", "Initialize Resource...");
   Res = new Resource(this, Lang->GetTypefacePaths());
-  if (Graph->IsReady() && !Res->m_Typefaces.empty()) {
-    const int h = Graph->GetScreenHeight();
-    Color fg = {0xE8, 0xF0, 0xFF, 0xFF};
-    Color dim = {0xAA, 0xCC, 0xFF, 0xFF};
-    Graph->FrameBufferFill(PS4LINUX_UI_BG);
-    Graph->SetFontSize(Res->m_Typefaces, HEADER_FONT_SIZE);
-    Graph->DrawText("PS4 Linux", Res->m_Typefaces, BORDER_X, h / 2 - 48, fg, fg);
-    Graph->SetFontSize(Res->m_Typefaces, DEFAULT_FONT_SIZE);
-    Graph->DrawText("Loading menu…", Res->m_Typefaces, BORDER_X, h / 2 + 8, dim, dim);
-    Graph->SwapBuffer(1);
-  }
   if (Res->m_Typefaces.empty()) {
     APP_LOG_ERROR("Font load failed — check /app0/assets/fonts/NotoSans-Regular.ttf");
     ShowFatalReason("Font load failed. Reinstall PKG from /data/pkg/PS4-Linux-v*.pkg");
@@ -229,11 +217,14 @@ void Application::Run() {
     Render();
     if (!firstFramePresented) {
       firstFramePresented = true;
-      bootTraceStep("22 first frame presented");
-      APP_LOG_INFO("First frame presented (minimal menu visible)");
+      // Menu (or minimal UI) is on the back buffer after Render()'s SwapBuffer —
+      // drop PKG splash now so the user never sees a loading-text interstitial.
+      (void)sceSystemServiceHideSplashScreen();
+      bootTraceStep("22 first menu frame presented; splash hidden");
+      APP_LOG_INFO("First menu frame presented (splash dismissed)");
     } else if (m_FlipArgs == 2) {
-      bootTraceStep("23 text frame presented");
-      APP_LOG_INFO("Minimal menu text drawn");
+      bootTraceStep("23 second frame presented");
+      APP_LOG_INFO("Menu frame 2 drawn");
     }
 
     if (m_SystemUiOverlay) {

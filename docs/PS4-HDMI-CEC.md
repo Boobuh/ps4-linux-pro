@@ -117,6 +117,10 @@ Chronology of live discovery on Baikal Pro (`.7` / `.11`). Goal: Bravia Sync TV 
 
 Artifacts: `tmp/ps4-cec-cq-ro-probe.txt`, `tmp/ps4-cec-cq-ro-probe-cleanboot.txt`, `tmp/ps4-cec-rodump.txt`, `tmp/ps4-cec-i2c-txprobe.txt`.
 
+## Guess map without UART
+
+See **`docs/PS4-CEC-TX-GUESS-MAP.md`** — ranked hypotheses (H0–H10), safe fill-only variants, banned kicks, and the “EMC-only start” theory for Baikal.
+
 ## Offline TX map hunt (2026-12-18) — Orbis/EMC side
 
 Goal: find MN864729 **TX start** (the write that actually puts CEC on the wire) without live `tx_mode=2`.
