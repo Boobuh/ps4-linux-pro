@@ -75,8 +75,7 @@ static bool isTextEntryExclusiveUsage(uint16_t usage) {
 }
 
 // After the first click (rising edge), wait this long before auto-repeat.
-static constexpr uint16_t kKeyRepeatDelayFrames = 18;
-static constexpr uint16_t kKeyRepeatPeriodFrames = 4;
+// USB keyboard is strictly edge-triggered (one push = one input, no hold/auto-repeat).
 
 /// WinePS4 / Kyty layout — OpenOrbis OrbisKeyboardData matches count@20 / keys@32;
 /// prefer this for `connected` and a 16-key cap.
@@ -195,7 +194,6 @@ Controller::Controller()
       m_CurrentButtons(0), m_ButtonsHold(0), m_EnterIsCross(true), m_MenuConfirmLatchFrames(0),
       m_TvRemoteDownHoldFrames(0), m_TvRemoteDownConfirmFired(false) {
   std::memset(m_KeyboardKeyDown, 0, sizeof(m_KeyboardKeyDown));
-  std::memset(m_KeyboardRepeatFrames, 0, sizeof(m_KeyboardRepeatFrames));
   std::memset(&m_PadData, 0, sizeof(m_PadData));
 
   EnsureUserServiceReady();
@@ -545,7 +543,6 @@ void Controller::ReadKeyboardIntoState() {
   }
   if (kbd.connected == 0) {
     m_LastKeyboardPadButtons = 0;
-    std::memset(m_KeyboardRepeatFrames, 0, sizeof(m_KeyboardRepeatFrames));
     std::memset(m_KeyboardKeyDown, 0, sizeof(m_KeyboardKeyDown));
     return;
   }
@@ -574,7 +571,6 @@ void Controller::ReadKeyboardIntoState() {
     if (mapped != 0) {
       kbHeld |= mapped;
       m_CurrentButtons |= mapped;
-      m_ButtonsHold |= mapped;
     }
   }
 
@@ -609,30 +605,7 @@ void Controller::ReadKeyboardIntoState() {
     PulseMenuConfirm();
   }
 
-  // Auto-repeat arrows/WASD only after the first click (hold to scroll).
-  const unsigned int dirs[] = {ORBIS_PAD_BUTTON_UP, ORBIS_PAD_BUTTON_DOWN, ORBIS_PAD_BUTTON_LEFT,
-                               ORBIS_PAD_BUTTON_RIGHT};
-  for (int slot = 0; slot < 4; slot++) {
-    const unsigned int pad = dirs[slot];
-    if ((kbHeld & pad) == 0) {
-      m_KeyboardRepeatFrames[slot] = 0;
-      continue;
-    }
-    if ((kbPressed & pad) != 0) {
-      // Rising edge already clicked this frame; start delay counter at 1.
-      m_KeyboardRepeatFrames[slot] = 1;
-      continue;
-    }
-    if (m_KeyboardRepeatFrames[slot] < 60000) {
-      m_KeyboardRepeatFrames[slot]++;
-    }
-    const uint16_t f = m_KeyboardRepeatFrames[slot];
-    if (f >= kKeyRepeatDelayFrames &&
-        ((f - kKeyRepeatDelayFrames) % kKeyRepeatPeriodFrames) == 0) {
-      m_ButtonsPressed |= pad;
-    }
-  }
-
+  // Strictly edge-triggered: no auto-repeat while a key is held.
   m_LastKeyboardPadButtons = kbHeld;
   std::memcpy(m_KeyboardKeyDown, downNow, sizeof(downNow));
 }

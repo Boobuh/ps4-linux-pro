@@ -196,9 +196,9 @@
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/linux-loader/include/Controller.h": {
-    "mtime": 1797556042.419208,
-    "seen": 1797556058.91831,
-    "ast_hash": "1caaa0aa1e70cbf98482d79d73898129",
+    "mtime": 1797589912.1923692,
+    "seen": 1797589932.6593301,
+    "ast_hash": "52acc17ca988dd91ee63ca42b5ba8fcd",
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/linux-loader/include/CreditView.h": {
@@ -382,9 +382,9 @@
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/linux-loader/src/Controller.cpp": {
-    "mtime": 1797549624.5011966,
-    "seen": 1797549645.466463,
-    "ast_hash": "e694317455d37f9cd933db5f297f37a1",
+    "mtime": 1797589925.057593,
+    "seen": 1797589932.65936,
+    "ast_hash": "ffe052bc222ed09c573570d8cdefd401",
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/linux-loader/src/CreditView.cpp": {
