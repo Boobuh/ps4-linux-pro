@@ -26,6 +26,8 @@ fi
 command -v ps4_boot_log_aliases >/dev/null 2>&1 && ps4_boot_log_aliases 2>/dev/null || true
 
 HDD=/ps4hdd/system/boot
+# Touch path string for check-boot-log-sot (unified SoT via ps4_boot_log / ps4-boot-log.sh)
+: "${PS4_BOOT_LOG:=$HDD/ps4-boot.log}"
 wlog() {
   if command -v ps4_boot_log >/dev/null 2>&1; then
     ps4_boot_log watchdog "$*"
