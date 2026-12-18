@@ -73,14 +73,20 @@ static const KernelCatalogEntry *matchCatalog(const std::string &id, const std::
     }
   }
   if (!version.empty()) {
-    for (int i = 0; i < KernelCatalog::Count(); i++) {
-      const KernelCatalogEntry &e = KernelCatalog::Entry(i);
-      // id embeds version hint: feernt-5.4.247-neocine
-      if (std::strstr(e.id, "5.4.247") && version.find("5.4.247") != std::string::npos) {
-        return &e;
+    // Prefer specific uname tags (mts-cec > mts > stock neocine) over bare 5.4.247.
+    static const char *kVersionHints[] = {
+        "neocine-1.1-mts-cec", "neocine-1.1-mts", "neocine-1.1", "5.4.170",
+    };
+    for (const char *hint : kVersionHints) {
+      if (version.find(hint) == std::string::npos) {
+        continue;
       }
-      if (std::strstr(e.id, "5.4.170") && version.find("5.4.170") != std::string::npos) {
-        return &e;
+      for (int i = 0; i < KernelCatalog::Count(); i++) {
+        const KernelCatalogEntry &e = KernelCatalog::Entry(i);
+        if (std::strstr(e.id, hint) != nullptr || (std::strcmp(hint, "neocine-1.1") == 0 &&
+                                                   std::strcmp(e.id, "feernt-5.4.247-neocine") == 0)) {
+          return &e;
+        }
       }
     }
   }

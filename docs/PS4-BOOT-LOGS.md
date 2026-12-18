@@ -19,43 +19,56 @@ FTP sync **must not** stomp logs mode with anim’s `quiet`/`fbcon=defer` (`cano
 
 ---
 
-## Why Nazky showed logs “from the start”
+## Unified HDMI logs — how we got there (2026-12-18)
 
-Stock Nazky `init` (internet / `initramfs.nazky.cpio.gz`) does **not** hush the console:
+**Goal:** one style on the TV from first paint through init → grow → switch_root → Arch:  
+`[YYYY-MM-DD HH:MM:SS] >>> message` (Nazky colors) + the **same** events in `/ps4hdd/system/boot/ps4-boot.log`.
 
-1. Comment: **keep console visible**
-2. One `clear`, then colored **`einfo` / `ewarn` / `eerror`** (`>>>` cyan / yellow / red)
-3. **`echo 8 > /proc/sys/kernel/printk`** — maximum console verbosity
+### Issues we hit
 
-It does **not** run `ps4-hush-console`, does **not** unbind vtcon, and does **not** force `printk 0` after enabling the console.
+| Symptom | Root cause |
+|---------|------------|
+| Raw `[  11.609590]` + half-screen wraps | Live **printk 8** owned HDMI; fbcon ~80-col / fat font |
+| Formatted lines only **mid-boot** | `start-logs` waited for post-UFS `apply-logs` |
+| Bare `ps4-linux:` / no stamps | `ps4_blog` raw `printf` to `/dev/console` |
+| Mixed styles / seconds not datetime | Kernel uptime stamps; Orbis clock only after UFS |
+| Format **dies after `Unmounting /proc…`** | (1) handoff re-raised **printk 8**; (2) Nazky `einfo` only grepped **`/proc/cmdline`** — after `eumount /proc` that check fails; (3) `switch_root` drops initramfs `/bin` + `/run`, Arch/systemd paints raw |
 
-Baikal Pro still needs **amdgpu → fbcon** before *pixels* exist (~10–12s wall-clock). That delay is **real hardware** — we cannot paint HDMI text at 1s. Nazky’s trick is: **never mute** while waiting — as soon as fbcon binds, the loud console is already configured, and userspace `>>>` lines keep painting.
+### How we achieve unified output (LOGGER-ONLY)
 
-**Timestamps vs wall-clock:** when text first appears, the **top of the screen** must show buffered dmesg from **t≈0 / ~1s** (real kernel time), not live printk starting at `[11.x]`. Empty space above a first line of `[11.x]` means replay never painted (or painted before fbcon). Fix: require **bound** fbcon → **clear screen** → **replay from t=0**.
+**Hard rule:** in Boot logs mode, HDMI text comes **only** from `ps4-boot-log.sh` / `ps4_blog_emit`. No raw printk, no bare `>>>`, no systemd status lines, no `printf` to `/dev/console`.
 
-Our older bug was the opposite of Nazky: we enabled logs, then stomped **`printk 0`**, so the TV stayed quiet until something late raised loglevel again (~11.6s “first visible line”).
+1. **Quiet raw kernel** (`printk 1 4 1 7`) once logs product is active — ring buffer still fills for replay.
+2. **`start-logs-bg` at post-emount hush** — await fbcon in parallel with EAP unlock; stamp `/run/ps4-logger-only`.
+3. **Clear → `Welcome To Linux!` → dmesg replay** (uptime stripped); wall clock from `ps4_orbis_utc=` / Orbis utc file.
+4. **Single emitter:** init `ps4_blog`, Nazky `einfo`, grow/e2fsck → `ps4-boot-log.sh` only (file fallback to `/init.log` if missing — **never** HDMI).
+5. **Geom:** ~240×67 + `fbcon=font:VGA8x16`.
+6. **Survive `/proc` umount + switch_root:** `/run/ps4-cmdline`, mirror logger into Arch, early quiet unit, `systemd.show_status=false systemd.log_target=journal udev.log_level=err`, Manager drop-in `ShowStatus=no`.
+7. **Never second Welcome/clear after switch_root** (`continue-logs` if `/run/ps4-dmesg-replayed` or `ps4-logger-only`) — re-replay caused black HDMI + apparent freeze on `pnp: PnP ACPI: disabled` (2026-12-18).
+
+Contract: `bash scripts/check-logger-only.sh`.
+
+### First paint
+
+Baikal still needs **amdgpu → fbcon** (~10–12s) before pixels exist. We cannot invent earlier text; we **buffer + replay from t≈0** so the top of the screen is Welcome, then early kernel lines (datetime stamps), not live `[11.x]`.
 
 ---
 
 ## What we do now (logs mode)
 
-### Policy (match Nazky)
+### Policy (unified logger owns HDMI)
 
 | Knob | Value | Where |
 |------|--------|--------|
-| Console printk | **`8`** (Nazky) | `ps4-hush-console.sh logs`, mode-aware Nazky “Disable kernel messages” line in packed `init` |
-| einfo / ewarn / eerror | Nazky **`>>>`** ANSI on HDMI | `functions.sh` inject in `ps4-linux-sync.swift` (anim = file-only) |
+| Console printk | **Quiet raw** (`1 4 1 7`) | hush / apply-logs / handoff / desktop-pre — **never** re-raise 8 |
+| First line | **`Welcome To Linux!`** | `ps4_blog_welcome` after clear |
+| einfo / ewarn / eerror | Unified emit | `functions.sh` → `ps4-boot-log.sh` (checks `/run/ps4-console-live` too) |
 | vtcon | Bind real **frame buffer**; never dummy | `ps4-hush-console.sh` |
-| stty geom | ~**240×67** @ 1080p (8×16 cell) | `ps4-boot-log.sh geom` |
-| Line format | **Nazky `>>>` only** (exact `functions.sh` ANSI): cyan info/ok, yellow warn, red err. **Never** `[OK]` / `[!!]` / `[ERR]` or bare `ps4-linux:` on HDMI. | `ps4-boot-log.sh` + grow/unlock |
-| Extra | Word-wrap; optional dmesg replay after fb ready (each line still `>>>`) | `ps4-boot-log.sh` |
-| Line stamp | **`[YYYY-MM-DD HH:MM:SS]`** on every userspace log line — no “still running (Ns)” heartbeats; duration = stamp delta | `ps4_blog_stamp` / grow |
-
-### Explicit wait (optional, does **not** mute)
-
-`ps4-boot-log.sh start-logs` → `await-video` (poll fb0 / fbcon, heartbeat every 5s) → loud printk → buffered **dmesg replay from t=0** → live printk continues.
-
-Mute-during-wait was tried and **rejected**: it fought Nazky’s “keep console visible” and recreated the 11.6s cutoff.
+| stty geom | ~**240×67** @ 1080p (`fbcon=font:VGA8x16`) | `ps4-boot-log.sh geom` |
+| Line format | **`[YYYY-MM-DD HH:MM:SS] >>> message`** | `ps4_blog_emit` |
+| Extra | Full-width wrap; dmesg replay strips `[uptime]` | `ps4_blog_wrap` / `replay_dmesg` |
+| Line stamp | Orbis wall clock (`ps4_orbis_utc=` + utc file) | `ps4_blog_stamp` |
+| After switch_root | hush @ sysinit + mirrored logger + `systemd.show_status=false` | heal units / bootargs |
 
 ### Anim mode (unchanged)
 
@@ -67,13 +80,13 @@ Mute-during-wait was tried and **rejected**: it fought Nazky’s “keep console
 
 | Don’t | Why |
 |-------|-----|
-| `printf '0' >/proc/sys/kernel/printk` after enabling logs | HDMI text only after ~11s; Nazky used **8** |
-| Unconditional post-`emount /proc /sys` `printk 0` (even in logs) | Same ~11s cutoff — must be mode-aware (`8` if `ps4_bootdisp=logs`) |
-| Sync rewriting Nazky `echo 8 > printk` → always `printf 0` | First HDMI line = late probe (`snd_hda_intel` can't find irq); keep mode-aware 8/0 |
-| Calling full `hush logs` / `start-logs` at post-emount | Awaits fbcon up to 45s and stalls init before UFS — printk 8 only there; replay later |
+| Sync `start-logs` at post-emount | Stalls UFS unlock — use **`start-logs-bg`** only |
+| Re-raise **`printk 8`** after takeover | Raw `[uptime]` + format cliff (esp. after `Unmounting /proc`) |
+| `einfo` that only greps **`/proc/cmdline`** | Broken after `eumount /proc` — use `/run/ps4-console-live` + `/run/ps4-cmdline` |
+| Leave hush on **multi-user** only | Arch paints raw before hush — want **sysinit** + mirror logger into `/newroot` |
 | Splash still paints in logs until P5 | `unbind`+`printk 0` re-mutes; forbid on `ps4_bootdisp=logs` immediately |
 | `resolve_mode` anim-after-logs | Wrong product → apply-anim in Boot logs |
-| xorg-log-prep / desktop-pre `printk 6` in logs | Demotes Nazky 8; keep `8` |
+| xorg-log-prep / desktop-pre raising printk in logs | Drops unified style — keep quiet raw |
 | Editing `scripts/` while packing only `overlays/bin/` | Stale stub e2fsck (3330b, no grow) stayed in initramfs — sync now prefers scripts SoT |
 | Init snippet HUSH heredoc (`printk→logs`, `printk 6`) | Overwrote Arch hush every Boot logs heal — now `cp` SoT `/bin/ps4-hush-console.sh` |
 | FTP `canonicalLogs` with `quiet` / `fbcon=defer` | Same cutoff; must match launcher |
@@ -82,6 +95,8 @@ Mute-during-wait was tried and **rejected**: it fought Nazky’s “keep console
 | Leave console at stty **80×25** | Mid-word wrap mess |
 | Alias hush argv `printk` → logs | Rebound vtcon mid-animation |
 | Treat sized **fb0 alone** as video-ready | Replay stamps before paint → top line ≈ `[11.x]` with free space above |
+| Skip **`Welcome To Linux!`** as first HDMI/SoT line after clear | Top of screen must always be Welcome, then dmesg / boot steps |
+| Re-raise **`printk 8`** at handoff / eumount / desktop-pre | Format drops after `Unmounting /proc…` — raw kernel + unstamped lines |
 | Fake / rewrite dmesg timestamps to “1s” | Wall-clock until paint stays ~11s; keep real `[0.x]`… after clear+replay |
 | `apply >/dev/null` in logs mode | Hides failures; prefer sink only for anim |
 

@@ -16,6 +16,9 @@ IMG="ubuntu:24.04"
 [[ -f "$INNER" ]] || { echo "missing $INNER"; exit 1; }
 [[ -f "${ROOT}/tmp/ps4-running-config" ]] || { echo "missing tmp/ps4-running-config"; exit 1; }
 
+# Mandatory pre-build gate (sources / contract / no void stubs) BEFORE Docker.
+bash "${ROOT}/scripts/check-ps4-cec-prebuild.sh"
+
 mkdir -p "$OUT"
 chmod +x "$INNER"
 

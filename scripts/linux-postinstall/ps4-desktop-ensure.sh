@@ -100,6 +100,29 @@ desktop_up() {
   return 1
 }
 
+# NEVER-AGAIN (2026-12-18): desktop_up early-exit skipped language StatusIcon after
+# lock-stuck / relaunch — tray had shortcuts but no EN/UA. Always re-arm Dock applets.
+ensure_language_tray() {
+  local xa=/home/psxita/.Xauthority
+  [ -f "$xa" ] || xa=/root/.Xauthority
+  # Real python applet only (wrapper argv must not match)
+  if pgrep -u psxita -f '/usr/bin/python3 .*/ps4-kb-tray-applet\.py|python3 .*/ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
+    return 0
+  fi
+  [ -x /usr/local/bin/ps4-kb-tray ] || return 0
+  step "language tray missing — starting ps4-kb-tray"
+  sudo -u psxita env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita \
+    XDG_RUNTIME_DIR=/run/user/$(id -u psxita) \
+    /usr/local/bin/ps4-kb-tray >/tmp/ps4-kb-tray-ensure.log 2>&1 &
+  # Overlay clock is also Dock-adjacent polish; keep alive with language
+  if [ -x /usr/local/bin/ps4-tray-clock ] \
+    && ! pgrep -u psxita -f 'ps4-tray-clock\.py' >/dev/null 2>&1; then
+    sudo -u psxita env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita \
+      XDG_RUNTIME_DIR=/run/user/$(id -u psxita) \
+      /usr/local/bin/ps4-tray-clock >/tmp/ps4-tray-clock-ensure.log 2>&1 &
+  fi
+}
+
 # Wedged X (procs up, input dead): kill heavy wine first, then fall through to reset
 if pgrep -x Xorg >/dev/null 2>&1 && [ -S /tmp/.X11-unix/X0 ] && ! x_responsive; then
   step "Xorg present but unresponsive — input blocked; recovering"
@@ -117,6 +140,7 @@ fi
 
 if desktop_up; then
   hold_gettys
+  ensure_language_tray
   # Rate-limit success spam (timer fires forever)
   now=$(date +%s 2>/dev/null || echo 0)
   last=0
@@ -188,6 +212,7 @@ fi
 
 if desktop_up; then
   hold_gettys
+  ensure_language_tray
   chvt 1 2>/dev/null || true
   date +%s >"$OK_STAMP" 2>/dev/null || true
   step "SUCCESS after launch rc=$rc"

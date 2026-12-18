@@ -344,7 +344,8 @@ step "gettys stopped; fg vt1"
 
 # Kill prior live X/startx by PID only (never pkill -f — matches this script)
 # (xorg_live_pids / xorg_is_zombie defined above)
-for p in $(xorg_live_pids); do kill -9 "$p" 2>/dev/null || true; donefor p in $(pidof startx 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
+for p in $(xorg_live_pids); do kill -9 "$p" 2>/dev/null || true; done
+for p in $(pidof startx 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
 for p in $(pidof xinit 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
 # Also clear stale session helpers before new X
 for p in $(pidof pcmanfm nm-applet blueman-applet blueman-tray pasystray jwm mate-session mate-panel 2>/dev/null); do

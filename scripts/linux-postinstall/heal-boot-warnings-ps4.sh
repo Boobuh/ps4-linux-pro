@@ -135,12 +135,29 @@ fix_dual_net_files_only() {
 }
 
 fix_regulatory_link_only() {
-  echo "-- regulatory.db symlink only (never pacman)"
-  if [[ -f /usr/lib/firmware/regulatory.db && ! -e /lib/firmware/regulatory.db ]]; then
-    mkdir -p /lib/firmware
-    ln -sf /usr/lib/firmware/regulatory.db /lib/firmware/regulatory.db
+  # Wi‑Fi: cfg80211 "malformed or signature missing" when db/p7s absent or mismatched.
+  # Prefer Arch wireless-regdb; else drop-in from /ps4hdd|/data boot (FTP-uploaded).
+  echo "-- regulatory.db install/link (never pacman)"
+  mkdir -p /lib/firmware /usr/lib/firmware
+  _src=
+  for _c in \
+    /usr/lib/firmware/regulatory.db \
+    /ps4hdd/system/boot/regulatory.db \
+    /data/linux/boot/regulatory.db; do
+    [[ -f "$_c" ]] && _src=$_c && break
+  done
+  if [[ -n "$_src" ]]; then
+    if [[ "$_src" != /usr/lib/firmware/regulatory.db ]]; then
+      cp -f "$_src" /usr/lib/firmware/regulatory.db 2>/dev/null || true
+      _p7=${_src}.p7s
+      [[ -f "$_p7" ]] && cp -f "$_p7" /usr/lib/firmware/regulatory.db.p7s 2>/dev/null || true
+    fi
+    ln -sfn /usr/lib/firmware/regulatory.db /lib/firmware/regulatory.db
     [[ -f /usr/lib/firmware/regulatory.db.p7s ]] && \
-      ln -sf /usr/lib/firmware/regulatory.db.p7s /lib/firmware/regulatory.db.p7s
+      ln -sfn /usr/lib/firmware/regulatory.db.p7s /lib/firmware/regulatory.db.p7s
+    echo "-- regulatory.db ok from $_src"
+  else
+    echo "-- regulatory.db MISSING (wifi channels may be restricted)"
   fi
 }
 

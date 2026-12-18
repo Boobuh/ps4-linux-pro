@@ -29,7 +29,7 @@ static const InitramfsCatalogEntry kBuiltIn[] = {
         kMinInitBytes,
         kMaxInitBytes,
         kKernelSbBaikal,
-        "feernt-5.4.247-neocine,feernt-5.4.247-baikal-mt76,feernt-5.4.247-baikal-dfaus",
+        "neocine-1.1-mts-cec,neocine-1.1-mts,feernt-5.4.247-neocine,feernt-5.4.247-baikal-mt76,feernt-5.4.247-baikal-dfaus",
         true,
     },
     {

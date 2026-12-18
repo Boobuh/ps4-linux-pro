@@ -717,6 +717,14 @@ ps4_boot_log_begin_linux() {
 		fi
 	done
 	chmod 0666 "$_sot" 2>/dev/null || true
+	# First Linux userspace line — always (HDMI already painted in logs via start-logs)
+	if command -v ps4_blog_welcome >/dev/null 2>&1; then
+		ps4_blog_welcome
+	elif [ -x /bin/ps4-boot-log.sh ]; then
+		/bin/ps4-boot-log.sh welcome 2>/dev/null || true
+	else
+		ps4_boot_log init "Welcome To Linux!"
+	fi
 	ps4_boot_log init "===== LINUX INIT display=${PS4_BOOT_DISPLAY:-?} ====="
 	return 0
 }

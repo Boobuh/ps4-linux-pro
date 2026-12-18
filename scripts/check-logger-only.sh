@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# LOGGER-ONLY contract: Boot logs HDMI must go through ps4-boot-log.sh — no raw >>> / printk 8.
+set -euo pipefail
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+export PATH="$REPO/tools/bin:$HOME/.local/bin:$PATH"
+fail=0
+bad() { echo "FAIL: $*"; fail=1; }
+ok() { echo "OK: $*"; }
+
+SYNC="$REPO/tools/ps4-linux-sync.swift"
+E2="$REPO/scripts/linux-postinstall/ps4-e2fsck-arch.sh"
+BLOG="$REPO/scripts/linux-postinstall/ps4-boot-log.sh"
+BD="$REPO/ps4-linux-launcher-app/linux-loader/src/BootDisplayMode.cpp"
+
+# unlockWithProgress / quiet einfo must not paint raw >>> (ignore `noisy` replace-from template)
+if grep -n '_ps4_blog()\|let quiet' -A6 "$SYNC" | grep -E 'echo -ne.*1;3[136]m' | grep -v 'noisy' | grep -q .; then
+  bad "sync.swift unlock/quiet still has raw echo -ne >>> HDMI fallbacks"
+  grep -n '_ps4_blog()\|let quiet' -A6 "$SYNC" | grep -E 'echo -ne' | head -8
+else
+  ok "sync unlock/quiet have no raw >>> fallbacks"
+fi
+
+grep -q 'LOGGER-ONLY' "$SYNC" || bad "sync.swift missing LOGGER-ONLY einfo policy"
+ok "sync has LOGGER-ONLY policy"
+
+# e2fsck grow_hdmi: no printf to tty with ANSI
+if grep -nE 'printf.*1;3[136]m.*>"\$_e2_out"|printf.*1;3[136]m.*>/dev/' "$E2" | grep -q .; then
+  bad "e2fsck still raw-prints HDMI"
+else
+  ok "e2fsck grow_hdmi is logger-only"
+fi
+
+grep -q 'ps4-logger-only' "$BLOG" || bad "boot-log must stamp /run/ps4-logger-only"
+ok "boot-log stamps logger-only"
+
+grep -q 'systemd.show_status=false' "$BD" || bad "BootDisplayMode missing show_status=false"
+grep -q 'systemd.log_target=journal' "$BD" || bad "BootDisplayMode missing log_target=journal"
+ok "launcher logs bootargs are logger-friendly"
+
+CPIO="$REPO/downloads/ps4-linux-baikal/initramfs.cpio.gz"
+if [[ -f "$CPIO" ]]; then
+  if python3 -c "import gzip,sys; d=gzip.open(sys.argv[1],'rb').read(); sys.exit(0 if b'_ps4_einfo_logs' in d else 1)" "$CPIO"; then
+    ok "packed initramfs has _ps4_einfo_logs"
+  else
+    bad "packed initramfs missing _ps4_einfo_logs (run prepare)"
+  fi
+  if python3 -c "import gzip,sys; d=gzip.open(sys.argv[1],'rb').read(); sys.exit(0 if b'ps4-logger-only' in d else 1)" "$CPIO"; then
+    ok "packed initramfs has ps4-logger-only"
+  else
+    bad "packed initramfs missing ps4-logger-only stamp"
+  fi
+fi
+
+if ((fail)); then
+  echo "check-logger-only: FAILED"
+  exit 1
+fi
+echo "check-logger-only: OK"
+exit 0

@@ -141,6 +141,7 @@ KernelOption optionFromCatalog(const KernelCatalogEntry &e) {
   o.maxBytes = e.maxBytes > 0 ? e.maxBytes : kMaxKernelBytes;
   o.expectedBytes = e.expectedBytes;
   o.recommended = e.recommended;
+  o.releasedYmd = e.releasedYmd;
   o.canDownload = e.url != nullptr && e.url[0] != '\0';
   const int64_t sz = Utility::FileSizeBytes(o.path.c_str());
   if (sz >= 0) {
@@ -318,15 +319,37 @@ std::vector<KernelOption> ListOptions(SouthbridgeKind sb) {
     appendUnique(out, std::move(active));
   }
 
-  // Recommended first.
-  for (size_t i = 0; i < out.size(); i++) {
-    if (out[i].recommended) {
-      if (i > 0) {
-        KernelOption tmp = out[i];
-        out.erase(out.begin() + static_cast<std::ptrdiff_t>(i));
-        out.insert(out.begin(), std::move(tmp));
+  // Enrich scanned/extra rows with catalog releasedYmd / recommended when ids match.
+  for (auto &o : out) {
+    if (const KernelCatalogEntry *ce = KernelCatalog::FindById(o.id.c_str())) {
+      if (o.releasedYmd == 0) {
+        o.releasedYmd = ce->releasedYmd;
       }
-      break;
+      if (!o.recommended) {
+        o.recommended = ce->recommended;
+      }
+      if (o.title.find(" B)") != std::string::npos && ce->title != nullptr) {
+        // Prefer curated title over "bzImage-… (N B)" when we know the id.
+        o.title = ce->title;
+      }
+    }
+  }
+
+  // Newest first (releasedYmd desc) — manual swap sort (avoid libc++ std::sort size).
+  for (size_t i = 0; i < out.size(); i++) {
+    size_t best = i;
+    for (size_t j = i + 1; j < out.size(); j++) {
+      if (out[j].releasedYmd > out[best].releasedYmd) {
+        best = j;
+      } else if (out[j].releasedYmd == out[best].releasedYmd && out[j].recommended &&
+                 !out[best].recommended) {
+        best = j;
+      }
+    }
+    if (best != i) {
+      KernelOption tmp = out[i];
+      out[i] = out[best];
+      out[best] = tmp;
     }
   }
 

@@ -80,7 +80,14 @@ ps4_fail_log() {
 	fi
 }
 ps4_blog() {
-	# Unified SoT — never a separate initramfs-console.log content tree
+	# Unified SoT + HDMI — NEVER raw printf (no bare lines / no uptime stamps).
+	ps4_ensure_dir /run
+	ps4_write /run/ps4-boot-status "$*"
+	if [ -x /bin/ps4-boot-log.sh ]; then
+		# Same style as dmesg replay: [YYYY-MM-DD HH:MM:SS] >>> message → SoT
+		PS4_BLOG_STAGE=init /bin/ps4-boot-log.sh info "$*" 2>/dev/null || true
+		return 0
+	fi
 	if command -v ps4_boot_log >/dev/null 2>&1; then
 		ps4_boot_log init "$*"
 	else
@@ -88,15 +95,8 @@ ps4_blog() {
 		ps4_ensure_parent "$_blog"
 		printf '%s\n' "$*" >>"$_blog" 2>/dev/null || true
 	fi
-	# Splash-first: HDMI console only after /run/ps4-console-live (P5 logs handoff).
-	if [ -f /run/ps4-console-live ]; then
-		printf '%s\n' "$*" >/dev/console 2>/dev/null || printf '%s\n' "$*" || true
-		ps4_ensure_dir /run
-		ps4_write /run/ps4-boot-status "$*"
-	elif [ "${PS4_BOOT_DISPLAY:-}" = "logs" ]; then
-		ps4_ensure_dir /run
-		ps4_write /run/ps4-boot-status "$*"
-	else
+	# Anim / pre-console: status strip only (no HDMI spam)
+	if [ ! -f /run/ps4-console-live ] && [ "${PS4_BOOT_DISPLAY:-}" != "logs" ]; then
 		ps4_status "$*"
 	fi
 }
@@ -143,6 +143,7 @@ else
 	chmod 0666 "$INIT_LOG" 2>/dev/null || true
 fi
 
+# Welcome is first (begin_linux / start-logs); then the rest of boot.
 ps4_blog "starting boot (display=${PS4_BOOT_DISPLAY})..."
 if command -v ps4_watchdog_start_postufs >/dev/null 2>&1; then
 	ps4_watchdog_start_postufs 300
@@ -181,7 +182,12 @@ install|reinstall)
 	touch /run/ps4-splash-stop 2>/dev/null || true
 	ps4_blog "intent=${PS4_LAUNCH_INTENT} distro=${PS4_DISTRO} — starting installer"
 	[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh warn "installing ${PS4_DISTRO}…" || true
-	[ -e /proc/sys/kernel/printk ] && printf '%s' '4' >/proc/sys/kernel/printk || true
+	# LOGGER-ONLY even on install path in logs mode
+	if [ "${PS4_BOOT_DISPLAY:-}" = "logs" ]; then
+		[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true
+	else
+		[ -e /proc/sys/kernel/printk ] && printf '%s' '4' >/proc/sys/kernel/printk || true
+	fi
 	exec sh /bin/install-HDD.sh
 	;;
 esac
@@ -201,7 +207,11 @@ if [ ! -f "$PS4_ROOT_IMG" ]; then
 	touch /run/ps4-splash-stop 2>/dev/null || true
 	ps4_blog "no root image — installer"
 	[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh warn "no root image — starting installer" || true
-	[ -e /proc/sys/kernel/printk ] && printf '%s' '4' >/proc/sys/kernel/printk || true
+	if [ "${PS4_BOOT_DISPLAY:-}" = "logs" ]; then
+		[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true
+	else
+		[ -e /proc/sys/kernel/printk ] && printf '%s' '4' >/proc/sys/kernel/printk || true
+	fi
 	exec sh /bin/install-HDD.sh
 fi
 
@@ -220,11 +230,12 @@ if [ -n "$_e2" ]; then
 	"$_e2" >>"$INIT_LOG" 2>&1 && ps4_blog "root image ok" || ps4_blog "root image check finished (non-fatal)"
 fi
 unset _e2
-# Splash-first: keep hush through e2fsck/mount; P5 raises console for logs mode.
+# Keep unified logger owning HDMI (quiet raw printk). NEVER printk 8 in logs —
+# that re-paints [uptime] and drops datetime >>> style (seen after Unmounting /proc).
 # NEVER pass `printk` to hush — that used to force MODE=logs (vtcon rebind mid-anim).
 if [ "${PS4_BOOT_DISPLAY:-animation}" = "logs" ]; then
-	# Nazky: printk 8 (never 6 — quieter looks like ~11s mute)
-	[ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk || true
+	[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true
+	dmesg -n 1 2>/dev/null || true
 	[ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh logs || true
 else
 	[ -e /proc/sys/kernel/printk ] && printf '0 0 0 0' >/proc/sys/kernel/printk || true
@@ -361,7 +372,7 @@ GETTY
 			/newroot/var/lib/ps4-linux-boot/known-good/files/usr/local/sbin/ps4-boot-splash.sh 2>/dev/null || true
 	fi
 	# Thin helpers from HDD/initramfs
-	for _hf in ps4-desktop-pre.sh ps4-desktop-polish.sh ps4-desktop-launch.sh ps4-startx-once.sh ps4-hush-console.sh heal-boot-warnings-ps4.sh ps4-jwmrc-failsafe.sh ps4-boot-failsafe.sh; do
+	for _hf in ps4-desktop-pre.sh ps4-desktop-polish.sh ps4-desktop-launch.sh ps4-startx-once.sh ps4-hush-console.sh ps4-boot-log.sh heal-boot-warnings-ps4.sh ps4-jwmrc-failsafe.sh ps4-boot-failsafe.sh; do
 		_src=
 		[ -f "/bin/$_hf" ] && _src="/bin/$_hf"
 		[ -f "/data/linux/boot/$_hf" ] && _src="/data/linux/boot/$_hf"
@@ -370,6 +381,9 @@ GETTY
 		cp -f "$_src" "/newroot/usr/local/sbin/$_hf" 2>/dev/null || true
 		chmod 755 "/newroot/usr/local/sbin/$_hf" 2>/dev/null || true
 	done
+	# Unified logger on PATH for Arch (einfo continuity + desktop scripts)
+	[ -x /newroot/usr/local/sbin/ps4-boot-log.sh ] && \
+		ln -sf /usr/local/sbin/ps4-boot-log.sh /newroot/bin/ps4-boot-log.sh 2>/dev/null || true
 	# NEVER-AGAIN 2026-12-16: enabling ps4-startx.service (Conflicts=getty@tty1) from heal
 	# correlated with HDMI no-signal + hard freeze after switch_root. Keep getty path only.
 	rm -f /newroot/etc/systemd/system/multi-user.target.wants/ps4-startx.service 2>/dev/null || true
@@ -388,7 +402,7 @@ GETTY
 		[ -e /newroot/usr/local/sbin ] || [ -d /newroot/usr/local/sbin ] || mkdir -p /newroot/usr/local/sbin >/dev/null 2>&1 || true
 		cp -f /bin/ps4-hush-console.sh /newroot/usr/local/sbin/ps4-hush-console.sh
 		chmod 755 /newroot/usr/local/sbin/ps4-hush-console.sh
-		echo "heal: installed SoT ps4-hush-console.sh (Nazky printk 8 / no printk→logs)"
+		echo "heal: installed SoT ps4-hush-console.sh (quiet raw / unified blog / no printk→logs)"
 	fi
 	if [ "$PS4_BOOT_DISPLAY" = "logs" ]; then
 		# Force hush unit to logs mode (keep console); never leave old unbind script
@@ -408,9 +422,25 @@ WantedBy=multi-user.target
 TTY
 		ln -sf ../ps4-ensure-ttys.service \
 			/newroot/etc/systemd/system/multi-user.target.wants/ps4-ensure-ttys.service 2>/dev/null || true
+		# Also early oneshot: quiet printk before multi-user spam (P6 still After=ensure-ttys)
+		cat >/newroot/etc/systemd/system/ps4-hush-console-early.service <<'HUE'
+[Unit]
+Description=PS4 quiet raw console ASAP (unified logs)
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target basic.target
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'printf "1 4 1 7" >/proc/sys/kernel/printk 2>/dev/null; dmesg -n 1 2>/dev/null; B=/usr/local/sbin/ps4-boot-log.sh; [ -x "$B" ] && "$B" continue-logs; true'
+RemainAfterExit=yes
+[Install]
+WantedBy=sysinit.target
+HUE
+		ln -sf ../ps4-hush-console-early.service \
+			/newroot/etc/systemd/system/sysinit.target.wants/ps4-hush-console-early.service 2>/dev/null || true
 		cat >/newroot/etc/systemd/system/ps4-hush-console.service <<'HU'
 [Unit]
-Description=PS4 console mode (logs=keep fbcon; anim=unbind)
+Description=PS4 console mode (logs=unified quiet; anim=unbind)
 DefaultDependencies=no
 After=local-fs.target ps4-ensure-ttys.service
 Before=getty@tty1.service
@@ -423,6 +453,14 @@ WantedBy=multi-user.target
 HU
 		ln -sf ../ps4-hush-console.service \
 			/newroot/etc/systemd/system/multi-user.target.wants/ps4-hush-console.service 2>/dev/null || true
+		# LOGGER-ONLY: systemd Manager must not paint raw status on HDMI
+		ps4_ensure_dir /newroot/etc/systemd/system.conf.d
+		cat >/newroot/etc/systemd/system.conf.d/ps4-logger-only.conf <<'SL'
+[Manager]
+ShowStatus=no
+LogLevel=warning
+LogTarget=journal
+SL
 	fi
 	# profile.d backup so startx runs even if .bash_profile skipped
 	ps4_ensure_dir /newroot/etc/profile.d
@@ -514,7 +552,8 @@ if [ -x /bin/ps4-boot-display.sh ]; then
 	ps4_blog "display=${PS4_BOOT_DISPLAY} — handoff done; Arch desktop next"
 elif [ "$PS4_BOOT_DISPLAY" = "logs" ]; then
 	touch /run/ps4-console-live 2>/dev/null || true
-	[ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk || true
+	[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true
+	dmesg -n 1 2>/dev/null || true
 else
 	touch /run/ps4-splash-stop 2>/dev/null || true
 	[ -f /run/ps4-splash.pid ] && kill -9 "$(cat /run/ps4-splash.pid)" 2>/dev/null || true
@@ -531,9 +570,11 @@ else
 	[ -f /run/ps4-boot-watchdog-early.pid ] && kill -9 "$(cat /run/ps4-boot-watchdog-early.pid)" 2>/dev/null || true
 fi
 command -v ps4_locks_reset >/dev/null 2>&1 && ps4_locks_reset
-# Keep console readable in logs mode through switch_root; hush only for animation
+# Through Nazky eumount/switch_root: keep RAW printk quiet so Unmounting /proc
+# and later lines stay on unified [datetime] >>> (never drop format here).
 if [ "$PS4_BOOT_DISPLAY" = "logs" ]; then
-	[ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk || true
+	[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true
+	dmesg -n 1 2>/dev/null || true
 	touch /run/ps4-console-live 2>/dev/null || true
 else
 	[ -e /proc/sys/kernel/printk ] && printf '%s' '0' >/proc/sys/kernel/printk || true
@@ -542,6 +583,36 @@ fi
 # INTENTIONAL handoff — not a crash. Leftover initramfs WD after switch_root
 # loses /bin/busybox and false-TIMEOUT; we kill it HERE on purpose.
 ps4_blog "initramfs WD handoff OK (intentional) — switch_root to Arch…"
+
+# NEVER-AGAIN: eumount /proc kills /proc/cmdline → Nazky einfo stopped calling
+# unified logger → HDMI fell back to raw Arch/systemd after "Unmounting /proc…".
+# Durable copies BEFORE Nazky fallthrough (eumount /sys /proc).
+ps4_ensure_dir /run /newroot/run /newroot/usr/local/sbin /newroot/usr/local/lib
+if [ -r /proc/cmdline ]; then
+	cp -f /proc/cmdline /run/ps4-cmdline 2>/dev/null || true
+	cp -f /proc/cmdline /newroot/run/ps4-cmdline 2>/dev/null || true
+fi
+printf '%s\n' "${PS4_BOOT_DISPLAY:-logs}" >/run/ps4-boot-display 2>/dev/null || true
+printf '%s\n' "${PS4_BOOT_DISPLAY:-logs}" >/newroot/run/ps4-boot-display 2>/dev/null || true
+touch /run/ps4-console-live /newroot/run/ps4-console-live 2>/dev/null || true
+touch /run/ps4-logger-only /newroot/run/ps4-logger-only 2>/dev/null || true
+[ -f /run/ps4-logs-started ] && touch /newroot/run/ps4-logs-started 2>/dev/null || true
+# Prevent Arch hush from clear+Welcome+full dmesg replay (black screen / PnP freeze look)
+[ -f /run/ps4-dmesg-replayed ] && touch /newroot/run/ps4-dmesg-replayed 2>/dev/null || true
+# logger-only already mirrored above → Arch continue-logs (no second Welcome)
+# Arch must keep the same emitter binary (initramfs /bin vanishes at switch_root)
+if [ -x /bin/ps4-boot-log.sh ]; then
+	cp -f /bin/ps4-boot-log.sh /newroot/usr/local/sbin/ps4-boot-log.sh 2>/dev/null || true
+	chmod 755 /newroot/usr/local/sbin/ps4-boot-log.sh 2>/dev/null || true
+	ln -sf /usr/local/sbin/ps4-boot-log.sh /newroot/bin/ps4-boot-log.sh 2>/dev/null || true
+fi
+if [ -f /bin/ps4-boot-paths.sh ]; then
+	cp -f /bin/ps4-boot-paths.sh /newroot/usr/local/lib/ps4-boot-paths.sh 2>/dev/null || true
+	chmod 644 /newroot/usr/local/lib/ps4-boot-paths.sh 2>/dev/null || true
+fi
+[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true
+dmesg -n 1 2>/dev/null || true
+ps4_blog "durable logs flags + ps4-boot-log.sh mirrored into Arch — eumount /proc next"
 
 # Fall through to Nazky's normal mount/switch_root of /newroot (already mounted).
 # If Nazky remounts Arch.img again, skip duplicate — marker for patched layouts:

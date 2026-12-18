@@ -25,8 +25,13 @@ PS4_BLOG_ERR='\033[1;30m>\033[0;31m>\033[1;31m>'
 PS4_BLOG_RESET='\033[0m'
 
 ps4_blog_is_logs() {
-	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && return 0
+	# /run flags first — survive eumount /proc (cmdline vanishes with /proc)
 	[ -f /run/ps4-console-live ] && return 0
+	[ -f /run/ps4-logs-started ] && return 0
+	[ -f /run/ps4-boot-display ] && \
+		grep -qiE '^(logs|log|verbose|console|text)$' /run/ps4-boot-display 2>/dev/null && return 0
+	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && return 0
+	grep -q 'ps4_bootdisp=logs' /run/ps4-cmdline 2>/dev/null && return 0
 	[ -f /ps4hdd/system/boot/ps4-boot-display.txt ] && \
 		grep -qiE '^(logs|log|verbose|console|text)$' /ps4hdd/system/boot/ps4-boot-display.txt 2>/dev/null && return 0
 	[ -f /data/linux/boot/ps4-boot-display.txt ] && \
@@ -34,31 +39,51 @@ ps4_blog_is_logs() {
 	return 1
 }
 
-# Geometry from fb0 assuming 8×16 cell (matches stty 240×67 @ 1080p).
+# Geometry from fb0. Prefer 8×16 (240×67 @ 1080p). NEVER leave 80-col defaults —
+# that wraps mid-line at ~half HDMI with empty space on the right.
 ps4_blog_geom() {
 	_cols=240
 	_rows=67
+	_fw=8
+	_fh=16
+	# Optional font name hint (VGA8x8 / VGA8x16 / …)
+	if [ -r /sys/module/fbcon/parameters/font ]; then
+		_fn=$(cat /sys/module/fbcon/parameters/font 2>/dev/null)
+		case "$_fn" in
+		*8x8*|*8x14*|*8x16*) _fw=8 ;;
+		*16x*) _fw=16 ;;
+		esac
+	fi
 	if [ -r /sys/class/graphics/fb0/virtual_size ]; then
 		_w=$(cut -d, -f1 /sys/class/graphics/fb0/virtual_size 2>/dev/null)
 		_h=$(cut -d, -f2 /sys/class/graphics/fb0/virtual_size 2>/dev/null)
 		# shellcheck disable=SC2003
-		[ -n "$_w" ] && [ "$_w" -gt 0 ] 2>/dev/null && _cols=$(expr "$_w" / 8 2>/dev/null || echo 240)
-		[ -n "$_h" ] && [ "$_h" -gt 0 ] 2>/dev/null && _rows=$(expr "$_h" / 16 2>/dev/null || echo 67)
+		[ -n "$_w" ] && [ "$_w" -gt 0 ] 2>/dev/null && _cols=$(expr "$_w" / "$_fw" 2>/dev/null || echo 240)
+		[ -n "$_h" ] && [ "$_h" -gt 0 ] 2>/dev/null && _rows=$(expr "$_h" / "$_fh" 2>/dev/null || echo 67)
 	fi
-	[ "$_cols" -ge 80 ] 2>/dev/null || _cols=80
+	# Floor: never softer than 160 cols on HD — 80-col wrap is the half-screen bug
+	[ "$_cols" -ge 160 ] 2>/dev/null || _cols=240
 	[ "$_rows" -ge 25 ] 2>/dev/null || _rows=25
-	# Cap soft wrap to real fbcon width so userspace matches kernel line breaks
 	[ "$_cols" -gt 240 ] 2>/dev/null && _cols=240
 	export COLUMNS="$_cols" LINES="$_rows" PS4_BLOG_COLS="$_cols" PS4_BLOG_ROWS="$_rows"
 	for _t in /dev/tty0 /dev/tty1 /dev/console; do
 		[ -c "$_t" ] || continue
 		stty cols "$_cols" rows "$_rows" <"$_t" 2>/dev/null || true
+		# Force winsize again (some fbcon resets to 80x25 after bind)
+		stty cols "$_cols" rows "$_rows" <"$_t" 2>/dev/null || true
 	done
-	# Also current stdin if it's a tty
 	if [ -t 0 ]; then
 		stty cols "$_cols" rows "$_rows" 2>/dev/null || true
 	fi
 	[ -e /sys/module/vt/parameters/default_utf8 ] && printf '1' >/sys/module/vt/parameters/default_utf8 2>/dev/null || true
+	return 0
+}
+
+# Raw kernel [uptime] on HDMI is forbidden once unified logger owns the screen.
+# Ring buffer still fills — we replay through emit with wall-clock stamps.
+ps4_blog_console_quiet_raw() {
+	[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk 2>/dev/null || true
+	dmesg -n 1 2>/dev/null || true
 	return 0
 }
 
@@ -68,16 +93,24 @@ ps4_blog_geom() {
 ps4_blog_apply_orbis_clock() {
 	[ -f /run/ps4-orbis-clock-applied ] && return 0
 	_epoch=
-	for _f in \
-		/user/system/boot/ps4-linux-orbis-utc.txt \
-		/data/linux/boot/ps4-linux-orbis-utc.txt \
-		/ps4hdd/system/boot/ps4-linux-orbis-utc.txt
-	do
-		[ -r "$_f" ] || continue
-		_epoch=$(tr -cd '0-9' <"$_f" 2>/dev/null | head -c 12)
-		[ -n "$_epoch" ] && [ "$_epoch" -gt 1700000000 ] 2>/dev/null && break
-		_epoch=
-	done
+	# Cmdline first — available before UFS (/data|/ps4hdd) so Welcome stamps are real datetime
+	if [ -r /proc/cmdline ]; then
+		_epoch=$(cat /proc/cmdline 2>/dev/null | tr ' ' '\n' | sed -n 's/^ps4_orbis_utc=//p' | head -n 1 | tr -cd '0-9')
+		[ -n "$_epoch" ] && [ "$_epoch" -gt 1700000000 ] 2>/dev/null || _epoch=
+	fi
+	if [ -z "$_epoch" ]; then
+		for _f in \
+			/run/ps4-linux-orbis-utc.txt \
+			/user/system/boot/ps4-linux-orbis-utc.txt \
+			/data/linux/boot/ps4-linux-orbis-utc.txt \
+			/ps4hdd/system/boot/ps4-linux-orbis-utc.txt
+		do
+			[ -r "$_f" ] || continue
+			_epoch=$(tr -cd '0-9' <"$_f" 2>/dev/null | head -c 12)
+			[ -n "$_epoch" ] && [ "$_epoch" -gt 1700000000 ] 2>/dev/null && break
+			_epoch=
+		done
+	fi
 	[ -n "$_epoch" ] || return 1
 	_y=
 	if command -v date >/dev/null 2>&1; then
@@ -126,19 +159,20 @@ ps4_blog_stamp() {
 }
 
 # Word-aware wrap to COLUMNS (busybox often has no fold -s).
+# Break only at spaces near the RIGHT edge — never at ~half screen.
 ps4_blog_wrap() {
 	_w=${PS4_BLOG_COLS:-${COLUMNS:-240}}
-	[ "$_w" -ge 40 ] 2>/dev/null || _w=80
-	# Leave room for stamp "[YYYY-MM-DD HH:MM:SS] " (21) + Nazky ">>> " (4)
-	_w=$(expr "$_w" - 25 2>/dev/null || echo 55)
-	[ "$_w" -ge 40 ] 2>/dev/null || _w=40
+	[ "$_w" -ge 160 ] 2>/dev/null || _w=240
+	# Leave room for stamp "[YYYY-MM-DD HH:MM:SS] " (21) + Nazky ">>> " (4) = 25
+	_w=$(expr "$_w" - 25 2>/dev/null || echo 215)
+	[ "$_w" -ge 120 ] 2>/dev/null || _w=200
 	_in=$1
 	# Prefer fold -s when present
 	if command -v fold >/dev/null 2>&1; then
 		printf '%s\n' "$_in" | fold -s -w "$_w"
 		return 0
 	fi
-	# awk word wrap
+	# awk word wrap — long tokens (hex) soft-split only when longer than width
 	if command -v awk >/dev/null 2>&1; then
 		printf '%s\n' "$_in" | awk -v w="$_w" '
 		{
@@ -146,6 +180,11 @@ ps4_blog_wrap() {
 			n=split($0, a, / /)
 			for (i=1; i<=n; i++) {
 				word=a[i]
+				while (length(word) > w) {
+					if (line!="") { print line; line="" }
+					print substr(word,1,w)
+					word=substr(word,w+1)
+				}
 				if (line=="") { line=word; continue }
 				if (length(line)+1+length(word) <= w) line=line " " word
 				else { print line; line=word }
@@ -157,13 +196,54 @@ ps4_blog_wrap() {
 	printf '%s\n' "$_in"
 }
 
+# Queue early lines until Welcome+replay owns HDMI (same SoT style later).
+ps4_blog_queue_early() {
+	_kind=$1
+	shift
+	[ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
+	# kind<TAB>message — flushed after Welcome with wall stamps
+	printf '%s\t%s\n' "$_kind" "$*" >>/run/ps4-early-blog.txt 2>/dev/null || true
+	# SoT immediately when UFS up (same unified file)
+	[ "${PS4_BLOG_HDMI_ONLY:-0}" = "1" ] && return 0
+	_stage=${PS4_BLOG_STAGE:-init}
+	_ts=$(ps4_blog_stamp)
+	if command -v ps4_boot_log >/dev/null 2>&1; then
+		ps4_boot_log "$_stage" "$*"
+	else
+		printf '%s [%s] %s\n' "$_ts" "$_stage" "$*" >>/ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
+		chmod 0666 /ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
+	fi
+	return 0
+}
+
+ps4_blog_flush_early() {
+	[ -s /run/ps4-early-blog.txt ] || return 0
+	# shellcheck disable=SC2162
+	while IFS= read -r _eline || [ -n "$_eline" ]; do
+		[ -n "$_eline" ] || continue
+		_ek=${_eline%%	*}
+		_em=${_eline#*	}
+		[ "$_ek" = "$_eline" ] && _ek=info
+		PS4_BLOG_HDMI_ONLY=1 PS4_BLOG_FORCE=1 ps4_blog_emit "$_ek" "$_em"
+	done </run/ps4-early-blog.txt
+	rm -f /run/ps4-early-blog.txt 2>/dev/null || true
+	return 0
+}
+
 # Nazky: stamp + >>>  (eerror: message stays red until reset)
 # Args: kind(info|warn|err) message…
 # NEVER-AGAIN: periodic "still running (Ns)" heartbeats — stamp each real event instead.
+# NEVER-AGAIN: raw printk [  11.609590] / bare printf on HDMI — always this emitter.
 ps4_blog_emit() {
 	_kind=$1
 	shift
 	_msg=$*
+	# Before unified takeover: queue (no half-screen raw paint)
+	if [ "${PS4_BLOG_FORCE:-0}" != "1" ] && [ ! -f /run/ps4-logs-started ]; then
+		ps4_blog_queue_early "$_kind" "$_msg"
+		return 0
+	fi
+	ps4_blog_geom
 	_ts=$(ps4_blog_stamp)
 	case "$_kind" in
 	warn) _mark=$PS4_BLOG_WARN ;;
@@ -186,6 +266,7 @@ ps4_blog_emit() {
 			fi
 			_first=0
 		else
+			# Continuation: pad under message (keep stamp column; full-width remainder)
 			printf '%s     %s\n' "$_ts" "$_ln" >"$_out" 2>/dev/null || printf '%s     %s\n' "$_ts" "$_ln"
 		fi
 	done
@@ -203,10 +284,42 @@ ps4_blog_emit() {
 	fi
 }
 
-ps4_blog_ok() { ps4_blog_is_logs || return 0; ps4_blog_geom; ps4_blog_emit info "$@"; }
-ps4_blog_warn() { ps4_blog_is_logs || return 0; ps4_blog_geom; ps4_blog_emit warn "$@"; }
-ps4_blog_err() { ps4_blog_is_logs || return 0; ps4_blog_geom; ps4_blog_emit err "$@"; }
-ps4_blog_info() { ps4_blog_is_logs || return 0; ps4_blog_geom; ps4_blog_emit info "$@"; }
+ps4_blog_ok() { ps4_blog_is_logs || return 0; ps4_blog_emit info "$@"; }
+ps4_blog_warn() { ps4_blog_is_logs || return 0; ps4_blog_emit warn "$@"; }
+ps4_blog_err() { ps4_blog_is_logs || return 0; ps4_blog_emit err "$@"; }
+ps4_blog_info() { ps4_blog_is_logs || return 0; ps4_blog_emit info "$@"; }
+
+# First visible boot line — always. Idempotent per boot (/run stamp).
+# HDMI (logs): top of screen after clear. SoT: first Linux userspace banner.
+# Anim: seeds /run/ps4-boot-status for splash strip when console is hush.
+ps4_blog_welcome() {
+	[ -f /run/ps4-welcome-shown ] && return 0
+	[ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
+	_msg="Welcome To Linux!"
+	# Status strip (anim) + file stamp even before HDMI console is live
+	printf '%s\n' "$_msg" >/run/ps4-boot-status 2>/dev/null || true
+	if command -v ps4_boot_log >/dev/null 2>&1; then
+		ps4_boot_log init "$_msg"
+	else
+		_ts=$(ps4_blog_stamp 2>/dev/null || date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '[boot]')
+		[ -n "$_ts" ] || _ts='[boot]'
+		printf '%s [init] %s\n' "$_ts" "$_msg" >>/ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
+		chmod 0666 /ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
+	fi
+	# HDMI only in logs product (never steal splash)
+	if ps4_blog_is_logs; then
+		ps4_blog_geom
+		_out=/dev/console
+		[ -c /dev/tty0 ] && _out=/dev/tty0
+		_ts=$(ps4_blog_stamp)
+		# Bright cyan >>> Welcome — first painted line after clear
+		printf '%s %b %b%s\n' "$_ts" "$PS4_BLOG_INFO" "$PS4_BLOG_RESET" "$_msg" >"$_out" 2>/dev/null \
+			|| printf '%s\n' "$_msg" >"$_out" 2>/dev/null \
+			|| printf '%s\n' "$_msg" || true
+	fi
+	touch /run/ps4-welcome-shown 2>/dev/null || true
+	return 0
+}
 
 # Classify a raw dmesg/line → ok|warn|err|info
 # Yellow = Baikal noise / non-blocking; red = real trouble; green = success markers.
@@ -268,14 +381,13 @@ ps4_blog_clear_screen() {
 }
 
 ps4_blog_console_loud() {
-	# Nazky stock: echo 8 > /proc/sys/kernel/printk — keep console visible
-	[ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk 2>/dev/null || true
-	dmesg -n 8 2>/dev/null || true
+	# Legacy name — MUST NOT raise printk 8 (that drops unified format after eumount).
+	# Keep vtcon bindable; quiet raw kernel; userspace emit paints HDMI.
+	ps4_blog_console_quiet_raw
 }
 
-# Wait until HDMI/fbcon can show text. Does NOT mute (Nazky never muted).
-# Wall-clock until paint is still ~10–12s on Baikal (amdgpu); we cannot
-# invent earlier pixels — only buffer + replay so top lines are ~t=0 / ~1s.
+# Wait until HDMI/fbcon can show text. Quiet raw printk while waiting —
+# unified logger paints Welcome + replay (datetime), never [  11.609590].
 ps4_blog_await_video() {
 	ps4_blog_is_logs || return 0
 	# Only skip await if we already painted a real bound fbcon
@@ -284,7 +396,8 @@ ps4_blog_await_video() {
 	fi
 	rm -f /run/ps4-video-ready 2>/dev/null || true
 	[ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
-	ps4_blog_console_loud
+	# Keep ring buffer filling; do NOT paint raw uptime stamps on HDMI
+	ps4_blog_console_quiet_raw
 	_max=${PS4_BLOG_WAIT_SEC:-45}
 	_t=0
 	while ! ps4_blog_video_ready; do
@@ -302,11 +415,11 @@ ps4_blog_await_video() {
 			done
 		fi
 		[ -e /sys/class/graphics/fb0/blank ] && printf '0' >/sys/class/graphics/fb0/blank 2>/dev/null || true
-		# Silent poll — no timer spam; stamps on real events after paint
+		ps4_blog_console_quiet_raw
 		sleep 1 2>/dev/null || busybox sleep 1 2>/dev/null || true
 	done
-	ps4_blog_console_loud
 	ps4_blog_geom
+	ps4_blog_console_quiet_raw
 	if ps4_blog_video_ready; then
 		touch /run/ps4-video-ready 2>/dev/null || true
 		_vs=$(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null)
@@ -317,20 +430,70 @@ ps4_blog_await_video() {
 	return 0
 }
 
-# Full logs product entry: await video → clear → dump early dmesg → live printk.
-ps4_blog_start_logs() {
+# After switch_root / Arch hush: keep LOGGER-ONLY — NEVER clear or re-Welcome.
+# NEVER-AGAIN 2026-12-18: second start-logs wiped stamps → black HDMI + full
+# dmesg replay again → looked frozen on "pnp: PnP ACPI: disabled".
+ps4_blog_continue_logs() {
 	ps4_blog_is_logs || return 0
-	# Re-enter if prior start ran before real fbcon (stamp without paint)
-	if [ -f /run/ps4-logs-started ] && [ -f /run/ps4-dmesg-replayed ] && ps4_blog_video_ready; then
+	[ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
+	ps4_blog_console_quiet_raw
+	ps4_blog_geom >/dev/null 2>&1 || true
+	touch /run/ps4-logs-started /run/ps4-logger-only /run/ps4-console-live 2>/dev/null || true
+	return 0
+}
+
+# Background kick — Welcome+replay as soon as fbcon binds, WITHOUT blocking UFS unlock.
+# NEVER-AGAIN: sync start-logs at post-emount stalled cryptsetup up to 45s.
+ps4_blog_start_logs_bg() {
+	ps4_blog_is_logs || return 0
+	[ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
+	if [ -f /run/ps4-dmesg-replayed ] || [ -f /run/ps4-logger-only ]; then
+		ps4_blog_continue_logs
 		return 0
 	fi
-	# Set wall clock ASAP so every stamp is real datetime (not 1970 / T+)
+	if [ -f /run/ps4-start-logs.pid ]; then
+		_p=$(cat /run/ps4-start-logs.pid 2>/dev/null)
+		[ -n "$_p" ] && kill -0 "$_p" 2>/dev/null && return 0
+	fi
+	_blog=/bin/ps4-boot-log.sh
+	[ -x "$_blog" ] || _blog=/usr/local/sbin/ps4-boot-log.sh
+	[ -x "$_blog" ] || _blog=/ps4hdd/system/boot/ps4-boot-log.sh
+	if [ -x "$_blog" ]; then
+		( "$_blog" start-logs; rm -f /run/ps4-start-logs.pid ) >/dev/kmsg 2>&1 &
+		echo $! >/run/ps4-start-logs.pid 2>/dev/null || true
+	else
+		ps4_blog_start_logs &
+		echo $! >/run/ps4-start-logs.pid 2>/dev/null || true
+	fi
+	return 0
+}
+
+# Full logs product: await → clear → Welcome → dmesg replay → early flush → quiet raw.
+# ONCE per boot — never wipe stamps / re-clear after switch_root.
+ps4_blog_start_logs() {
+	ps4_blog_is_logs || return 0
+	[ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
+	if [ -f /run/ps4-dmesg-replayed ] || [ -f /run/ps4-logger-only ]; then
+		ps4_blog_continue_logs
+		return 0
+	fi
+	if ! mkdir /run/ps4-start-logs.lock 2>/dev/null; then
+		_w=0
+		while [ ! -f /run/ps4-dmesg-replayed ] && [ ! -f /run/ps4-logger-only ] && [ "$_w" -lt 60 ]; do
+			_w=$((_w + 1))
+			sleep 1 2>/dev/null || busybox sleep 1 2>/dev/null || true
+		done
+		ps4_blog_continue_logs
+		return 0
+	fi
 	ps4_blog_apply_orbis_clock >/dev/null 2>&1 || true
 	ps4_blog_await_video
-	# Force visible replay after real paint path
-	rm -f /run/ps4-dmesg-replayed /run/ps4-logs-started 2>/dev/null || true
+	# First paint only — do NOT rm stamps (Arch re-replay caused black + PnP freeze look)
 	ps4_blog_replay_dmesg
-	touch /run/ps4-logs-started 2>/dev/null || true
+	touch /run/ps4-logs-started /run/ps4-logger-only /run/ps4-dmesg-replayed 2>/dev/null || true
+	printf '1\n' >/run/ps4-logger-only 2>/dev/null || true
+	ps4_blog_console_quiet_raw
+	rmdir /run/ps4-start-logs.lock 2>/dev/null || true
 	return 0
 }
 
@@ -339,36 +502,47 @@ ps4_blog_replay_dmesg() {
 	[ -f /run/ps4-dmesg-replayed ] && return 0
 	ps4_blog_geom
 	[ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
-	# Clear first so TOP of HDMI is early kernel time (~0–1s), not blank + [11.x]
+	# Clear first so TOP of HDMI is Welcome, then unified lines (no raw uptime).
 	ps4_blog_clear_screen
 	ps4_blog_apply_orbis_clock >/dev/null 2>&1 || true
-	ps4_blog_info "kernel log from t=0 (HDMI paint ~10-12s wall; stamps are Orbis wall clock)"
+	# ALWAYS first visible boot log line (then everything else)
+	PS4_BLOG_FORCE=1 ps4_blog_welcome
+	# Temporarily mark started so emit paints (not queues) during replay
+	touch /run/ps4-logs-started 2>/dev/null || true
+	PS4_BLOG_FORCE=1 ps4_blog_info "kernel log from t=0 (stamps = Orbis wall clock)"
 	# Cap so we do not flood forever; head of buffer = earliest (cutoff fix)
 	if ! command -v dmesg >/dev/null 2>/dev/null; then
-		ps4_blog_warn "dmesg missing — cannot replay early log"
+		PS4_BLOG_FORCE=1 ps4_blog_warn "dmesg missing — cannot replay early log"
 		touch /run/ps4-dmesg-replayed 2>/dev/null || true
 		return 0
 	fi
-	# Prefer chronological full buffer; raise cap so pre-fbcon (~12s) is included
 	_n=0
 	_max=800
 	# shellcheck disable=SC2162
 	dmesg 2>/dev/null | while IFS= read -r _line || [ -n "$_line" ]; do
 		_n=$(expr "$_n" + 1 2>/dev/null || echo "$_n")
 		[ "$_n" -gt "$_max" ] 2>/dev/null && break
-		# Drop kernel [uptime] prefix — our stamp is wall clock (Orbis UTC)
+		# Drop kernel [uptime] prefix + padded spaces — our stamp is wall clock
 		_line=$(printf '%s' "$_line" | sed 's/^\[[[:space:]]*[0-9.]*\][[:space:]]*//')
+		[ -n "$_line" ] || continue
+		# Drop pure printk ratelimit noise (looks like "improper" mid-format)
+		case "$_line" in
+		*"callbacks suppressed"*|*"message rate-limited"*)
+			continue ;;
+		esac
 		_cls=$(ps4_blog_classify "$_line")
 		case "$_cls" in
-		ok) ps4_blog_emit info "$_line" ;;
-		warn) ps4_blog_emit warn "$_line" ;;
-		err) ps4_blog_emit err "$_line" ;;
-		*) ps4_blog_emit info "$_line" ;;
+		ok) PS4_BLOG_FORCE=1 ps4_blog_emit info "$_line" ;;
+		warn) PS4_BLOG_FORCE=1 ps4_blog_emit warn "$_line" ;;
+		err) PS4_BLOG_FORCE=1 ps4_blog_emit err "$_line" ;;
+		*) PS4_BLOG_FORCE=1 ps4_blog_emit info "$_line" ;;
 		esac
 	done
-	ps4_blog_info "end buffered log — live printk from here"
+	ps4_blog_flush_early
+	PS4_BLOG_FORCE=1 ps4_blog_info "end buffered log — unified logger owns HDMI"
 	# Stamp only after emit attempt (screen already cleared + early lines painted)
 	touch /run/ps4-dmesg-replayed 2>/dev/null || true
+	ps4_blog_console_quiet_raw
 	return 0
 }
 
@@ -381,6 +555,9 @@ ps4-boot-log.sh)
 	geom) ps4_blog_geom; echo "cols=${PS4_BLOG_COLS:-?} rows=${PS4_BLOG_ROWS:-?}" ;;
 	await|await-video) ps4_blog_await_video ;;
 	start|start-logs) ps4_blog_start_logs ;;
+	start-bg|start-logs-bg) ps4_blog_start_logs_bg ;;
+	continue|continue-logs) ps4_blog_continue_logs ;;
+	welcome) ps4_blog_welcome ;;
 	ok|success) ps4_blog_ok "$@" ;;
 	warn|warning) ps4_blog_warn "$@" ;;
 	err|error|fail) ps4_blog_err "$@" ;;
@@ -388,7 +565,7 @@ ps4-boot-log.sh)
 	replay|replay-dmesg) ps4_blog_replay_dmesg ;;
 	classify) ps4_blog_classify "$*" ;;
 	*)
-		echo "usage: $0 geom|await-video|start-logs|ok|warn|err|info|replay-dmesg [msg]" >&2
+		echo "usage: $0 geom|await-video|start-logs|start-logs-bg|continue-logs|welcome|ok|warn|err|info|replay-dmesg [msg]" >&2
 		exit 1
 		;;
 	esac

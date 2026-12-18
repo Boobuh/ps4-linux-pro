@@ -27,6 +27,7 @@ struct KernelOption {
   bool onDisk = false;
   bool canDownload = false;
   bool recommended = false;
+  unsigned releasedYmd = 0; // YYYYMMDD — list/default newest first
 };
 
 namespace KernelDownload {

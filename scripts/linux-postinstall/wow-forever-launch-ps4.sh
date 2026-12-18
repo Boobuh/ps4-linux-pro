@@ -39,10 +39,24 @@ export DXVK_HUD="${DXVK_HUD:-fps}"
 # Cap present rate — Gladius IMMEDIATE + first present → black client + gfx hang (2026-12-18)
 export DXVK_FRAME_RATE="${DXVK_FRAME_RATE:-30}"
 export MESA_VK_WSI_PRESENT_MODE="${MESA_VK_WSI_PRESENT_MODE:-fifo}"
-# Single compiler thread — fewer simultaneous CS submits into fragile Liverpool rings
-export DXVK_CONFIG="${DXVK_CONFIG:-dxvk.numCompilerThreads = 1}"
+# DXVK 1.10.x: DXVK_CONFIG env is unreliable / often ignored → always write dxvk.conf in cwd.
+# Proven 2026-12-18: env said numCompilerThreads=1 but log still "Using 5 compiler threads".
+DXVK_CONF="$FOREVER/dxvk.conf"
+if [[ "${PS4_WOW_WRITE_DXVK_CONF:-1}" == "1" ]]; then
+  cat >"$DXVK_CONF" <<'EOF'
+# PS4 Gladius / Liverpool — keep CS submits calm (see docs/WOW-FOREVER-PS4-OPT.md)
+dxvk.numCompilerThreads = 1
+dxvk.maxFrameRate = 30
+dxgi.syncInterval = 1
+dxgi.numBackBuffers = 2
+EOF
+fi
+export DXVK_CONFIG_FILE="${DXVK_CONFIG_FILE:-$DXVK_CONF}"
+# Backup syntax (no spaces) if a newer DXVK honors the env
+export DXVK_CONFIG="${DXVK_CONFIG:-dxvk.numCompilerThreads=1;dxvk.maxFrameRate=30;dxgi.syncInterval=1}"
 # Liverpool/Gladius Mesa ~21: HiZ/DCC + ACO have hung Wow on first draw (amdgpu_job_timedout
 # ring gfx / dxvk-submit). Prefer LLVM + disable HiZ/DCC/NGG; zerovram helps some AMD hangs.
+# 2026-12-18 controlled try: LLVM DID engage (gx: LIVERPOOL LLVM 11.0.0) — still gfx timeout.
 export RADV_DEBUG="${RADV_DEBUG:-nodcc,nohiz,nongg,llvm,zerovram}"
 # PS4 RADV (mesa ~21) is Vulkan 1.2 — DXVK 2.1+ needs 1.3. Use DXVK ≤1.10.3 in the prefix.
 unset DXVK_ASYNC
@@ -83,9 +97,11 @@ if ((${#EXTRA[@]} == 0)); then
   EXTRA=(-d3d11)
 fi
 
-# Wine virtual desktop isolates grab/focus; BN already uses this pattern.
-# Skip if caller already passed explorer /desktop=…
-USE_VDESK=1
+# Virtual desktop is GOOD for Battle.net CEF; BAD for Forever on JWM:
+# taskbar shows "wine"/explorer, cursor never becomes in-game, looks worse (2026-12-18).
+# Opt-in only: PS4_WOW_VDESK=1
+USE_VDESK=0
+[[ "${PS4_WOW_VDESK:-0}" == "1" ]] && USE_VDESK=1
 for a in "${EXTRA[@]}"; do
   [[ "$a" == *"/desktop="* ]] && USE_VDESK=0
 done

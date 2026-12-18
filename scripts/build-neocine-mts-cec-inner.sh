@@ -57,10 +57,11 @@ cp -f /work/cec/driver/ps4_cec.c drivers/ps4/ps4-cec.c
 if ! grep -q "PS4_CEC" drivers/ps4/Makefile; then
   printf '\nobj-$(CONFIG_PS4_CEC) += ps4-cec.o\n' >> drivers/ps4/Makefile
 fi
-# Treat our new driver as hard-fail on any unused/warning.
-if ! grep -q 'CFLAGS_ps4-cec.o' drivers/ps4/Makefile; then
-  printf '\n# ps4-cec: zero-warning gate (incl. unused)\nCFLAGS_ps4-cec.o += -Werror -Wunused -Wunused-parameter\n' >> drivers/ps4/Makefile
-fi
+# Hard-fail on unused *variables* / local warnings in our file.
+# Do NOT add -Wunused-parameter: it false-fails on kernel header static inlines.
+# Force the flag even on FAST rebuilds (volume Makefile may have an older line).
+sed -i '/CFLAGS_ps4-cec\.o/d' drivers/ps4/Makefile
+printf '\n# ps4-cec: zero unused-variable / warning gate\nCFLAGS_ps4-cec.o += -Werror -Wunused -Wno-unused-parameter\n' >> drivers/ps4/Makefile
 if ! grep -q "config PS4_CEC" drivers/media/Kconfig; then
   cat >> drivers/media/Kconfig <<'EOF'
 
@@ -106,22 +107,35 @@ grep -E "CONFIG_PS4_GBE|CONFIG_PS4_CEC|CONFIG_CEC_CORE|CONFIG_MEDIA_CEC|CONFIG_L
 JOBS="${PS4_MAKE_JOBS:-4}"
 echo "firmware mrvl files: $(ls /work/firmware/mrvl 2>/dev/null | wc -l)"
 echo "=== building bzImage (gcc $(gcc -dumpversion), -j${JOBS}) ==="
-# Capture compile output for the CEC gate
+# Capture compile output for the CEC / drivers/ps4 gate
 make -j"${JOBS}" bzImage 2>&1 | tee /tmp/make-bzImage.log
 make -j"${JOBS}" modules 2>&1 | tee /tmp/make-modules.log
-# Fail if our driver emitted any warning (should be impossible with -Werror, belt+suspenders)
-if grep -E 'ps4-cec\.[cso].*warning:|warning:.*ps4-cec' /tmp/make-bzImage.log /tmp/make-modules.log; then
-  echo "FAIL: ps4-cec compiler warnings"
+cat /tmp/make-bzImage.log /tmp/make-modules.log > /tmp/make-all.log
+
+# Hard fail: any compiler warning/error in our PS4 / CEC / GBE paths.
+if grep -E '(^|/| )(drivers/ps4/|drivers/net/ethernet/sony/|ps4-cec\.)[^ ]*\.(c|h|o).*warning:|warning:.*(drivers/ps4/|ps4-cec|ps4_gbe)' /tmp/make-all.log; then
+  echo "FAIL: warnings in drivers/ps4 / ps4-cec / sony GBE"
   exit 1
 fi
-if ! grep -q 'ps4-cec\.o' /tmp/make-modules.log && ! grep -q 'ps4-cec\.ko' /tmp/make-modules.log; then
-  # Incremental make may be quiet if already up to date — force one file
-  make drivers/ps4/ps4-cec.o 2>&1 | tee /tmp/make-ps4-cec.log
-  if grep -E 'warning:|error:' /tmp/make-ps4-cec.log; then
-    echo "FAIL: ps4-cec rebuild unclean"
-    exit 1
-  fi
+if grep -E '(^|/| )(drivers/ps4/|drivers/net/ethernet/sony/|ps4-cec\.)[^ ]*\.(c|h|o).*error:|error:.*(drivers/ps4/|ps4-cec|ps4_gbe)' /tmp/make-all.log; then
+  echo "FAIL: errors in drivers/ps4 / ps4-cec / sony GBE"
+  exit 1
 fi
+# Unused-variable anywhere under drivers/ps4 (even if path formatting differs)
+if grep -E 'unused variable|set but not used|defined but not used' /tmp/make-all.log | grep -E 'drivers/ps4|ps4-cec|ps4_gbe'; then
+  echo "FAIL: unused variables in PS4/CEC/GBE"
+  exit 1
+fi
+
+# Force a clean one-file rebuild so -Werror on ps4-cec always runs this turn.
+rm -f drivers/ps4/ps4-cec.o drivers/ps4/ps4-cec.mod.o drivers/ps4/ps4-cec.ko
+make drivers/ps4/ps4-cec.o 2>&1 | tee /tmp/make-ps4-cec.log
+if grep -E 'warning:|error:' /tmp/make-ps4-cec.log; then
+  echo "FAIL: ps4-cec rebuild unclean"
+  exit 1
+fi
+make -j"${JOBS}" modules 2>&1 | tee -a /tmp/make-modules.log
+echo "NOUNUSED_OK CLEAN_ps4_tree=1"
 
 rm -rf /work/out/modules /work/out/cec-mod
 make INSTALL_MOD_PATH=/work/out/modules modules_install
@@ -140,4 +154,4 @@ ls -la /work/out/bzImage /work/out/cec-mod/
 test -f /work/out/cec-mod/ps4-cec.ko
 test -f /work/out/cec-mod/cec.ko
 test -s /work/out/bzImage
-echo "BUILT $(stat -c%s /work/out/bzImage) bytes LOCALVERSION=-neocine-1.1-mts-cec CLEAN_ps4_cec=1"
+echo "BUILT $(stat -c%s /work/out/bzImage) bytes LOCALVERSION=-neocine-1.1-mts-cec CLEAN_ps4_cec=1 CLEAN_ps4_tree=1 NOUNUSED_OK"

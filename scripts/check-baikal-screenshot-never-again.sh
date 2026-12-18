@@ -129,15 +129,18 @@ if echo "$E2WIN" | grep -E 'ps4-hush-console\.sh[[:space:]]*$' >/dev/null 2>&1; 
 fi
 ok "snippet post-e2fsck hush is mode-aware"
 
-# --- console progress ---
-grep -q '/dev/console' "$SNIP" || die "snippet missing /dev/console progress"
-if ! grep -A20 'ps4_blog()' "$SNIP" | grep -q '/dev/console'; then
-  die "ps4_blog() does not echo to /dev/console"
+# --- console progress (unified logger — never raw printf to HDMI) ---
+if ! grep -A25 'ps4_blog()' "$SNIP" | grep -q 'ps4-boot-log\.sh'; then
+  die "ps4_blog() must route HDMI through ps4-boot-log.sh (unified style)"
+fi
+# Forbid raw console printf inside ps4_blog (half-wrap / no datetime)
+if grep -A25 'ps4_blog()' "$SNIP" | grep -vE '^\s*#' | grep -qE 'printf.*/dev/console|>/dev/console'; then
+  die "ps4_blog() still raw-prints /dev/console — use ps4-boot-log.sh"
 fi
 grep -q 'P0 ok acpi=noirq' "$SYNC" || die "sync missing P0 acpi=noirq canary"
 grep -q 'ftp-dual-slot\|Dual-slot identical bootargs' "$SYNC" \
   || die "sync missing dual-slot identical bootargs"
-ok "post-UFS console + P0 canary + dual-slot bootargs"
+ok "post-UFS unified blog + P0 canary + dual-slot bootargs"
 
 # --- packed init ---
 if [[ -f "$CPIO" ]]; then
@@ -145,12 +148,12 @@ if [[ -f "$CPIO" ]]; then
   gzip -dc "$CPIO" | (cd "$TMP" && cpio -id init 2>/dev/null) || true
   if [[ -f "$TMP/init" ]]; then
     grep -q 'P0 ok acpi=noirq' "$TMP/init" || die "packed /init missing P0 canary"
-    grep -q '/dev/console' "$TMP/init" || die "packed /init missing /dev/console"
+    grep -q 'ps4-boot-log\.sh' "$TMP/init" || die "packed /init missing unified ps4-boot-log.sh"
     if sed -n '/e2fsck Arch\|ps4-e2fsck-arch/,/PS4_BOOT_ORDER:P5/p' "$TMP/init" \
       | grep -E 'ps4-hush-console\.sh[[:space:]]*$' >/dev/null 2>&1; then
       die "packed /init full-hush after e2fsck"
     fi
-    ok "packed /init canary + console + mode-aware hush"
+    ok "packed /init canary + unified blog + mode-aware hush"
   fi
   rm -rf "$TMP"
 fi

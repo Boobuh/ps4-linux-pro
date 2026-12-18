@@ -43,7 +43,8 @@ ps4_status_seed_strip() {
 	if [ -s /etc/ps4-splash/status-default.raw ]; then
 		cp -f /etc/ps4-splash/status-default.raw /run/ps4-status-strip.raw 2>/dev/null || \
 			cat /etc/ps4-splash/status-default.raw >/run/ps4-status-strip.raw 2>/dev/null || true
-		printf '%s\n' "waiting for disk..." >/run/ps4-boot-status 2>/dev/null || true
+		# First splash status — Welcome; later steps overwrite (e2fsck/disk/…)
+		printf '%s\n' "Welcome To Linux!" >/run/ps4-boot-status 2>/dev/null || true
 		return 0
 	fi
 	return 1
@@ -689,7 +690,7 @@ if [ "$MODE" = animate ]; then
 	# refreshes from ps4_blog. Every frame re-blits after full-frame paint.
 	cut -d. -f1 /proc/uptime >/run/ps4-splash-t0 2>/dev/null || echo 0 >/run/ps4-splash-t0
 	if [ ! -s /run/ps4-boot-status ]; then
-		printf '%s\n' "waiting for disk..." >/run/ps4-boot-status 2>/dev/null || true
+		printf '%s\n' "Welcome To Linux!" >/run/ps4-boot-status 2>/dev/null || true
 	fi
 	ps4_status_seed_strip || true
 	# Rebuild strip only (no FB blit) — animator owns blits under ps4_fb_lock

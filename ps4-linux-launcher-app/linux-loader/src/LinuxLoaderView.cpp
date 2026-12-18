@@ -802,11 +802,21 @@ void LinuxLoaderView::OpenKernelPicker() {
   ResetSelectionHighlight();
   m_SubScreen = SubScreen::PickKernel;
   m_PickerSelected = 0;
+  // Prefer currently active; else newest/recommended (ListOptions already sorts newest-first).
+  int activeIdx = -1;
+  int newestIdx = -1;
   for (size_t i = 0; i < m_KernelOptions.size(); i++) {
-    if (m_KernelOptions[i].isActive || m_KernelOptions[i].recommended) {
-      m_PickerSelected = static_cast<int>(i);
-      break;
+    if (m_KernelOptions[i].isActive && activeIdx < 0) {
+      activeIdx = static_cast<int>(i);
     }
+    if ((m_KernelOptions[i].recommended || m_KernelOptions[i].releasedYmd > 0) && newestIdx < 0) {
+      newestIdx = static_cast<int>(i);
+    }
+  }
+  if (activeIdx >= 0) {
+    m_PickerSelected = activeIdx;
+  } else if (newestIdx >= 0) {
+    m_PickerSelected = newestIdx;
   }
 }
 

@@ -3,26 +3,55 @@
 #include <cstring>
 
 // Curated feeRnt / community bzImages — tagged by southbridge so the Orbis app
-// only offers downloads that match DetectPlatform(). Sizes from GitHub release
-// assets (feeRnt/ps4-linux-12xx). Dest always primary boot slot; KernelDownload
-// mirrors to /user/system/boot/.
+// only offers downloads that match DetectPlatform(). Dest always primary boot
+// slot; KernelDownload mirrors to /user/system/boot/.
+//
+// Baikal neocine family (pick in Kernel menu; default = newest releasedYmd):
+//   neocine-1.1-mts-cec  — LAN + CEC build (local Mac sync)
+//   neocine-1.1-mts      — LAN via ps4_gbe (local Mac sync; proven)
+//   feernt-5.4.247-neocine — stock feeRnt (HTTPS; no copper LAN)
 
 static const KernelCatalogEntry kCatalog[] = {
-    // --- Baikal (PS4 Slim/Pro Gladius path) ---
+    // --- Baikal neocine family (newest first in source for readability) ---
+    {
+        "neocine-1.1-mts-cec",
+        "neocine mts-cec (LAN+CEC) *",
+        "",
+        "/data/linux/boot/bzImage",
+        7816704,
+        7000000,
+        12000000,
+        kKernelSbBaikal,
+        true,
+        20261218u,
+    },
+    {
+        "neocine-1.1-mts",
+        "neocine mts (LAN)",
+        "",
+        "/data/linux/boot/bzImage",
+        9180160,
+        8000000,
+        12000000,
+        kKernelSbBaikal,
+        false,
+        20261216u,
+    },
     {
         "feernt-5.4.247-neocine",
-        "feeRnt 5.4.247 neocine (Baikal Pro) *",
+        "feeRnt neocine stock",
         "https://github.com/feeRnt/ps4-linux-12xx/releases/download/v5.4.247__neocine-1.1/bzImage_GCC-11",
         "/data/linux/boot/bzImage",
         9872896,
         8000000,
         12000000,
         kKernelSbBaikal,
-        true,
+        false,
+        20260311u,
     },
     {
         "feernt-5.4.247-baikal-mt76",
-        "feeRnt 5.4.247 Baikal MT7668 / blackscreen",
+        "feeRnt Baikal mt76",
         "https://github.com/feeRnt/ps4-linux-12xx/releases/download/v5.4.247__baikal_mt76/bzImage",
         "/data/linux/boot/bzImage",
         9094144,
@@ -30,10 +59,11 @@ static const KernelCatalogEntry kCatalog[] = {
         12000000,
         kKernelSbBaikal,
         false,
+        20250301u,
     },
     {
         "feernt-5.4.247-baikal-dfaus",
-        "feeRnt 5.4.247 Baikal dfaus (blackscreen)",
+        "feeRnt Baikal dfaus",
         "https://github.com/feeRnt/ps4-linux-12xx/releases/download/v5.4.247__baikal/bzImage",
         "/data/linux/boot/bzImage",
         7775232,
@@ -41,12 +71,13 @@ static const KernelCatalogEntry kCatalog[] = {
         11000000,
         kKernelSbBaikal,
         false,
+        20250201u,
     },
 
     // --- Aeolia / Belize ---
     {
         "feernt-6.15.4-crashnt-4.8.3",
-        "feeRnt 6.15.4 crashnt-4.8.3 (Aeolia/Belize) *",
+        "feeRnt crashnt-4.8.3 *",
         "https://github.com/feeRnt/ps4-linux-12xx/releases/download/v6.15.4__crashnt-4.8.3/bzImage",
         "/data/linux/boot/bzImage",
         18088960,
@@ -54,10 +85,11 @@ static const KernelCatalogEntry kCatalog[] = {
         22000000,
         kKernelSbAeoliaBelize,
         true,
+        20250601u,
     },
     {
         "feernt-5.15.15-obsidianx-4.0",
-        "feeRnt 5.15.15 obsidianx-4.0 (Belize)",
+        "feeRnt obsidianx-4.0",
         "https://github.com/feeRnt/ps4-linux-12xx/releases/download/v5.15.15__obsidianx-4.0/bzImage_GCC-11",
         "/data/linux/boot/bzImage",
         14053152,
@@ -65,19 +97,7 @@ static const KernelCatalogEntry kCatalog[] = {
         18000000,
         kKernelSbBelize,
         false,
-    },
-
-    // --- Legacy fallback (any board; not recommended) ---
-    {
-        "fluffy-5.4.170-ps4",
-        "Fluffy 5.4.170-ps4 (legacy)",
-        "https://github.com/iscsi-osx/ps4linux/releases/download/5.4.170-ps4/bzImage",
-        "/data/linux/boot/bzImage",
-        0,
-        7500000,
-        16000000,
-        kKernelSbAll,
-        false,
+        20240101u,
     },
 };
 
@@ -160,16 +180,26 @@ const KernelCatalogEntry &EntryFor(SouthbridgeKind kind, int filteredIndex) {
 }
 
 const char *DefaultKernelIdFor(SouthbridgeKind kind) {
-  // Prefer recommended for this board.
+  // Always prefer newest compatible (highest releasedYmd); then recommended; then first.
+  const KernelCatalogEntry *best = nullptr;
   for (const auto &e : kCatalog) {
-    if (Compatible(e, kind) && e.recommended) {
-      return e.id;
+    if (!Compatible(e, kind)) {
+      continue;
+    }
+    if (best == nullptr) {
+      best = &e;
+      continue;
+    }
+    if (e.releasedYmd > best->releasedYmd) {
+      best = &e;
+      continue;
+    }
+    if (e.releasedYmd == best->releasedYmd && e.recommended && !best->recommended) {
+      best = &e;
     }
   }
-  for (const auto &e : kCatalog) {
-    if (Compatible(e, kind)) {
-      return e.id;
-    }
+  if (best != nullptr) {
+    return best->id;
   }
   return kCatalog[0].id;
 }

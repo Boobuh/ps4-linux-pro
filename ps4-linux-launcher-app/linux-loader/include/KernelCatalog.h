@@ -25,7 +25,8 @@ struct KernelCatalogEntry {
   int64_t minBytes;
   int64_t maxBytes;
   unsigned southbridges; // KernelSbMask bits
-  bool recommended;      // default pick for its southbridge set
+  bool recommended;      // UI hint; DefaultKernelIdFor prefers newest releasedYmd
+  unsigned releasedYmd;  // YYYYMMDD — 0 unknown; app defaults to highest among compatible
 };
 
 namespace KernelCatalog {

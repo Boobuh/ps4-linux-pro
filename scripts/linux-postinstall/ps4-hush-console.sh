@@ -9,7 +9,12 @@
 umask 000
 
 MODE=anim
+# /run first — works after eumount /proc and after switch_root (mirrored into /newroot/run)
+[ -f /run/ps4-console-live ] && MODE=logs
+[ -f /run/ps4-boot-display ] && \
+	grep -qiE '^(logs|log|verbose|console|text)$' /run/ps4-boot-display 2>/dev/null && MODE=logs
 grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && MODE=logs
+grep -q 'ps4_bootdisp=logs' /run/ps4-cmdline 2>/dev/null && MODE=logs
 [ -f /ps4hdd/system/boot/ps4-boot-display.txt ] && \
 	grep -qiE '^(logs|log|verbose|console|text)$' /ps4hdd/system/boot/ps4-boot-display.txt 2>/dev/null && MODE=logs
 [ -f /data/linux/boot/ps4-boot-display.txt ] && \
@@ -53,11 +58,11 @@ if [ "$MODE" = "printk" ]; then
 fi
 
 if [ "$MODE" = "logs" ]; then
-	# Match Nazky stock: keep console visible + printk 8 (NOT quiet).
-	# NEVER-AGAIN: printk 0 after logs enable → HDMI only from ~11s (amdgpu bind).
-	sysw /proc/sys/kernel/printk "8"
-	dmesg -n 8 2>/dev/null || true
-	# KEEP / REBIND vtcon — console owns HDMI until X (never dummy)
+	# Quiet RAW printk + bind fbcon. Kick Welcome+replay in BACKGROUND —
+	# NEVER-AGAIN: sync start-logs here stalls UFS unlock up to 45s.
+	# Bg paints from first fbcon frame; apply-logs joins/waits if still running.
+	sysw /proc/sys/kernel/printk "1 4 1 7"
+	dmesg -n 1 2>/dev/null || true
 	if [ -d /sys/class/vtconsole ]; then
 		for v in /sys/class/vtconsole/vtcon[0-9] /sys/class/vtconsole/vtcon[0-9][0-9]; do
 			[ -e "$v/bind" ] || continue
@@ -73,12 +78,19 @@ if [ "$MODE" = "logs" ]; then
 	sysw /sys/module/vt/parameters/default_utf8 1
 	sysw /sys/class/graphics/fb0/blank 0
 	touch /run/ps4-console-live 2>/dev/null || true
-	# Geom + await/replay (does NOT mute — Nazky never muted).
-	# Do NOT redirect to /dev/null — fallback printf must still hit the console.
-	if [ -x /bin/ps4-boot-log.sh ]; then
-		/bin/ps4-boot-log.sh start-logs || true
-	elif [ -x /ps4hdd/system/boot/ps4-boot-log.sh ]; then
-		/ps4hdd/system/boot/ps4-boot-log.sh start-logs || true
+	_blog=
+	for _c in /bin/ps4-boot-log.sh /usr/local/sbin/ps4-boot-log.sh /ps4hdd/system/boot/ps4-boot-log.sh; do
+		[ -x "$_c" ] && _blog=$_c && break
+	done
+	if [ -n "$_blog" ]; then
+		"$_blog" geom >/dev/null 2>&1 || true
+		# NEVER-AGAIN: after switch_root flags exist — continue only (no clear/Welcome/replay)
+		if [ -f /run/ps4-dmesg-replayed ] || [ -f /run/ps4-logger-only ]; then
+			"$_blog" continue-logs || true
+		else
+			# Initramfs first paint: await fbcon + Welcome + dmesg while unlock continues
+			"$_blog" start-logs-bg || true
+		fi
 	else
 		_cols=240
 		_rows=67
@@ -88,14 +100,19 @@ if [ "$MODE" = "logs" ]; then
 			[ -n "$_w" ] && [ "$_w" -gt 0 ] 2>/dev/null && _cols=$(expr "$_w" / 8 2>/dev/null || echo 240)
 			[ -n "$_h" ] && [ "$_h" -gt 0 ] 2>/dev/null && _rows=$(expr "$_h" / 16 2>/dev/null || echo 67)
 		fi
+		[ "$_cols" -ge 160 ] 2>/dev/null || _cols=240
 		for _t in /dev/tty0 /dev/tty1 /dev/console; do
 			[ -c "$_t" ] || continue
 			stty cols "$_cols" rows "$_rows" <"$_t" 2>/dev/null || true
 		done
 	fi
-	# Ensure Nazky-level printk still on after helper
-	sysw /proc/sys/kernel/printk "8"
-	dmesg -n 8 2>/dev/null || true
+	sysw /proc/sys/kernel/printk "1 4 1 7"
+	dmesg -n 1 2>/dev/null || true
+	# After switch_root: one continuity line (initramfs /bin is gone; use Arch copy)
+	if [ ! -f /run/ps4-arch-blog-hello ] && [ -n "$_blog" ]; then
+		PS4_BLOG_STAGE=desktop "$_blog" info "Arch root — unified logger continues" 2>/dev/null || true
+		touch /run/ps4-arch-blog-hello 2>/dev/null || true
+	fi
 	exit 0
 fi
 

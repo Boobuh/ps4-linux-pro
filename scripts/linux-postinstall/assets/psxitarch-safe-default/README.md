@@ -12,7 +12,7 @@ Visual example: [`restoration-example-hdmi.png`](restoration-example-hdmi.png) (
 | Tray height | 48, **Opacity 1.0** (solid bar); shortcut TrayButtons **width/height 48** |
 | Clock / datetime | Mid-tray overlay `ps4-tray-clock` (NOT JWM `<Clock>`), **Yeseva One-21**; weekday/month from **system language** (`/etc/locale.conf` / lang-config) |
 | Shortcuts | lightshot \| wifi \| lan \| bluetooth \| sound — **Segoe Fluent** PNGs (`assets/tray` + `apply-fluent-tray-icons-ps4.sh`) |
-| Language | `ps4-kb-tray` StatusIcon in `<Dock/>` — EN↔UA **without** `jwm -reload` |
+| Language | `ps4-kb-tray` StatusIcon in `<Dock/>` — EN↔UA **without** `jwm -reload`; **`ps4-desktop-ensure`** re-arms it whenever desktop is up (2026-12-18: early-exit used to skip it) |
 | Desktop | pcmanfm wallpaper + icon positions, `sort=none`, full names |
 | RMB | Align Icons + **Refresh UI** (Windows-like view refresh) |
 | Conf | `/usr/local/share/ps4/ps4-tray.conf` |

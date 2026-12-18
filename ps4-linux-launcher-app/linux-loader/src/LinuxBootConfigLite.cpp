@@ -294,7 +294,16 @@ bool LinuxBootConfig::WriteBootFiles() const {
   Utility::StrSprintf(vram, "%d\n", vramMb);
   std::string gb;
   Utility::StrSprintf(gb, "%d\n", archGb);
-  const std::string bootargs = BuildBootargs();
+  // Embed wall clock on cmdline so initramfs stamps work BEFORE /ps4hdd|/data mounts.
+  std::string bootargs = BuildBootargs();
+  {
+    const std::time_t now = std::time(nullptr);
+    if (now > 1700000000) {
+      char utcArg[48];
+      std::snprintf(utcArg, sizeof(utcArg), " ps4_orbis_utc=%lld", static_cast<long long>(now));
+      bootargs += utcArg;
+    }
+  }
   if (!Utility::WriteTextFile("/data/linux/boot/vram.txt", vram)) {
     APP_LOG_ERRNO("WriteBootFiles vram.txt", errno);
     return false;

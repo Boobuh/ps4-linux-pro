@@ -74,8 +74,8 @@ grow_warn() {
 	PS4_BLOG_HDMI_ONLY=1
 	if [ -x /bin/ps4-boot-log.sh ]; then
 		/bin/ps4-boot-log.sh warn "$*" 2>/dev/null || true
-	else
-		printf '[%s] \033[1;30m>\033[0;33m>\033[1;33m> \033[0m%s\n' "$(grow_stamp)" "$*" >"$_e2_out" 2>/dev/null || true
+	elif [ -x /usr/local/sbin/ps4-boot-log.sh ]; then
+		/usr/local/sbin/ps4-boot-log.sh warn "$*" 2>/dev/null || true
 	fi
 	unset PS4_BLOG_HDMI_ONLY
 }
@@ -90,8 +90,8 @@ grow_err() {
 	PS4_BLOG_HDMI_ONLY=1
 	if [ -x /bin/ps4-boot-log.sh ]; then
 		/bin/ps4-boot-log.sh err "$*" 2>/dev/null || true
-	else
-		printf '[%s] \033[1;30m>\033[0;31m>\033[1;31m> %s\033[0m\n' "$(grow_stamp)" "$*" >"$_e2_out" 2>/dev/null || true
+	elif [ -x /usr/local/sbin/ps4-boot-log.sh ]; then
+		/usr/local/sbin/ps4-boot-log.sh err "$*" 2>/dev/null || true
 	fi
 	unset PS4_BLOG_HDMI_ONLY
 }
@@ -99,14 +99,14 @@ grow_banner() { grow_log "$*"; }
 
 # HDMI only (no second LOG append — caller already wrote the durable line)
 grow_hdmi() {
+	# LOGGER-ONLY — never raw printf to tty (SoT already written by grow_log when used)
 	ps4_e2_logs_mode || return 0
 	PS4_BLOG_STAGE=grow
 	PS4_BLOG_HDMI_ONLY=1
 	if [ -x /bin/ps4-boot-log.sh ]; then
 		/bin/ps4-boot-log.sh info "$*" 2>/dev/null || true
-	else
-		_ts=$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '????-??-?? ??:??:??')
-		printf '[%s] \033[1;30m>\033[0;36m>\033[1;36m> \033[0m%s\n' "$_ts" "$*" >"$_e2_out" 2>/dev/null || true
+	elif [ -x /usr/local/sbin/ps4-boot-log.sh ]; then
+		/usr/local/sbin/ps4-boot-log.sh info "$*" 2>/dev/null || true
 	fi
 	unset PS4_BLOG_HDMI_ONLY
 }
@@ -674,11 +674,11 @@ if [ "$E2_MODE" = "skip" ]; then
 	exit 0
 fi
 
-# NEVER-AGAIN: unconditional printk 0 here blanks Boot logs (grow/e2fsck HDMI progress).
-# Anim mode may quiet; logs mode must stay Nazky-loud (printk 8).
+# NEVER-AGAIN: unconditional printk 0 blanks anim; printk 8 in logs drops unified format.
+# Logs: quiet raw; grow progress goes through ps4_boot_log / emit.
 if ps4_e2_logs_mode; then
-	[ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk || true
-	dmesg -n 8 2>/dev/null || true
+	[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true
+	dmesg -n 1 2>/dev/null || true
 else
 	[ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk || true
 	dmesg -n 0 2>/dev/null || true

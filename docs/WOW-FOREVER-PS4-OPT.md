@@ -165,22 +165,37 @@ Success criterion: **outdoor open world ≥30 FPS average**, city best-effort �
 
 ## Black client → hard freeze (2026-12-18, proven)
 
-**Symptom:** Forever window opens, cursor becomes in-game, **client area stays black**, then **whole session freezes** (SSH dies / `xset` hangs / KB-mouse dead).
+**Symptom (classic):** Forever window opens, cursor becomes in-game, **client area stays black**, then **whole session freezes** (SSH dies / `xset` hangs / KB-mouse dead).
+
+**Symptom (hardened-launcher try, worse UI):** Wine **virtual desktop** (`explorer /desktop=WoWForever,960x540`) — JWM taskbar shows **wine**/explorer instead of Wow, cursor stays desktop, then same freeze. **Do not use vdesk for Forever** (BN still needs it).
 
 **Kernel (dmesg):**
 ```text
 [drm:amdgpu_job_timedout] *ERROR* ring gfx timeout …
 Process information: process Wow.exe … thread dxvk-submit …
 ```
-Wow can stick in `DN` (unkillable). On Gladius, GPU reset often **does not** recover → soft reboot / power-hold.
+Wow can stick in `DN` (unkillable). On Gladius, GPU reset often **does not** recover → soft reboot / power-hold. Soft kill of wine leaves X wedged; SSH often **refused** until power-hold.
 
-**Game/DXVK before hang:** `Dx11 Device Create Successful` on `AMD RADV LIVERPOOL (ACO)`; swapchain presents (e.g. 960×540) then first real frames wedge the gfx ring.
+### Root cause (deep)
 
-**Mitigations in `wow-forever-launch-ps4.sh` (try in order):**
-1. Potato Config: D3D11, `giQuality=0`, compute off, ≤960×540, FIFO present, FPS 30  
-2. `RADV_DEBUG=nodcc,nohiz,nongg,llvm,zerovram` (HiZ/ACO hangs are a known AMD+WoW class)  
-3. `DXVK_FRAME_RATE=30`, `dxvk.numCompilerThreads = 1`, `WINEESYNC=0`  
-4. Wine `explorer /desktop=WoWForever,960x540`  
-5. Longer-term: **patched Mesa** sidecar for Gladius ([rtyker](https://deepwiki.com/rtyker/ps4-linux-baikal/6-graphics-stack-mesa-patching-for-gladiusliverpool-gpu)) — next-boot only  
+| Layer | What happened |
+|-------|----------------|
+| Game | Forever Retail x86_64 creates D3D11 device OK (`Dx11 Device Create Successful`) |
+| DXVK 1.10.3 | Maps to Vulkan on `AMD RADV LIVERPOOL`; builds swapchain 960×540; first presents often **IMMEDIATE** then FIFO |
+| RADV / Mesa ~21.1 git | CS packets hit Liverpool **gfx ring**; driver times out (`amdgpu_job_timedout`) |
+| Kernel amdgpu | GPU hang → X `xset` hangs → input dead → often sshd unreachable though ping works |
+| Not fixed by | Potato 960×540, `RADV_DEBUG=…llvm…` (LLVM **did** engage 2026-12-18 — still timed out), `MESA_VK_WSI_PRESENT_MODE=fifo` alone |
+
+**Why mitigations “failed” on the controlled try:**
+1. **`DXVK_CONFIG=dxvk.numCompilerThreads = 1` was ignored** — log still `Using 5 compiler threads`. Fix: write `$FOREVER/dxvk.conf` + `DXVK_CONFIG_FILE`.
+2. **`explorer /desktop=…` made UX worse** without stopping the hang — taskbar “wine”, no in-game cursor.
+3. **LLVM ≠ playable** on this Mesa — hang is in the Gladius gfx path under real D3D11/DXVK submits, not only ACO.
+
+**Mitigations in `wow-forever-launch-ps4.sh`:**
+1. Potato Config: D3D11, `giQuality=0`, compute off, ≤960×540, vsync, FPS 30  
+2. `RADV_DEBUG=nodcc,nohiz,nongg,llvm,zerovram`  
+3. **`dxvk.conf` in Forever cwd** (`numCompilerThreads=1`, `maxFrameRate=30`, `dxgi.syncInterval=1`) — not env-only  
+4. **No Wine virtual desktop by default** (`PS4_WOW_VDESK=1` only if needed)  
+5. Longer-term: **patched Mesa** for Gladius ([rtyker](https://deepwiki.com/rtyker/ps4-linux-baikal/6-graphics-stack-mesa-patching-for-gladiusliverpool-gpu)) — next-boot only; userspace flags alone are insufficient  
 
 **Do not** keep relaunching Forever while SSH is refused after a black client — GPU is already wedged.

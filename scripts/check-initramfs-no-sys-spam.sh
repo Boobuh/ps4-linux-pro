@@ -163,10 +163,10 @@ grep -qE 'ps4-linux: post-emount printk' "$TMP/init" || {
   echo "FAIL: missing post-emount printk marker in init"
   fail=1
 }
-# Mode-aware: marker + logs→8 (one-liner or if/else)
+# Mode-aware: marker + logs→quiet raw (1 4 1 7); unified logger paints HDMI
 if ! grep -q 'post-emount printk mode-aware' "$TMP/init" \
-  && ! grep -q "ps4_bootdisp=logs.*printf '8'" "$TMP/init"; then
-  echo "FAIL: post-emount must be mode-aware (logs→printk 8, not unconditional 0)"
+  && ! grep -q "ps4_bootdisp=logs.*printf '1 4 1 7'" "$TMP/init"; then
+  echo "FAIL: post-emount must be mode-aware (logs→quiet 1 4 1 7, not unconditional 0)"
   fail=1
 fi
 grep -q 'ps4_bootdisp=logs' "$TMP/init" || {
@@ -177,12 +177,18 @@ grep -q 'ps4-hush-console.sh printk' "$TMP/init" || {
   echo "FAIL: early hush must use printk mode (no vtcon unbind before paint)"
   fail=1
 }
-# NEVER stomp Nazky: packed init must keep mode-aware 8 for logs (not bare always-0)
+# NEVER re-raise printk 8 in logs (drops unified format after Unmounting /proc)
 if grep -q "echo 8 > /proc/sys/kernel/printk" "$TMP/init" 2>/dev/null; then
   echo "WARN: packed init still has bare echo 8 (sync should rewrite mode-aware)"
 fi
-if ! grep -q "ps4_bootdisp=logs" "$TMP/init" || ! grep -q "printf '8'" "$TMP/init"; then
-  echo "FAIL: packed init missing logs→printk 8 path"
+if ! grep -q "ps4_bootdisp=logs" "$TMP/init" || ! grep -q "printf '1 4 1 7'" "$TMP/init"; then
+  echo "FAIL: packed init missing logs→quiet printk path (1 4 1 7)"
+  fail=1
+fi
+# Handoff must NOT stomp quiet with printk 8
+if grep -n "printf '8'" "$TMP/init" | grep -vE '^\s*#' | grep -q .; then
+  echo "FAIL: packed init still has printf '8' (use 1 4 1 7 for logs — format drop after eumount)"
+  grep -n "printf '8'" "$TMP/init" | head -5
   fail=1
 fi
 # Splash must refuse Boot logs via cmdline (not only late P5 markers)

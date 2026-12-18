@@ -53,9 +53,9 @@ apply_logs() {
 	touch /run/ps4-console-live /run/ps4-splash-stop /run/ps4-splash-closed 2>/dev/null || true
 	: >/ps4hdd/system/boot/ps4-no-boot-anim 2>/dev/null || true
 	: >/data/linux/boot/ps4-no-boot-anim 2>/dev/null || true
-	# Nazky: printk 8 (not 6) — quieter levels still look like ~11s-only HDMI text
-	[ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk || true
-	dmesg -n 8 2>/dev/null || true
+	# Quiet raw kernel on HDMI — unified logger paints Welcome + datetime replay
+	[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true
+	dmesg -n 1 2>/dev/null || true
 	for _v in /sys/class/vtconsole/vtcon*; do
 		[ -e "$_v/bind" ] || continue
 		if [ -r "$_v/name" ]; then
@@ -66,8 +66,11 @@ apply_logs() {
 		echo 1 >"$_v/bind" 2>/dev/null || true
 	done
 	echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
-	# hush logs → geom (240×67) + colored early dmesg replay
+	# hush = quiet+geom; start-logs = clear → Welcome → replay (full-width, wall clock)
 	[ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh logs || true
+	[ -x /bin/ps4-boot-log.sh ] && /bin/ps4-boot-log.sh start-logs || true
+	[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true
+	dmesg -n 1 2>/dev/null || true
 	printf 'logs:from-start\n' >/ps4hdd/system/boot/ps4-splash-handoff.txt 2>/dev/null || true
 	printf 'logs:from-start\n' >/data/linux/boot/ps4-splash-handoff.txt 2>/dev/null || true
 	command -v ps4_splash_mark_closed >/dev/null 2>&1 && ps4_splash_mark_closed "logs" || true
@@ -94,14 +97,16 @@ handoff_logs() {
 		echo 1 >"$_v/bind" 2>/dev/null || true
 	done
 	echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
-	[ -e /proc/sys/kernel/printk ] && printf '8' >/proc/sys/kernel/printk || true
-	dmesg -n 8 2>/dev/null || true
+	[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true
+	dmesg -n 1 2>/dev/null || true
 	touch /run/ps4-console-live 2>/dev/null || true
 	: >/ps4hdd/system/boot/ps4-no-boot-anim 2>/dev/null || true
 	: >/data/linux/boot/ps4-no-boot-anim 2>/dev/null || true
-	# Consistent wrap + replay any early lines that scrolled off 80x25
+	# Quiet + geom; keep unified style (no raw uptime flood at handoff)
 	[ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh logs || true
 	[ -x /bin/ps4-boot-log.sh ] && /bin/ps4-boot-log.sh ok "console handoff (logs mode)" || true
+	[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true
+	dmesg -n 1 2>/dev/null || true
 	printf 'logs:from-start\n' >/ps4hdd/system/boot/ps4-splash-handoff.txt 2>/dev/null || true
 	printf 'logs:from-start\n' >/data/linux/boot/ps4-splash-handoff.txt 2>/dev/null || true
 	persist_mode logs

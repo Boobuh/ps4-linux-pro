@@ -103,9 +103,9 @@ step "unmasked getty@tty1/2/3 (never leave masked)"
 
 reclaim_fbcon() {
   # Bind real amdgpu fbcon only — never dummy (dummy-bound = black HDMI)
-  # Nazky logs = printk 8 (not 6)
-  printf '8' >/proc/sys/kernel/printk 2>/dev/null || true
-  dmesg -n 8 2>/dev/null || true
+  # Keep RAW printk quiet — unified logger owns HDMI style through Arch
+  printf '1 4 1 7' >/proc/sys/kernel/printk 2>/dev/null || true
+  dmesg -n 1 2>/dev/null || true
   for v in /sys/class/vtconsole/vtcon*; do
     [ -e "$v/name" ] || continue
     case "$(cat "$v/name" 2>/dev/null)" in

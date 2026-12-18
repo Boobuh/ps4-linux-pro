@@ -77,7 +77,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Consumer Control left as second core pointer | Mouse feels broken / jumpy |
 | USB `authorized` toggle / reckless xHCI unbind on live host | `xhci_aeolia` HC died; KB/mouse gone until **power-hold** |
 | Forever/DXVK `amdgpu_job_timedout` left running | Xorg+jwm still “up” but `xset` hangs → KB/mouse dead; ensure skipped on pgrep-only (2026-12-18) |
-| Forever black client then hard freeze | Window+in-game cursor OK, client black → `ring gfx timeout` / `dxvk-submit`; Gladius often no GPU reset → whole box dead until reboot. Reconfirmed 2026-12-18 post-reboot: `/var/log/ps4-wow-gpu-hang.log` + `gx.log` Dx11 OK on `RADV LIVERPOOL (ACO)` then silence; DXVK log ended after present (IMMEDIATE→FIFO, 5 compiler threads — pre-hardened launch) |
+| Forever black client then hard freeze | `amdgpu_job_timedout` ring gfx / `Wow.exe` `dxvk-submit` → X wedge / SSH refused / power-hold. 2026-12-18: ACO **and** LLVM both hang after Dx11 create+present; Wine vdesk made UI worse (taskbar “wine”, no in-game cursor); `DXVK_CONFIG` env ignored (still 5 compiler threads — need `dxvk.conf`) |
 | Soft `systemctl reboot` when rootfs/`reboot.target` I/O-broken | Access denied / unit error — need power-hold to Orbis |
 | Trust Mac FTP `/data` health alone | Dual-slot lie; heal uses `/user` when present |
 | Boot-time SSH / dropbear / early-ssh | Forbidden (net failsafe + policy) |
