@@ -80,15 +80,19 @@ if "ps4-tray-clock" not in t:
         "/usr/local/bin/ps4-kb-tray &amp;\n       /usr/local/bin/ps4-tray-clock &amp;",
         1,
     )
-# TrayStyle keeps gothic for any remaining tray labels; TaskList stays DejaVu
-spec = "$FONT_SPEC"
-def traystyle(m):
-    block = m.group(0)
-    if re.search(r"<Font>", block):
-        return re.sub(r"<Font>[^<]*</Font>", f"<Font>{spec}</Font>", block, count=1)
-    return re.sub(r"(<TrayStyle[^>]*>)", rf"\1\n        <Font>{spec}</Font>", block, count=1)
-t, n = re.subn(r"<TrayStyle\b[^>]*>.*?</TrayStyle>", traystyle, t, count=1, flags=re.S)
-print("TrayStyle font ->", spec, "patches", n)
+# NEVER put gothic on TrayStyle — JWM pager 1–4 uses TrayStyle Font.
+# Clock face font is ps4-tray-clock.conf (Apple SF by default); pager = SF too.
+tray_spec = "SF Pro Text-12"
+def _font_patch(tag, spec):
+    def _inner(m):
+        block = m.group(0)
+        if re.search(r"<Font>", block):
+            return re.sub(r"<Font>[^<]*</Font>", f"<Font>{spec}</Font>", block, count=1)
+        return re.sub(rf"(<{tag}[^>]*>)", rf"\1\n        <Font>{spec}</Font>", block, count=1)
+    return _inner
+t, n1 = re.subn(r"<TrayStyle\b[^>]*>.*?</TrayStyle>", _font_patch("TrayStyle", tray_spec), t, count=1, flags=re.S)
+t, n2 = re.subn(r"<PagerStyle\b[^>]*>.*?</PagerStyle>", _font_patch("PagerStyle", tray_spec), t, count=1, flags=re.S)
+print("TrayStyle/PagerStyle font ->", tray_spec, "patches", n1, n2)
 p.write_text(t, encoding="utf-8")
 PY
 chown "$U:$U" "$JWMRC"

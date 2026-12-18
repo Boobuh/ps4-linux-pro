@@ -52,7 +52,7 @@ Contract: `bash scripts/check-logger-only.sh`.
 
 ### SoT file coverage (2026-12-18 Boot F)
 
-**HDMI cliff (raw systemd / audit after switch_root):** **0%** in `ps4-boot.log` this boot — units 644, cycles fixed, logger continues.
+**HDMI cliff (raw systemd / audit after switch_root):** units 644 + logger continue. **`audit: type=1130/1131/1138`** still painted raw while `loglevel=6` before Arch hush — **fix:** cmdline `audit=0`, `auditctl -e 0` in hush/quiet_raw, dmesg-replay drops `audit:*`, heal stamps bootargs + `kernel.printk`.
 
 **Unstamped lines in SoT (~30% of last-boot file)** were helper stdout, not PID1 cliff:
 

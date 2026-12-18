@@ -79,3 +79,4 @@ tools/bin/clang-format
 tools/bin/cppcheck
 tools/lint-venv/
 tools/share/cppcheck/
+assets/fonts/tray-clock/SFNS.ttf

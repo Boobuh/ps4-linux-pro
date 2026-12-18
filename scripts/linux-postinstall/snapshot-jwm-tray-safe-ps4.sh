@@ -106,7 +106,9 @@ if "ps4-tray-clock" not in t:
         "/usr/local/bin/ps4-kb-tray &amp;\n       /usr/local/bin/ps4-tray-clock &amp;",
         1,
     )
-spec = "Yeseva One-21"
+# Pager 1–4 inherits TrayStyle Font on this JWM — Apple SF, NOT gothic clock.
+# Mid-tray datetime is Gtk overlay (ps4-tray-clock) with its own conf.
+spec = "SF Pro Text-12"
 def traystyle(m):
     block = m.group(0)
     if re.search(r"<Font>", block):
@@ -127,8 +129,16 @@ def traystyle(m):
 t2, n = re.subn(r"<TrayStyle\b[^>]*>.*?</TrayStyle>", traystyle, t, count=1, flags=re.S)
 if n:
     t = t2
+def pagerstyle(m):
+    block = m.group(0)
+    if re.search(r"<Font>", block):
+        return re.sub(r"<Font>[^<]*</Font>", f"<Font>{spec}</Font>", block, count=1)
+    return re.sub(r"(<PagerStyle[^>]*>)", rf"\1\n        <Font>{spec}</Font>", block, count=1)
+t3, n3 = re.subn(r"<PagerStyle\b[^>]*>.*?</PagerStyle>", pagerstyle, t, count=1, flags=re.S)
+if n3:
+    t = t3
 p.write_text(t, encoding="utf-8")
-print("TrayStyle font/opacity patches", n)
+print("TrayStyle font/opacity patches", n, "PagerStyle font patches", n3)
 PY
 chown "$U:$U" "$H"/.jwmrc* 2>/dev/null || true
 
@@ -251,7 +261,7 @@ fi
   echo "golden=2026-12-18"
   echo "label=golden-desktop-start-tray-datetime"
   echo "tray_icons=Segoe Fluent (MIT) via assets/tray + apply-fluent-tray-icons-ps4.sh"
-  echo "clock=Yeseva One 21 overlay ps4-tray-clock; weekday/month from /etc/locale.conf (lang-config)"
+  echo "clock=ps4-tray-clock overlay (Apple SF via conf); pager TrayStyle/PagerStyle=SF Pro Text-12; weekday/month from /etc/locale.conf"
   echo "start_egg=ps4-start-easter-egg X11 Map/Unmap PS logo while root menu open"
   echo "tray_opacity=1.0"
   echo "desktop_sort=none"

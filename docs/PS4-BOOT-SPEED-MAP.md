@@ -5,21 +5,20 @@
 
 ## Verdict — snapshots (2026-12-18)
 
-| Metric | Baseline | Boot C | **Boot E (live SSH)** |
-|--------|----------|--------|------------------------|
-| **`systemd-analyze` total** | **10m 55s** | **6m 19s** | **3m 29s** (−68% vs baseline) |
-| kernel / userspace | 5m15 + 5m39 | 2m59 + 3m19 | **57s + 2m32s** |
-| graphical.target (userspace) | ~5m+ | ~2m 0s | **~2m 1s** |
-| WM usable (mono) | ~450s | ~261s | **~148s** (X+jwm SUCCESS) |
-| Prep exit (mono) | ~652s | ~271s | **~156s** (done early) |
-| Prep begin (mono) | — | ~209s | **~94s** |
-| Polish span (async) | — | ~104s RESTORE | **~47s** (HEAL, no full RESTORE) |
-| dock-forbid | ~30s | ~0.1s skip | **skip** |
-| NM-wait-online | ~32s | next-boot mask | **masked** (gone from blame) |
+| Metric | Baseline | Boot E | **Boot H (live SSH ~09:27)** |
+|--------|----------|--------|------------------------------|
+| **`systemd-analyze` total** | **10m 55s** | **3m 29s** | **3m 40s** (kernel 57s + userspace 2m43s) |
+| graphical.target (userspace) | ~5m+ | **~2m 1s** | **~2m 14s** |
+| WM usable (mono) | ~450s | **~148s** | **~181s** (SUCCESS; delayed by jwmrc unit) |
+| Prep begin / done early (mono) | — | ~94 / ~156 | **~160 / ~185** |
+| Polish span (async) | — | ~47s | **~33s** (x11vnc --no-block OK; was ~90s) |
+| **jwmrc-failsafe.service** | — | ~18–20s | **1m 27s** ← #1 wall (full RESTORE) |
+| failsafe | — | ~22–24s | **~31s** (prev health misread as BOOTING) |
+| journal-flush | — | ~19–28s | **~20s** (disk 72M) |
+| NM-wait-online | ~32s | **masked** | **masked** |
 | Health end | — | SUCCESS | **SUCCESS** |
-| Init Arch→e2fsck | ~150s gap | ~150s gap | **~23s** (journal e2fsck ~1s) |
 
-**Headline:** **11 min → 3.5 min** analyze. Usable WM ~2.5 min mono. Remaining walls ranked below (Boot E blame + timeline).
+**Headline:** polish hole fixed; **jwmrc RESTORE + failsafe false-BOOTING** dominate. Target: analyze **&lt;2m**, WM mono **&lt;120s** after next Boot with deployed cuts.
 
 ---
 
@@ -127,19 +126,17 @@ Clock overlay patched **main** `.jwmrc` → **BAD** (17113B) while locales staye
 | 24 | launch/ensure flock CLOEXEC + disown WM | **DEPLOYED** — kills wait4 hang + ensure spam |
 | 25 | stop `>>boot.log` for jwmrc/launch/ensure/ui-heal | **DEPLOYED** — logger-only SoT |
 
-## Boot E — next cuts (ranked)
+## Boot H — next cuts (ranked, 2026-12-18 09:32)
 
-| Est. save | Cut | Evidence |
-|----------:|-----|----------|
-| **~30–35s** to WM | Shrink **desktop-launch getty/vt wait** (`gettys stopped` 07:49:08→07:49:42) | mono +40.7s launch→ready |
-| **~25–30s** wall | Cap **journal** (`SystemMaxUse=50M` + one-shot vacuum) | blame flush **28.6s**, disk **433M** |
-| **~15–25s** async | Stop whatever rewrites **`.jwmrc` → 17113B BAD** during polish (splash Exit / clock path); keep HEAL but prefer never-BAD | BAD then HEAL twice in polish |
-| **~20s** | **failsafe** no-op fast-path when durable health already SUCCESS + LKG matches | blame **23.9s** |
-| **~15–20s** | **jwmrc-failsafe.service** before prep — skip if stamp/hash OK | blame **20.2s** |
-| **~10–30s** | **dual-net** TimeoutStartSec 90 → fail-fast when Wi‑Fi already up | blame **31.7s** |
-| **~10s** | Defer **x11vnc** / **hdmi-bounce-once** off multi-user critical path | 10.1s + 8.9s |
-| later | **ext2→ext4+journal** (unchecked mount warnings; remount spam) | dmesg loop0 |
-| later | **user@1000** 32s — avoid forcing lingering user manager before WM | blame |
+| Est. save | Cut | Evidence / status |
+|----------:|-----|-------------------|
+| **~60–90s** to prep | **jwmrc RESTORE** skip icon/desktop/fm tree when seeded; no tray reapply before X | Boot H blame **1m26s**; **DEPLOYED** |
+| **~25–30s** | **failsafe** read `ps4-prev-boot-health` (not live BOOTING) | every Boot repaired; **DEPLOYED** |
+| **~15–20s** | Keep journal ≤64M (done); optional defer flush off critical | blame **20s**, disk 72M |
+| **~10s** | Defer **hdmi-bounce-once** / shorten **x11vnc** ExecStartPre | blame 10s + 19s |
+| **~10s** | Stop `.jwmrc` → **17113B BAD** at boot start (find writer) | forced RESTORE |
+| later | kernel 57s / loop0 12s — initramfs + ext2 | analyze kernel half |
+| later | ext2→ext4+journal | remount/UFS lock risk |
 
 ### Acceptance
 

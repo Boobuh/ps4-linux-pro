@@ -1532,7 +1532,9 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
     // ps4_orbis_utc: wall clock before UFS so Welcome stamps are datetime (not T+seconds).
     let utcEpoch = Int(Date().timeIntervalSince1970)
     let canonicalLogs =
-        "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 libata.force=noncq video=HDMI-A-1:1920x1080@60 ps4_bootdisp=logs vt.global_cursor_default=1 loglevel=6 fbcon=scrollback:1024k fbcon=font:VGA8x16 systemd.show_status=false systemd.log_target=journal udev.log_level=err ps4_orbis_utc=\(utcEpoch)\n"
+        // audit=0: NEVER-AGAIN raw `audit: type=1130/1131/1138` on HDMI after switch_root
+        // (systemd unit start/stop → kmsg while loglevel=6 before Arch hush).
+        "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 libata.force=noncq video=HDMI-A-1:1920x1080@60 ps4_bootdisp=logs vt.global_cursor_default=1 loglevel=6 fbcon=scrollback:1024k fbcon=font:VGA8x16 systemd.show_status=false systemd.log_target=journal udev.log_level=err audit=0 ps4_orbis_utc=\(utcEpoch)\n"
     let canonicalAnim =
         "panic=0 console=tty0 consoleblank=0 net.ifnames=0 rdinit=/init enforcing=0 acpi=noirq clocksource=tsc amdgpu.dpm=0 libata.force=noncq video=HDMI-A-1:1920x1080@60 ps4_bootdisp=anim fbcon=defer vt.global_cursor_default=0 quiet loglevel=0\n"
     let dualArgs = wantLogs ? canonicalLogs : canonicalAnim

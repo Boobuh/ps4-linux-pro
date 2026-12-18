@@ -52,6 +52,20 @@ _fs_blog() {
 }
 
 health_get() {
+  # Prefer durable PREV from initramfs (saved before heal writes BOOTING).
+  # NEVER-AGAIN 2026-12-18: reading live ps4-boot-health always saw BOOTING →
+  # cmd_repair every Boot (~30s) even after SUCCESS (Boot H blame).
+  local st="" f
+  for f in \
+    /run/ps4-prev-boot-health \
+    "$HDD_BOOT/ps4-prev-boot-health" \
+    "$DATA_BOOT/ps4-prev-boot-health" \
+    /var/lib/ps4-linux-boot/ps4-prev-boot-health
+  do
+    [[ -f "$f" ]] || continue
+    st=$(tr -d ' \n\r\t' <"$f" 2>/dev/null || true)
+    [[ -n "$st" ]] && { printf '%s\n' "$st"; return 0; }
+  done
   [[ -f "$HEALTH" ]] && tr -d ' \n\r\t' <"$HEALTH" || echo ""
 }
 

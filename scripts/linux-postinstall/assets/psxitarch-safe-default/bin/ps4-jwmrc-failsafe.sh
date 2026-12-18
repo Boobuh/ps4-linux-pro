@@ -280,7 +280,7 @@ snapshot_good() {
     echo
     echo "height=$(awk -F= '/^height=/{print $2; exit}' "$TRAY_CONF_LIVE" 2>/dev/null || echo 48)"
     echo "language=ps4-kb-tray StatusIcon (Dock) — no jwm -reload on toggle"
-    echo "clock=Yeseva One-21 system-locale mid-tray overlay (no JWM Clock)"
+    echo "clock=ps4-tray-clock overlay (SF via conf); pager=SF Pro Text-12; system-locale (no JWM Clock)"
     echo "restore=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh"
     echo "restore_alt=sudo /usr/local/sbin/restore-jwm-safe-default-ps4.sh"
     echo "resnapshot=sudo /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh"

@@ -84,6 +84,12 @@ ps4_blog_geom() {
 ps4_blog_console_quiet_raw() {
 	[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk 2>/dev/null || true
 	dmesg -n 1 2>/dev/null || true
+	# NEVER-AGAIN 2026-12-18: systemd paints raw `audit: type=1130/1131/1138 …`
+	# on HDMI while loglevel=6 (post switch_root cliff). Mute audit if tools exist;
+	# durable fix is cmdline audit=0 (ps4-linux-sync logs bootargs).
+	if command -v auditctl >/dev/null 2>&1; then
+		auditctl -e 0 >/dev/null 2>&1 || true
+	fi
 	return 0
 }
 
@@ -540,6 +546,11 @@ ps4_blog_replay_dmesg() {
 		# Drop pure printk ratelimit noise (looks like "improper" mid-format)
 		case "$_line" in
 		*"callbacks suppressed"*|*"message rate-limited"*)
+			continue ;;
+		esac
+		# LOGGER-ONLY: systemd unit audit (type=1130/1131/1138+) — raw on HDMI cliff
+		case "$_line" in
+		audit:*)
 			continue ;;
 		esac
 		_cls=$(ps4_blog_classify "$_line")

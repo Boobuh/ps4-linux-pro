@@ -197,6 +197,34 @@ DefaultStandardError=journal
 SL
   fi
   chmod 644 /etc/systemd/system.conf.d/ps4-logger-only.conf 2>/dev/null || true
+  # NEVER-AGAIN 2026-12-18: raw `audit: type=1130/1131/1138` on HDMI after switch_root
+  echo "-- audit disabled (auditctl -e 0 + sysctl stamp; cmdline audit=0 next Boot)"
+  mkdir -p /etc/sysctl.d
+  cat >/etc/sysctl.d/99-ps4-logger-only.conf <<'SYS'
+# LOGGER-ONLY: keep console quiet; unified logger owns HDMI text
+kernel.printk = 1 4 1 7
+SYS
+  chmod 644 /etc/sysctl.d/99-ps4-logger-only.conf 2>/dev/null || true
+  sysctl -p /etc/sysctl.d/99-ps4-logger-only.conf >/dev/null 2>&1 || true
+  if command -v auditctl >/dev/null 2>&1; then
+    auditctl -e 0 >/dev/null 2>&1 || true
+  fi
+  # Stamp next-boot cmdline hint for launcher/sync (also patched into bootargs.txt)
+  for _ba in /ps4hdd/system/boot/bootargs.txt /data/linux/boot/bootargs.txt; do
+    [[ -f "$_ba" ]] || continue
+    if ! grep -qE '(^|[[:space:]])audit=0([[:space:]]|$)' "$_ba" 2>/dev/null; then
+      # Insert before ps4_orbis_utc= if present, else append
+      if grep -q 'ps4_orbis_utc=' "$_ba" 2>/dev/null; then
+        sed -i 's/ps4_orbis_utc=/audit=0 ps4_orbis_utc=/' "$_ba" 2>/dev/null || true
+      else
+        # bootargs is often one line
+        tr -d '\n' <"$_ba" | sed 's/[[:space:]]*$//' >"${_ba}.tmp" 2>/dev/null || continue
+        printf ' audit=0\n' >>"${_ba}.tmp"
+        mv -f "${_ba}.tmp" "$_ba"
+      fi
+      echo "-- bootargs.txt += audit=0 ($_ba)"
+    fi
+  done
 }
 
 fix_regulatory_link_only() {

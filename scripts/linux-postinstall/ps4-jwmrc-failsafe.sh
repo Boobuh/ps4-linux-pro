@@ -307,7 +307,7 @@ snapshot_good() {
     echo
     echo "height=$(awk -F= '/^height=/{print $2; exit}' "$TRAY_CONF_LIVE" 2>/dev/null || echo 48)"
     echo "language=ps4-kb-tray StatusIcon (Dock) — no jwm -reload on toggle"
-    echo "clock=Yeseva One-21 system-locale mid-tray overlay (no JWM Clock)"
+    echo "clock=ps4-tray-clock overlay (SF via conf); pager=SF Pro Text-12; system-locale (no JWM Clock)"
     echo "restore=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh"
     echo "restore_alt=sudo /usr/local/sbin/restore-jwm-safe-default-ps4.sh"
     echo "resnapshot=sudo /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh"
@@ -360,6 +360,9 @@ restore_tray_conf() {
 }
 
 reapply_tray_after_restore() {
+  # No X/jwm → nothing to reapply (early boot unit Before=prep)
+  pgrep -x Xorg >/dev/null 2>&1 || return 0
+  pgrep -u "$U" -x jwm >/dev/null 2>&1 || return 0
   local auth=
   for a in "$H/.Xauthority" /tmp/serverauth.*; do
     [[ -f $a ]] || continue
@@ -367,8 +370,13 @@ reapply_tray_after_restore() {
     break
   done
   if [[ -x /usr/local/sbin/ps4-tray-apply.sh ]]; then
-    /usr/local/sbin/ps4-tray-apply.sh "$U" >/tmp/ps4-tray-apply-failsafe.log 2>&1 || true
-  elif [[ -x /usr/local/sbin/ps4-tray-order-lock.sh ]] && pgrep -u "$U" -x jwm >/dev/null 2>&1; then
+    # Bound: tray-apply can thrash PNGs for tens of seconds on UFS
+    if command -v timeout >/dev/null 2>&1; then
+      timeout 15 /usr/local/sbin/ps4-tray-apply.sh "$U" >/tmp/ps4-tray-apply-failsafe.log 2>&1 || true
+    else
+      /usr/local/sbin/ps4-tray-apply.sh "$U" >/tmp/ps4-tray-apply-failsafe.log 2>&1 || true
+    fi
+  elif [[ -x /usr/local/sbin/ps4-tray-order-lock.sh ]]; then
     runuser -u "$U" -- env DISPLAY=:0 ${auth:+XAUTHORITY="$auth"} HOME="$H" \
       XDG_RUNTIME_DIR=/run/user/"$(id -u "$U")" \
       /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once.log 2>&1 || true
@@ -382,6 +390,7 @@ reapply_tray_after_restore() {
     runuser -u "$U" -- env DISPLAY=:0 ${auth:+XAUTHORITY="$auth"} HOME="$H" \
       XDG_RUNTIME_DIR=/run/user/"$(id -u "$U")" \
       /usr/local/bin/ps4-kb-tray >/tmp/ps4-kb-tray.log 2>&1 &
+    disown $! 2>/dev/null || true
   fi
 }
 
@@ -405,36 +414,51 @@ restore_all() {
   chown -R "$U:$U" "$H/.jwmrc" "$H"/.jwmrc-* 2>/dev/null || true
   chown -h "$U:$U" "$H/.jwmrc" 2>/dev/null || true
   restore_tray_conf || true
-  # Tray PNGs + desktop conf + RMB actions (same tiers as snapshot)
-  for idir in "$SAFE_HOME/tray-icons" "$HDD/tray-icons" /usr/local/share/ps4-linux-pro/tray-icons; do
-    [[ -d "$idir" ]] || continue
-    mkdir -p "$H/.icons/jwm" /usr/local/share/icons
-    cp -a "$idir"/. "$H/.icons/jwm/" 2>/dev/null || true
-    cp -a "$idir"/. /usr/local/share/icons/ 2>/dev/null || true
-    chown -R "$U:$U" "$H/.icons/jwm" 2>/dev/null || true
-    log "RESTORE tray-icons from $idir"
-    break
-  done
-  for ddir in "$SAFE_HOME/desktop-ui" "$HDD/desktop-ui" /usr/local/share/ps4-linux-pro/desktop-ui; do
-    [[ -d "$ddir" ]] || continue
-    mkdir -p "$H/.config/pcmanfm/default" "$H/.config/libfm"
-    [[ -f "$ddir/desktop-items-0.conf" ]] && cp -a "$ddir/desktop-items-0.conf" "$H/.config/pcmanfm/default/"
-    [[ -f "$ddir/pcmanfm.conf" ]] && cp -a "$ddir/pcmanfm.conf" "$H/.config/pcmanfm/default/"
-    [[ -f "$ddir/libfm.conf" ]] && cp -a "$ddir/libfm.conf" "$H/.config/libfm/libfm.conf"
-    chown -R "$U:$U" "$H/.config/pcmanfm" "$H/.config/libfm" 2>/dev/null || true
-    log "RESTORE desktop-ui from $ddir"
-    break
-  done
-  for adir in "$SAFE_HOME/file-manager-actions" "$HDD/file-manager-actions" \
-              /usr/local/share/ps4-linux-pro/file-manager-actions; do
-    [[ -d "$adir" ]] || continue
-    mkdir -p "$H/.local/share/file-manager/actions" /usr/local/share/file-manager/actions
-    cp -a "$adir"/. "$H/.local/share/file-manager/actions/" 2>/dev/null || true
-    cp -a "$adir"/. /usr/local/share/file-manager/actions/ 2>/dev/null || true
-    chown -R "$U:$U" "$H/.local/share/file-manager" 2>/dev/null || true
-    log "RESTORE fm-actions from $adir"
-    break
-  done
+  # Boot-speed NEVER-AGAIN 2026-12-18: full icon/desktop/fm tree copy on every
+  # RESTORE cost ~60–90s (Boot H jwmrc unit 1m26s). Skip when live already seeded.
+  _icons_live="$H/.icons/jwm"
+  if [[ -d "$_icons_live" ]] && [[ -f "$_icons_live/ps4-lightshot-tray.png" || -f "$_icons_live/ps4-kb-tray.png" ]]; then
+    log "RESTORE skip tray-icons (live already seeded)"
+  else
+    for idir in "$SAFE_HOME/tray-icons" "$HDD/tray-icons" /usr/local/share/ps4-linux-pro/tray-icons; do
+      [[ -d "$idir" ]] || continue
+      mkdir -p "$H/.icons/jwm" /usr/local/share/icons
+      cp -a "$idir"/. "$H/.icons/jwm/" 2>/dev/null || true
+      cp -a "$idir"/. /usr/local/share/icons/ 2>/dev/null || true
+      chown -R "$U:$U" "$H/.icons/jwm" 2>/dev/null || true
+      log "RESTORE tray-icons from $idir"
+      break
+    done
+  fi
+  if [[ -f "$H/.config/pcmanfm/default/desktop-items-0.conf" ]]; then
+    log "RESTORE skip desktop-ui (live conf present)"
+  else
+    for ddir in "$SAFE_HOME/desktop-ui" "$HDD/desktop-ui" /usr/local/share/ps4-linux-pro/desktop-ui; do
+      [[ -d "$ddir" ]] || continue
+      mkdir -p "$H/.config/pcmanfm/default" "$H/.config/libfm"
+      [[ -f "$ddir/desktop-items-0.conf" ]] && cp -a "$ddir/desktop-items-0.conf" "$H/.config/pcmanfm/default/"
+      [[ -f "$ddir/pcmanfm.conf" ]] && cp -a "$ddir/pcmanfm.conf" "$H/.config/pcmanfm/default/"
+      [[ -f "$ddir/libfm.conf" ]] && cp -a "$ddir/libfm.conf" "$H/.config/libfm/libfm.conf"
+      chown -R "$U:$U" "$H/.config/pcmanfm" "$H/.config/libfm" 2>/dev/null || true
+      log "RESTORE desktop-ui from $ddir"
+      break
+    done
+  fi
+  if [[ -d "$H/.local/share/file-manager/actions" ]] \
+    && compgen -G "$H/.local/share/file-manager/actions/*" >/dev/null 2>&1; then
+    log "RESTORE skip fm-actions (live actions present)"
+  else
+    for adir in "$SAFE_HOME/file-manager-actions" "$HDD/file-manager-actions" \
+                /usr/local/share/ps4-linux-pro/file-manager-actions; do
+      [[ -d "$adir" ]] || continue
+      mkdir -p "$H/.local/share/file-manager/actions" /usr/local/share/file-manager/actions
+      cp -a "$adir"/. "$H/.local/share/file-manager/actions/" 2>/dev/null || true
+      cp -a "$adir"/. /usr/local/share/file-manager/actions/ 2>/dev/null || true
+      chown -R "$U:$U" "$H/.local/share/file-manager" 2>/dev/null || true
+      log "RESTORE fm-actions from $adir"
+      break
+    done
+  fi
   log "OK restored profiles for $U"
   {
     write_status
@@ -443,8 +467,13 @@ restore_all() {
     echo "tray_conf=$(is_good_tray_conf && echo ok || echo missing)"
   } >"$STATUS_HDD" 2>/dev/null || true
   cp -f "$STATUS_HDD" "$STATUS_TMP" 2>/dev/null || true
-  restart_jwm_if_up
-  reapply_tray_after_restore
+  # Early boot (Before=prep): no X yet — skip jwm reload / tray apply (prep/ensure do it)
+  if pgrep -x Xorg >/dev/null 2>&1; then
+    restart_jwm_if_up
+    reapply_tray_after_restore
+  else
+    log "RESTORE skip jwm/tray reapply (no X yet — prep owns desktop)"
+  fi
 }
 
 # Boot-speed: any one good profile can heal the others — never full RESTORE+reload

@@ -54,7 +54,8 @@ std::string CmdlineSuffix(BootDisplayMode mode) {
     // Do not share anim quiet/defer knobs. scrollback keeps lines after paint.
     // LOGGER-ONLY HDMI: quiet raw printk in userspace; no systemd status spam;
     // journal swallows daemon console; udev quiet. Emitter = ps4-boot-log.sh only.
-    return " ps4_bootdisp=logs vt.global_cursor_default=1 loglevel=6 fbcon=scrollback:1024k fbcon=font:VGA8x16 systemd.show_status=false systemd.log_target=journal udev.log_level=err";
+    // audit=0: NEVER-AGAIN raw audit: type=1130/1131/1138 on HDMI after switch_root
+    return " ps4_bootdisp=logs vt.global_cursor_default=1 loglevel=6 fbcon=scrollback:1024k fbcon=font:VGA8x16 systemd.show_status=false systemd.log_target=journal udev.log_level=err audit=0";
   case BootDisplayMode::Animation:
   default:
     // Own file: animation policy — splash owns HDMI. Tune fps/frames elsewhere.

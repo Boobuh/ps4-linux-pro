@@ -63,6 +63,8 @@ if [ "$MODE" = "logs" ]; then
 	# Bg paints from first fbcon frame; apply-logs joins/waits if still running.
 	sysw /proc/sys/kernel/printk "1 4 1 7"
 	dmesg -n 1 2>/dev/null || true
+	# Mute systemd audit → kmsg (type=1130/1131/1138) before units spam HDMI
+	command -v auditctl >/dev/null 2>&1 && auditctl -e 0 >/dev/null 2>&1 || true
 	if [ -d /sys/class/vtconsole ]; then
 		for v in /sys/class/vtconsole/vtcon[0-9] /sys/class/vtconsole/vtcon[0-9][0-9]; do
 			[ -e "$v/bind" ] || continue

@@ -236,6 +236,42 @@ then
   fail=1
 fi
 
+# Pager 1–4: golden TrayStyle/PagerStyle must be Apple SF (not gothic Yeseva)
+JWMRC_GOLD="$REPO/scripts/linux-postinstall/assets/psxitarch-safe-default/jwmrc-default.xml"
+SNAP="$REPO/scripts/linux-postinstall/snapshot-jwm-tray-safe-ps4.sh"
+if [[ -f "$JWMRC_GOLD" ]]; then
+  if ! python3 - "$JWMRC_GOLD" <<'PY'
+import re, sys
+from pathlib import Path
+t = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+for tag in ("TrayStyle", "PagerStyle"):
+    m = re.search(rf"<{tag}\b[^>]*>.*?</{tag}>", t, re.S)
+    if not m:
+        print(f"FAIL golden jwmrc missing {tag}"); sys.exit(1)
+    fonts = re.findall(r"<Font>([^<]*)</Font>", m.group(0))
+    if not fonts or "SF Pro Text" not in fonts[0] or "Yeseva" in fonts[0]:
+        print(f"FAIL golden {tag} Font={fonts} (want SF Pro Text-*)"); sys.exit(1)
+    print(f"OK golden {tag} Font={fonts[0]}")
+PY
+  then
+    fail=1
+  fi
+else
+  echo "FAIL: missing $JWMRC_GOLD" >&2
+  fail=1
+fi
+if [[ -f "$SNAP" ]]; then
+  if grep -qE 'spec = "Yeseva One-21"' "$SNAP"; then
+    echo "FAIL: snapshot still freezes Yeseva onto TrayStyle (pager inherits it)" >&2
+    fail=1
+  elif ! grep -q 'SF Pro Text-12' "$SNAP"; then
+    echo "FAIL: snapshot missing SF Pro Text-12 TrayStyle freeze" >&2
+    fail=1
+  else
+    echo "OK snapshot: TrayStyle freeze is SF Pro Text-12"
+  fi
+fi
+
 if [[ "$fail" -ne 0 ]]; then
   echo "FAIL check-kb-tray-glyphs" >&2
   exit 1

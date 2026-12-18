@@ -35,7 +35,14 @@ ok "boot-log stamps logger-only"
 
 grep -q 'systemd.show_status=false' "$BD" || bad "BootDisplayMode missing show_status=false"
 grep -q 'systemd.log_target=journal' "$BD" || bad "BootDisplayMode missing log_target=journal"
+grep -q 'audit=0' "$BD" || bad "BootDisplayMode logs bootargs missing audit=0"
 ok "launcher logs bootargs are logger-friendly"
+
+# NEVER-AGAIN: raw audit: type=1130/1131/1138 on HDMI after switch_root
+grep -q 'audit=0' "$SYNC" || bad "sync.swift logs bootargs missing audit=0"
+grep -q 'audit:\*)' "$BLOG" || bad "boot-log replay must drop audit:* lines"
+grep -q 'auditctl -e 0' "$BLOG" || bad "boot-log quiet_raw must mute auditctl"
+ok "audit type=113x muted (cmdline + replay drop + auditctl)"
 
 CPIO="$REPO/downloads/ps4-linux-baikal/initramfs.cpio.gz"
 if [[ -f "$CPIO" ]]; then
