@@ -22,14 +22,18 @@ public enum ArchGrowLogic {
         "/user/system/boot/ps4-arch-grow-status",
     ]
 
-    /// Initramfs read order: size SoT → install-gb → grow-gb (UFS first).
+    /// Initramfs read order: Orbis-writable /ps4hdd/data/linux/boot/* FIRST, then /data, then /ps4hdd/system/boot.
+    /// Initramfs scans all and takes max GB (never early-break on stale smaller size SoT).
     public static let initramfsGrowFlagPaths: [String] = [
-        "/ps4hdd/system/boot/ps4-arch-size-gb",
+        "/ps4hdd/data/linux/boot/ps4-arch-grow-gb",
+        "/ps4hdd/data/linux/boot/ps4-arch-size-gb",
+        "/ps4hdd/data/linux/boot/ps4-install-gb.txt",
+        "/data/linux/boot/ps4-arch-grow-gb",
         "/data/linux/boot/ps4-arch-size-gb",
-        "/ps4hdd/system/boot/ps4-install-gb.txt",
         "/data/linux/boot/ps4-install-gb.txt",
         "/ps4hdd/system/boot/ps4-arch-grow-gb",
-        "/data/linux/boot/ps4-arch-grow-gb",
+        "/ps4hdd/system/boot/ps4-arch-size-gb",
+        "/ps4hdd/system/boot/ps4-install-gb.txt",
     ]
 
     public enum GrowState: Equatable {

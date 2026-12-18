@@ -323,6 +323,16 @@ bool LinuxBootConfig::WriteGrowPartitionFlag(int currentGb, int targetGb) const 
   for (int i = 0; i < ArchGrow::kOrbisGrowFlagPathCount; ++i) {
     ok = Utility::WriteTextFile(ArchGrow::kOrbisGrowFlagPaths[i], line) || ok;
   }
+  // Invalidate stale DONE status so UI / next Boot see NEEDED for the new target
+  // (NEVER-AGAIN 2026-12-18: DONE target=150 hid a re-armed 160 grow).
+  {
+    char statusBody[256];
+    ArchGrow::FormatGrowStatusBody(statusBody, sizeof(statusBody), "NEEDED", currentGb, d.writeGb,
+                                   "orbis launcher armed grow");
+    for (int i = 0; i < ArchGrow::kOrbisGrowStatusPathCount; ++i) {
+      (void)Utility::WriteTextFile(ArchGrow::kOrbisGrowStatusPaths[i], statusBody);
+    }
+  }
   if (!ok) {
     APP_LOG_WARN("WriteGrowPartitionFlag: failed to write size/grow (%d -> %d GB)", currentGb, d.writeGb);
     return false;

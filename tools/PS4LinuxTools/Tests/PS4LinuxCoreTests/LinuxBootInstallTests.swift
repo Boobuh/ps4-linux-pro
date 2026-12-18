@@ -79,10 +79,18 @@ final class ArchGrowLogicTests: XCTestCase {
         XCTAssertEqual(ArchGrowLogic.orbisGrowFlagPaths.first, "/data/linux/boot/ps4-arch-grow-gb")
         XCTAssertTrue(ArchGrowLogic.orbisGrowFlagPaths.contains("/user/system/boot/ps4-arch-grow-gb"))
         XCTAssertEqual(ArchGrowLogic.orbisGrowStatusPaths.first, "/data/linux/boot/ps4-arch-grow-status")
-        // Initramfs prefers durable size SoT first, then legacy grow-gb
-        XCTAssertEqual(ArchGrowLogic.initramfsGrowFlagPaths.first, "/ps4hdd/system/boot/ps4-arch-size-gb")
+        // Initramfs: Orbis-writable /ps4hdd/data/linux/boot/* FIRST (max-GB scan)
+        XCTAssertEqual(ArchGrowLogic.initramfsGrowFlagPaths.first, "/ps4hdd/data/linux/boot/ps4-arch-grow-gb")
+        XCTAssertEqual(ArchGrowLogic.initramfsGrowFlagPaths.count, 9)
+        XCTAssertTrue(ArchGrowLogic.initramfsGrowFlagPaths.contains("/ps4hdd/data/linux/boot/ps4-arch-size-gb"))
         XCTAssertTrue(ArchGrowLogic.initramfsGrowFlagPaths.contains("/ps4hdd/system/boot/ps4-arch-grow-gb"))
         XCTAssertTrue(ArchGrowLogic.initramfsGrowFlagPaths.contains("/data/linux/boot/ps4-arch-grow-gb"))
+    }
+
+    func testGrowFlagArm150To160Rerun() {
+        XCTAssertEqual(ArchGrowLogic.growFlagAction(currentGb: 150, targetGb: 160), .write(gb: 160))
+        XCTAssertEqual(ArchGrowLogic.effectiveCurrentGb(probedGb: 150, statusImgGb: 150, statusComplete: true, sizeSoTGb: 160), 150)
+        XCTAssertEqual(ArchGrowLogic.growFlagAction(currentGb: 150, targetGb: 160), .write(gb: 160))
     }
 
     func testAddMbAndSpaceCheck100To150() {

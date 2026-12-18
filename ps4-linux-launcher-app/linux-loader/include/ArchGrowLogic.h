@@ -3,6 +3,7 @@
 // Mirrored by tools/PS4LinuxTools ArchGrowLogic.swift — keep in lockstep (doctest + XCTest).
 
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -46,6 +47,41 @@ inline FlagDecision GrowFlagAction(int currentGb, int targetGb) {
 
 inline bool ShouldArmGrow(int currentGb, int targetGb) {
   return GrowFlagAction(currentGb, targetGb).action == FlagAction::Write;
+}
+
+// UI / RefreshPaths: never let a pending grow-gb or larger size SoT get downgraded
+// back to current image GB (NEVER-AGAIN 2026-12-18: pick 160 → RefreshPaths kept
+// archGb=150 while grow-gb=160 sat on disk invisible in the menu).
+inline int DesiredArchGbFromPending(int configGb, int currentGb, int growFlagGb, int sizeSoTGb) {
+  int want = configGb > 0 ? configGb : 0;
+  if (growFlagGb > want) {
+    want = growFlagGb;
+  }
+  if (sizeSoTGb > want && (currentGb <= 0 || sizeSoTGb > currentGb)) {
+    want = sizeSoTGb;
+  }
+  if (want <= 0) {
+    return configGb;
+  }
+  return ClampArchGb(want);
+}
+
+// Format durable grow-status body for Orbis dual-write (NEEDED when re-arming).
+inline void FormatGrowStatusBody(char *out, std::size_t outLen, const char *state, int imgGb, int targetGb,
+                                 const char *reason) {
+  if (out == nullptr || outLen == 0) {
+    return;
+  }
+  if (state == nullptr) {
+    state = "UNKNOWN";
+  }
+  if (reason == nullptr) {
+    reason = "";
+  }
+  std::snprintf(out, outLen,
+                "STATE=%s\nIMG_GB=%d\nTARGET_GB=%d\nWHEN=orbis\nREASON=%s\n"
+                "VERDICT: %s img=%dG target=%dG — %s\n",
+                state, imgGb, targetGb, reason, state, imgGb, targetGb, reason);
 }
 
 // Size SoT GB to dual-write when clearing/arming. 0 = leave existing size SoT untouched

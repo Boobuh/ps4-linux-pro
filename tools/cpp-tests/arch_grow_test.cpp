@@ -15,11 +15,35 @@ TEST_CASE("ClampArchGb min/max/default band") {
   CHECK(ArchGrow::ClampArchGb(999) == 512);
 }
 
-TEST_CASE("GrowFlagAction arms 100->150") {
-  auto d = ArchGrow::GrowFlagAction(100, 150);
+TEST_CASE("GrowFlagAction arms 150->160 re-run") {
+  auto d = ArchGrow::GrowFlagAction(150, 160);
   CHECK(d.action == ArchGrow::FlagAction::Write);
-  CHECK(d.writeGb == 150);
-  CHECK(ArchGrow::ShouldArmGrow(100, 150));
+  CHECK(d.writeGb == 160);
+  CHECK(ArchGrow::ShouldArmGrow(150, 160));
+  CHECK(ArchGrow::SizeSoTGbToWrite(150, 160, d) == 160);
+  // DONE status at 150 must not block arming a larger target
+  CHECK(ArchGrow::EffectiveCurrentGb(150, 150, true, 160) == 150);
+  CHECK(ArchGrow::ShouldArmGrow(ArchGrow::EffectiveCurrentGb(150, 150, true, 160), 160));
+}
+
+TEST_CASE("DesiredArchGbFromPending adopts grow-gb over stale config") {
+  // Config stuck at 150, grow-gb=160 on disk, image=150 → UI must show 160
+  CHECK(ArchGrow::DesiredArchGbFromPending(150, 150, 160, 150) == 160);
+  CHECK(ArchGrow::DesiredArchGbFromPending(150, 150, 0, 160) == 160);
+  CHECK(ArchGrow::DesiredArchGbFromPending(160, 150, 0, 150) == 160);
+  CHECK(ArchGrow::DesiredArchGbFromPending(150, 150, 0, 150) == 150);
+  // size SoT == current → do not inflate config below current via SoT alone
+  CHECK(ArchGrow::DesiredArchGbFromPending(100, 150, 0, 150) == 100);
+}
+
+TEST_CASE("FormatGrowStatusBody NEEDED for re-arm") {
+  char buf[256];
+  ArchGrow::FormatGrowStatusBody(buf, sizeof(buf), "NEEDED", 150, 160, "orbis launcher armed grow");
+  auto st = ArchGrow::ParseGrowStatusText(buf);
+  CHECK(st.state == ArchGrow::GrowState::Needed);
+  CHECK(st.imgGb == 150);
+  CHECK(st.targetGb == 160);
+  CHECK_FALSE(ArchGrow::GrowStateIsComplete(st.state));
 }
 
 TEST_CASE("GrowFlagAction unlinks when not increasing") {

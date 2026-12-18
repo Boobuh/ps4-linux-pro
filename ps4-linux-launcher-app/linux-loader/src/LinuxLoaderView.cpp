@@ -249,7 +249,7 @@ static std::string pickGoldHenSocketBin() {
   return {};
 }
 
-static constexpr int kArchPresets[] = {50, 75, 100, 125, 150, 200};
+static constexpr int kArchPresets[] = {50, 75, 100, 125, 150, 160, 200};
 static constexpr int kArchPresetCount = static_cast<int>(sizeof(kArchPresets) / sizeof(kArchPresets[0]));
 static constexpr int kArchPickerCustomIndex = kArchPresetCount;
 static constexpr int kArchPickerCount = kArchPresetCount + 1;
@@ -472,11 +472,20 @@ void LinuxLoaderView::RefreshPaths(bool forceDiskRefresh) {
 
   // Autodetect default size = durable current GB. No grow pending → lock archGb to cur
   // (NEVER-AGAIN: config/meta stuck at 100 while image is 150 left a fake "change/grow" row).
+  // NEVER-AGAIN 2026-12-18: pending grow-gb=160 with archGb stuck at 150 hid "Grow 150→160".
   if (m_Install.IsReady()) {
     const int curGb = ActiveSlotCurrentGb();
     if (curGb > 0) {
-      const bool pendingGrow =
-          ArchGrow::ShouldArmGrow(curGb, m_Config.archGb) || growFlagPresentOnDisk();
+      const int flagGb = readFirstPositiveGbFile(ArchGrow::kOrbisGrowFlagPaths, ArchGrow::kOrbisGrowFlagPathCount);
+      const int sotGb = readSizeSoTGb();
+      const int wantGb = ArchGrow::DesiredArchGbFromPending(m_Config.archGb, curGb, flagGb, sotGb);
+      if (wantGb > m_Config.archGb) {
+        APP_LOG_INFO("RefreshPaths: adopt pending target archGb %d -> %d (flag=%d sot=%d)", m_Config.archGb,
+                     wantGb, flagGb, sotGb);
+        m_Config.archGb = wantGb;
+        (void)m_Config.Save();
+      }
+      const bool pendingGrow = ArchGrow::ShouldArmGrow(curGb, m_Config.archGb) || flagGb > curGb;
       if (!pendingGrow) {
         if (m_Config.archGb != curGb) {
           APP_LOG_INFO("RefreshPaths: autodetect archGb %d -> %d (default = image size)", m_Config.archGb,
@@ -489,6 +498,9 @@ void LinuxLoaderView::RefreshPaths(bool forceDiskRefresh) {
         APP_LOG_INFO("RefreshPaths: bump archGb %d -> %d (image already larger)", m_Config.archGb, curGb);
         m_Config.archGb = curGb;
         (void)m_Config.Save();
+        (void)m_Config.WriteGrowPartitionFlag(curGb, m_Config.archGb);
+      } else if (ArchGrow::ShouldArmGrow(curGb, m_Config.archGb)) {
+        // Keep size SoT + grow-gb armed while UI shows Grow cur→want (do not wait for Boot).
         (void)m_Config.WriteGrowPartitionFlag(curGb, m_Config.archGb);
       }
     }
@@ -535,6 +547,14 @@ void LinuxLoaderView::PersistConfigChoice(const char *what) {
   }
   if (!m_Config.WriteBootFiles()) {
     APP_LOG_WARN("PersistConfigChoice: WriteBootFiles failed (%s)", what);
+  }
+  // Arm grow immediately on size pick (do not wait for Boot) so Orbis /data stamps
+  // match the menu before LaunchLinux — initramfs reads those stamps on next Boot.
+  if (m_Install.IsReady()) {
+    const int curGb = ActiveSlotCurrentGb();
+    if (curGb > 0) {
+      (void)m_Config.WriteGrowPartitionFlag(curGb, m_Config.archGb);
+    }
   }
   RefreshPaths();
   notifi(NULL, "%s", what);
