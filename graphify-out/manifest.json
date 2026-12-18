@@ -694,9 +694,9 @@
     "semantic_hash": "f5a709c9872c6e36400588c5f0dc600f"
   },
   "scripts/lint-all.sh": {
-    "mtime": 1797575105.3012269,
-    "seen": 1797575166.90935,
-    "ast_hash": "49e182d4ffb662586071a4dc155ad53d",
+    "mtime": 1797587306.5195668,
+    "seen": 1797587323.351691,
+    "ast_hash": "e5ee757c84d9a3931bf1071fd5d8b517",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/apply-pending-after-freeze-ps4.sh": {
@@ -1138,9 +1138,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-launch.sh": {
-    "mtime": 1797582654.9180887,
-    "seen": 1797582815.1216571,
-    "ast_hash": "6cf71729eedff3a1e62a0dce0eca6a8e",
+    "mtime": 1797587225.6106763,
+    "seen": 1797587245.278822,
+    "ast_hash": "f104b99635033cd46ba1ab09bb349aef",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-mark-success.sh": {
@@ -1960,9 +1960,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-STATE.md": {
-    "mtime": 1797582856.2605376,
-    "seen": 1797583031.400036,
-    "ast_hash": "ac5a9fa56319f668290ab99d82135876",
+    "mtime": 1797587312.8367257,
+    "seen": 1797587323.351955,
+    "ast_hash": "3021bcfe836adc1e745bcc4d078fc28c",
     "semantic_hash": ""
   },
   "docs/PS4-HOMEBREW-LOADER-PATTERNS.md": {
@@ -2716,9 +2716,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-kb-tray-render-glyphs.py": {
-    "mtime": 1797583291.4678643,
-    "seen": 1797583315.633009,
-    "ast_hash": "0661cebef3e9f27b3916bd91659e9044",
+    "mtime": 1797583333.954306,
+    "seen": 1797587245.278848,
+    "ast_hash": "70401b3d74dce46d1e6fd4b206b0fcce",
     "semantic_hash": ""
   },
   "scripts/check-tray-clock-viewable.sh": {
@@ -2833,6 +2833,12 @@
     "mtime": 1797583313.5429592,
     "seen": 1797583315.632884,
     "ast_hash": "0661cebef3e9f27b3916bd91659e9044",
+    "semantic_hash": ""
+  },
+  "scripts/check-xorg-no-llvm-preload.sh": {
+    "mtime": 1797587305.528193,
+    "seen": 1797587323.351682,
+    "ast_hash": "206cd1f9ca21debb5fc733ae621e55fd",
     "semantic_hash": ""
   }
 }

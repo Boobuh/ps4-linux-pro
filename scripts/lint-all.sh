@@ -44,6 +44,7 @@ for c in \
   check-kb-tray-glyphs.sh \
   check-tray-clock-viewable.sh \
   check-desktop-refresh-no-move.sh \
+  check-xorg-no-llvm-preload.sh \
   run-cpp-unit-tests.sh \
   check-no-blind-mkdir.sh \
   check-no-bare-sysrq.sh \

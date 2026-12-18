@@ -1,0 +1,18 @@
+---
+description: Never auto-preload libllvm_oldctor.so into Xorg (wedges Xorg on boot)
+alwaysApply: true
+---
+
+# Xorg — NEVER auto-preload `libllvm_oldctor.so` (NEVER-AGAIN)
+
+**Incident 2026-12-18:** `ps4-desktop-launch.sh` auto-preloaded `/usr/local/lib/libllvm_oldctor.so` into root `Xorg` (`LD_PRELOAD`) whenever the file existed. On **3 consecutive boots** (`10:59`, `11:11`, `11:28`), `Xorg` immediately wedged (`xset q` timed out after 2s → `desktop-ensure: Xorg present but unresponsive — input blocked; recovering`), trapping the console in an infinite 60s `kill -9 Xorg` → relaunch loop. The prior boot without the preload (`10:35`) stayed healthy.
+
+## Required
+
+- Keep `Xorg` free of `libllvm_oldctor.so` by default in `scripts/linux-postinstall/ps4-desktop-launch.sh` (only opt-in via `/ps4hdd/system/boot/ps4-want-llvm-oldctor-xorg`, or remove completely).
+- Run `bash scripts/check-xorg-no-llvm-preload.sh` (wired into `scripts/lint-all.sh`) after any change to `ps4-desktop-launch.sh` or `install-llvm-oldctor-shim-ps4.sh`.
+
+## Forbidden
+
+- Unconditional `if [ -f /usr/local/lib/libllvm_oldctor.so ]` → `LD_PRELOAD` on `Xorg`
+- Deploying `libllvm_oldctor.so` to `/usr/local/lib` and assuming `Xorg` will survive reboot without Lightshot + `desktop-ensure` (`xset q`) proof

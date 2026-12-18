@@ -412,12 +412,13 @@ fi
 step "starting root Xorg ${XDISP} vt1"
 # CLOEXEC before fork so Xorg cannot pin the launch lock
 lock_cloexec
-# llvm11-libs ABI break: mesa-git dri needs old Atomic* ctors — shim + LD_PRELOAD
-# so AIGLX/swrast loads and GLX exists (Wine/Forever window). See install-llvm-oldctor-shim-ps4.sh.
+# NEVER-AGAIN (2026-12-18): auto-preloading libllvm_oldctor.so into Xorg wedged Xorg
+# (xset q hang → desktop-ensure 60s kill/relaunch loop on 3 consecutive boots).
+# Keep strictly opt-in via /ps4hdd/system/boot/ps4-want-llvm-oldctor-xorg.
 XORG_LD_PRELOAD="${LD_PRELOAD:-}"
-if [ -f /usr/local/lib/libllvm_oldctor.so ]; then
+if [ -f "$HDD/ps4-want-llvm-oldctor-xorg" ] && [ -f /usr/local/lib/libllvm_oldctor.so ]; then
   XORG_LD_PRELOAD="/usr/local/lib/libllvm_oldctor.so${XORG_LD_PRELOAD:+:$XORG_LD_PRELOAD}"
-  step "Xorg LD_PRELOAD libllvm_oldctor.so (mesa-git LLVM ABI)"
+  step "Xorg LD_PRELOAD libllvm_oldctor.so (opt-in)"
 fi
 env LD_PRELOAD="$XORG_LD_PRELOAD" "$XBIN" "$XDISP" vt1 -nolisten tcp -logfile /tmp/Xorg.ps4.log >/tmp/Xorg.ps4.out 2>&1 &
 XPID=$!
