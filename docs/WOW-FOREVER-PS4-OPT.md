@@ -196,6 +196,6 @@ Wow can stick in `DN` (unkillable). On Gladius, GPU reset often **does not** rec
 2. `RADV_DEBUG=nodcc,nohiz,nongg,llvm,zerovram`  
 3. **`dxvk.conf` in Forever cwd** (`numCompilerThreads=1`, `maxFrameRate=30`, `dxgi.syncInterval=1`) — not env-only  
 4. **No Wine virtual desktop by default** (`PS4_WOW_VDESK=1` only if needed)  
-5. Longer-term: **patched Mesa** for Gladius ([rtyker](https://deepwiki.com/rtyker/ps4-linux-baikal/6-graphics-stack-mesa-patching-for-gladiusliverpool-gpu)) — next-boot only; userspace flags alone are insufficient  
+5. **Patched Mesa sidecar** `/opt/mesa-ps4-patched` (rtyker F-C1 compute-IB hang port + launch `LD_LIBRARY_PATH`) — build with `scripts/linux-postinstall/build-mesa-ps4-sidecar.sh` on console; **do not** put sidecar in `/etc/environment` (Xorg/HDMI). Neo Mesa 26 patches need kernel 7.0; we backport onto mesa 21 ABI for neocine 5.4.
 
 **Do not** keep relaunching Forever while SSH is refused after a black client — GPU is already wedged.
