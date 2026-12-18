@@ -26,18 +26,35 @@ Orbis does **not** bit-bang CEC from the Gladius APU. Device Link / Bravia Sync 
 
 **TX register map for MN864729 is still unpublished.** f0f’s emulator only implemented RX + IRQ clear. Any “kick at `0x8f`” under Linux is a **heuristic** — proven to wedge ICC (2026-12-18).
 
+### Two ICC views of the same chip (2026-12-18 CQ RO)
+
+| Path | Addressing | Used by | CEC relevance |
+|------|------------|---------|---------------|
+| **SMBus** (`drivers/ps4/icc/i2c.c` → `i2c-0`/`icc`) | 7-bit slave **`0x3d`** + **8-bit** reg | Orbis `I2cRead(…, 0x7A, reg)`; `ps4_cec` | RX `0x61–69`; writable TX window `0x50–0x5f`; `0x8f` kick **unproven** |
+| **CQ** (`ps4_bridge.c` cmdqueue) | **16-bit** `page:offset` via ICC maj `0x10` | amdgpu modeset | Video/HDCP/`0x70xx`; **IRQ page `0x10`** |
+
+f0f’s FPGA emulator labeled banks `0x10` (IRQ) and `0x80` (“cec buffers”). Live CQ RO (`ps4-cec-cq-ro-probe.py`) **proved**:
+
+- Userspace CQ via **`/dev/icc`** (chrdev major **73** / `'I'`; `mknod` — no udev node) works: `0x7008` HPD, `0x7005` TSYSCTRL=`0x80`.
+- **IRQ page `0x10`** matches f0f: `0x10fa=0x0f`, `0x10fc=0x50`, `0x10ff=0xd0`; `0x10f7` idle `0` (no `HDMI_INTRID_CECRX`).
+- **CQ page `0x80` ≠ SMBus `@0x3d` flat map** (SMBus `0x50=0xed` vs CQ `0x8050=0x00`). Do **not** retarget `ps4_cec` TX to CQ `0x80xx` from that alone.
+- **NEVER-AGAIN:** full CQ page-scans (256×N reads) pile ICC waiters into **D-state**. Keep RO probes to anchors + `0x10f0–0x10ff` + a small `0x80` window.
+
+EMC blobs in `tmp/ps4-ic-fw` are encrypted — no plaintext `hdmiw`/TX map offline.
+
 ## Hardware path under Linux
 
 ```
 Gladius DP ──► MN864729 (DP→HDMI) ──► HDMI plug (+ CEC wire)
                       ▲
-                      │ ICC major 0x10 (I2C command queue, shared mutex, ~15s timeout)
+                      │ ICC major 0x10 (SMBus 8-bit @0x3d  +  CQ 16-bit page:off)
+                      │ shared mutex, ~15s timeout
                  Baikal / Belize EMC
 ```
 
 - Video modeset: in-tree `drivers/gpu/drm/amd/amdgpu/ps4_bridge.c` (already on `neocine-1.1-mts`).
 - Generic ICC SMBus: `drivers/ps4/icc/i2c.c` → Linux adapter name **`icc`**.
-- Under Linux, EMC’s Orbis `cec_task` is **not** running — we drive the same I2C map ourselves via ICC. A bad write that stalls EMC’s I2C engine blocks the ICC mutex → D-state pile (`cec-ctl`, `ps4_cec`, anything else on ICC).
+- Under Linux, EMC’s Orbis `cec_task` is **not** running — we drive the SMBus CEC map via ICC. A bad write that stalls EMC’s I2C engine blocks the ICC mutex → D-state pile (`cec-ctl`, `ps4_cec`, anything else on ICC).
 
 `CONFIG_DRM_DP_CEC` (amdgpu DP AUX tunneling) is **off** and would not help here — there is no DP-to-HDMI dongle; the bridge is on-board.
 
@@ -49,9 +66,10 @@ Gladius DP ──► MN864729 (DP→HDMI) ──► HDMI plug (+ CEC wire)
 | `/dev/cec0` | **Yes** after `insmod cec` + `ps4-cec` (modules under `/lib/modules/…/extra/`) |
 | Probe | `scripts/linux-postinstall/ps4-hdmi-cec-probe.sh` → `CEC_USERSPACE=yes` |
 | ICC bus | **`i2c-0` = `icc`**. Driver binds **0x3d**; dmesg `MN864729 CEC` RX idle zeros |
-| RO dump (2026-12-18) | RX `0x61–69` idle `0`; window `0x50–0x5f` / `0x80` / `0x8d` / `0x8f=0x01` non-zero — map not decoded |
-| TV Sync | **Not proven on wire.** 2026-12-18: **`tx_mode=1` fill-only** ran Image View On / Active Source **without D-state** (LA still “Not Allocated”). Any **`tx_mode=2` / kick** (incl. candidates `0x58`/`0x80`/…) still **wedges ICC** → SSH dies until power-hold. Default **`tx_mode=0`**. |
-| Helpers | `ps4-cec-tv-switch.sh`, `ps4-cec-tx-fill-probe.sh` (fill-only; never kick) |
+| CQ RO (2026-12-18) | `/dev/icc` CQ path **proven**; IRQ `0x10` matches f0f; CQ `0x80` ≠ SMBus CEC — `tmp/ps4-cec-cq-ro-probe.txt` |
+| SMBus RO dump | RX `0x61–69` idle `0`; window `0x50–0x5f` / `0x80` / `0x8d` / `0x8f=0x01` — **TX start still unknown** |
+| TV Sync | **Not proven on wire.** **`tx_mode=1` fill-only** OK (no wedge). Any **`tx_mode=2` / kick** wedges ICC → power-hold. Default **`tx_mode=0`**. |
+| Helpers | `ps4-cec-tv-switch.sh`, `ps4-cec-tx-fill-probe.sh` (fill-only); **`ps4-cec-cq-ro-probe.sh`** (CQ READ only) |
 | Recovery today | `ps4-hdmi-mode-bounce.sh` (720p↔1080p) — never ask to unplug |
 | Driver | `vendor/ps4-mn864729-cec/` — RX poll (f0f) + **async** TX workqueue; `tx_mode` 0/1/2 |
 | Build gates | `check-ps4-cec-prebuild.sh` → Docker `build-neocine-mts-cec.sh` → `CLEAN_ps4_cec=1` / `CLEAN_ps4_tree=1` / `NOUNUSED_OK` |
@@ -81,6 +99,8 @@ Legacy `tx_hw=1` still forces mode 2 for old scripts; prefer `tx_mode=`.
 - Re-enable continuous HDMI `force` / HPD spam (`ps4-never-freeze-linux.mdc`).
 - Flash an unproven CEC bzImage over the only LAN/SSH path without a Wi‑Fi fallback plan.
 - Claim Sync works without Lightshot / TV Bravia list proof.
+- Run **`tx_mode=2`**, heuristic kick writes, CQ **WRITE/MASK/WAIT_***, or **full CQ page-scans**.
+- Retarget TX to CQ page `0x80` without a proven SMBus↔CQ match.
 
 ## Related
 

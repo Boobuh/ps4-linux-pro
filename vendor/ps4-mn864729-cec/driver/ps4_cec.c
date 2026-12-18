@@ -12,10 +12,14 @@
  *
  * How Linux does it:
  *   Same silicon, but EMC’s Orbis CEC task is not running. We reach the
- *   bridge via ICC major 0x10 (drivers/ps4/icc/i2c.c → apcie/bpcie_icc_cmd).
+ *   bridge via ICC major 0x10 SMBus (drivers/ps4/icc/i2c.c → 8-bit @0x3d).
  *   That path shares one ICC mutex with a ~15s wait_event timeout. A bad
  *   write that stalls EMC’s I2C engine wedges every ICC user into D-state
  *   (NEVER-AGAIN 2026-12-18: heuristic kick 0x8f + tx_hw=1).
+ *
+ * CQ 16-bit (ps4_bridge /dev/icc) is a *different* view: IRQ page 0x10
+ * matches f0f, but CQ page 0x80 is NOT the SMBus CEC map (2026-12-18 RO).
+ * Keep TX on SMBus until a proven match; never CQ page-scan live.
  *
  * TX map is still not public. Defaults:
  *   tx_mode=0 soft-NACK (safe) — never touch TX regs

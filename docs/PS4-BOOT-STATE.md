@@ -27,6 +27,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Arch SSH after Boot | Wi‑Fi `psxita@10.0.1.11` and/or LAN `psxita@10.0.1.7` (`eth0`) when up |
 | Built-in Baikal LAN (`ps4_gbe`) | Kernel **`5.4.247-neocine-1.1-mts`** (and `-mts-cec`) binds `104d:90d8` → `eth0`; NM `ps4-ethernet`; proven 2026-12-17 |
 | HDMI-CEC adapter (`ps4_cec`) | Kernel **`5.4.247-neocine-1.1-mts-cec`** + modules → **`/dev/cec0`** @ ICC `0x3d` (2026-12-18). **`tx_mode=1` fill-only OK**; **any kick/`tx_mode=2` wedges ICC** — default soft; see `docs/PS4-HDMI-CEC.md` |
+| MN864729 CQ RO via `/dev/icc` | 2026-12-18: userspace CQ READ proves IRQ page `0x10` (f0f match); CQ `0x80` ≠ SMBus `@0x3d` CEC map; **no kick**; dump `tmp/ps4-cec-cq-ro-probe.txt` |
 | `/ps4hdd` full RW | Explicit `rw` mount + `ps4-ensure-ps4hdd-rw.sh`; overwrite-existing on dirty UFS CG (2026-12-17) |
 | Bootargs without legacy cgroup cmdline | PKG path; no `unified_cgroup_hierarchy=0` |
 | Early + post-UFS boot watchdog handoff | Busybox `sleep`, durable cancel, no WD across `switch_root` |
@@ -100,6 +101,8 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Battle.net without Wine virtual desktop | Window stays **IsUnMapped** / 113×2 — looks like “not opening” on JWM (fixed via `explorer /desktop=BattleNet`) |
 | Battle.net Agent hammering rootfs | 2026-12-16 21:47: `EXT4-fs error (loop0)` + UFS inode read fail while Agent/explorer wrote heavily — stop Wine if rootfs goes EIO |
 | Bravia Sync auto-heal / TV control | `/dev/cec0` now exists on `-mts-cec` after loading modules (2026-12-18), but **phys addr stays `f.f.f.f`**, LA not allocated, and a `cec-ctl` TX attempt hung — do not claim Sync. HPD can stay `connected` across a PS5 input switch with empty EDID/ELD (2026-12-16). Bounce remains the hard recovery — see **Orbis vs Linux HDMI** below |
+| CEC `tx_mode=2` / kick @`0x8f` (or candidates) | Wedges ICC mutex → D-state (`cec-ctl`/`ps4_cec`) → SSH death until **power-hold** (2026-12-18) |
+| Full CQ page-scan via `/dev/icc` | Hundreds of ICC READs pile D-state waiters (2026-12-18) — anchors + IRQ `0x10` window only |
 | Orbis app “Kernel bad size” on CEC bzImage | Active `bzImage` 7.8 MiB (`-mts-cec`) failed the hard **8 MiB** floor before catalog (empty HTTPS URL → “re-download” noop). Fixed in PKG **0.7.213** (catalog-first); restore proven `mts` 9.1 MiB if slots desync (2026-12-18) |
 | Arch.img HDD I/O collapse mid-session | 2026-12-18: after reboot, `blk_update_request` I/O errors on `sda`/`dm-0`/`loop0` → `/usr/bin/{git,curl,gcc,Xorg,tar,…}` EIO/segfault; no `:0`; SSH then reset. **Do not** build Mesa / pacman on that live root — restore LKG / next Boot after Orbis; sidecar Mesa build off-box (`tmp/mesa-sidecar-build`) |
 
@@ -120,7 +123,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 
 1. **Adapter present, link protocol not** — `/dev/cec0` works on `-mts-cec` after `insmod` (2026-12-18); TV Active Source / LA claim not proven (TX hung once).
 2. **amdgpu DP-CEC** is not the PS4 MN864729/ICC path — `cec-utils` alone never was enough.
-3. Historic **f0f / Orbis CEC** talks southbridge/EMC; Linux now drives the same I2C map via `ps4_cec`, but the TX register map is still heuristic.
+3. Historic **f0f / Orbis CEC** talks southbridge/EMC; Linux drives the **SMBus** map via `ps4_cec`. CQ `/dev/icc` RO proves IRQ page `0x10`; CQ `0x80` ≠ SMBus CEC. TX start still unknown — default soft.
 4. After a PS5/other-input switch, **HPD often stays `connected`** while the Bravia stops clocking the PS4 lane — DRM thinks the cable is fine; only bounce re-trains.
 
 ### Feasibility ladder (nothing impossible — ordered)

@@ -35,6 +35,9 @@ grep -q 'priv->log_addr = logical_addr' "$CEC" || fail "log_addr unused"
 grep -q 'signal_free_time' "$CEC" || fail "signal_free_time unused"
 grep -q 'attempts' "$CEC" || fail "attempts unused"
 
+# CQ RO helper must stay read-only (wired here so CEC builds can't drop it).
+bash "$ROOT/scripts/check-ps4-cec-cq-ro.sh"
+
 # Kernel tree drivers/ps4: no leftover unused-var silence macros on hot paths we care about.
 if grep -nE '\(void\)[[:space:]]*[A-Za-z_][A-Za-z0-9_]*' \
 	"$KPS4"/ps4-apcie*.c "$KPS4"/ps4-bpcie*.c "$KPS4"/baikal.h 2>/dev/null \
