@@ -58,14 +58,22 @@ if [ "$MODE" = "printk" ]; then
 fi
 
 if [ "$MODE" = "logs" ]; then
-	# Quiet RAW printk + bind fbcon. Kick Welcome+replay in BACKGROUND —
+	# Quiet RAW printk. Kick Welcome+replay in BACKGROUND —
 	# NEVER-AGAIN: sync start-logs here stalls UFS unlock up to 45s.
 	# Bg paints from first fbcon frame; apply-logs joins/waits if still running.
 	sysw /proc/sys/kernel/printk "1 4 1 7"
 	dmesg -n 1 2>/dev/null || true
 	# Mute systemd audit → kmsg (type=1130/1131/1138) before units spam HDMI
 	command -v auditctl >/dev/null 2>&1 && auditctl -e 0 >/dev/null 2>&1 || true
-	if [ -d /sys/class/vtconsole ]; then
+	# NEVER-AGAIN 2026-12-18: after "Arch root — unified logger continues", full
+	# hush rebound vtcon → black flash then text. Skip bind storm when logger
+	# already owns HDMI (continue-logs / printk-quiet already ran).
+	_skip_vtcon=0
+	if [ -f /run/ps4-arch-blog-hello ] || [ -f /run/ps4-cliff-caught ] \
+		|| [ -f /run/ps4-printk-quieted ]; then
+		_skip_vtcon=1
+	fi
+	if [ "$_skip_vtcon" != "1" ] && [ -d /sys/class/vtconsole ]; then
 		for v in /sys/class/vtconsole/vtcon[0-9] /sys/class/vtconsole/vtcon[0-9][0-9]; do
 			[ -e "$v/bind" ] || continue
 			if [ -r "$v/name" ]; then
@@ -75,9 +83,9 @@ if [ "$MODE" = "logs" ]; then
 			fi
 			sysw "$v/bind" 1
 		done
+		sysw /sys/class/graphics/fbcon/cursor_blink 1
+		sysw /sys/module/vt/parameters/default_utf8 1
 	fi
-	sysw /sys/class/graphics/fbcon/cursor_blink 1
-	sysw /sys/module/vt/parameters/default_utf8 1
 	sysw /sys/class/graphics/fb0/blank 0
 	touch /run/ps4-console-live 2>/dev/null || true
 	_blog=

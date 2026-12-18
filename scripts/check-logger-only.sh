@@ -44,6 +44,18 @@ grep -q 'audit:\*)' "$BLOG" || bad "boot-log replay must drop audit:* lines"
 grep -q 'auditctl -e 0' "$BLOG" || bad "boot-log quiet_raw must mute auditctl"
 ok "audit type=113x muted (cmdline + replay drop + auditctl)"
 
+SNIP="$REPO/downloads/ps4-linux-baikal/overlays/init-auto-install.snippet"
+HUSH="$REPO/scripts/linux-postinstall/ps4-hush-console.sh"
+PRE="$REPO/scripts/linux-postinstall/ps4-desktop-pre.sh"
+grep -q 'ps4-printk-quiet.service' "$SNIP" || bad "init snippet missing ps4-printk-quiet.service"
+grep -q 'ps4-switch-root-mono' "$SNIP" || bad "init snippet missing switch-root mono stamp"
+grep -q 'ps4_blog_cliff_catchup' "$BLOG" || bad "boot-log missing cliff catch-up"
+grep -q 'ExecStart=/usr/local/sbin/ps4-hush-console.sh logs' "$SNIP" || bad "hush unit must not use sudo"
+grep -q 'sudo -n /usr/local/sbin/ps4-hush-console' "$SNIP" && bad "hush unit still uses sudo (PAM audit spam)"
+grep -q '_skip_vtcon' "$HUSH" || bad "hush must skip vtcon rebind after continue"
+grep -q 'ps4-arch-blog-hello' "$PRE" || bad "desktop-pre reclaim must skip rebind after continue"
+ok "switch_root cliff + no black-flash rebind covered"
+
 CPIO="$REPO/downloads/ps4-linux-baikal/initramfs.cpio.gz"
 if [[ -f "$CPIO" ]]; then
   if python3 -c "import gzip,sys; d=gzip.open(sys.argv[1],'rb').read(); sys.exit(0 if b'_ps4_einfo_logs' in d else 1)" "$CPIO"; then

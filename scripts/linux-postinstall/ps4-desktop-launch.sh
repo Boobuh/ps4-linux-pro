@@ -347,6 +347,12 @@ if [ -n "$_have_x" ] \
   step "already have X+WM — SUCCESS (seat + session helpers)"
   printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
   printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
+  # Sticky last-good/prev — failsafe must not RESTORE next Boot when /run prev is lost
+  for _d in "$HDD" /data/linux/boot /var/lib/ps4-linux-boot /run; do
+    mkdir -p "$_d" 2>/dev/null || true
+    printf 'SUCCESS\n' >"$_d/ps4-last-good-health" 2>/dev/null || true
+    printf 'SUCCESS\n' >"$_d/ps4-prev-boot-health" 2>/dev/null || true
+  done
   touch /run/ps4-boot-success 2>/dev/null || true
   lock_release
   exit 0
@@ -475,6 +481,11 @@ for _i in 1 2 3 4 5 6 7 8 9 10; do
     start_session_helpers
     printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
     printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
+    for _d in "$HDD" /data/linux/boot /var/lib/ps4-linux-boot /run; do
+      mkdir -p "$_d" 2>/dev/null || true
+      printf 'SUCCESS\n' >"$_d/ps4-last-good-health" 2>/dev/null || true
+      printf 'SUCCESS\n' >"$_d/ps4-prev-boot-health" 2>/dev/null || true
+    done
     touch /run/ps4-boot-success 2>/dev/null || true
     printf '0\n' >"$HDD/ps4-boot-loop-count" 2>/dev/null || true
     step "SUCCESS WM + session helpers up"
@@ -498,6 +509,11 @@ if [ "$WM" = mate-session ] && [ -x /usr/bin/jwm ]; then
       start_session_helpers
       printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
       printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
+      for _d in "$HDD" /data/linux/boot /var/lib/ps4-linux-boot /run; do
+        mkdir -p "$_d" 2>/dev/null || true
+        printf 'SUCCESS\n' >"$_d/ps4-last-good-health" 2>/dev/null || true
+        printf 'SUCCESS\n' >"$_d/ps4-prev-boot-health" 2>/dev/null || true
+      done
       touch /run/ps4-boot-success 2>/dev/null || true
       step "SUCCESS jwm fallback + session helpers"
       timeout 2 sync 2>/dev/null || true

@@ -1,0 +1,19 @@
+---
+description: CEC/Bravia Sync experiment log — read before live CEC poking
+alwaysApply: true
+---
+
+# CEC experiment memory (NEVER-AGAIN)
+
+Canonical log: **`docs/PS4-HDMI-CEC.md` → “Experiment log (2026-12-18)”**.
+
+Before any live CEC / ICC / `/dev/icc` / `tx_mode` work:
+
+1. Read that log (and `docs/PS4-BOOT-STATE.md` CEC rows).
+2. Default **`tx_mode=0`**. Fill-only (`1`) OK for discovery. **Never `tx_mode=2` / kick** until TX map is proven.
+3. CQ RO only via `ps4-cec-cq-ro-probe` — **no** full page-scan, **no** CQ WRITE/WAIT.
+4. CQ page `0x80` ≠ SMBus `@0x3d` — do not retarget TX there from the 2026-12-18 dumps alone.
+5. Clean Boot soft session already reconfirmed CQ + `/dev/cec0` (2026-12-18 ~09:52) — do not re-kick “to check”.
+6. **Offline TX hunt exhausted** (2026-12-18): no public kick map; EMC blobs encrypted; next is **Orbis UART / I2C sniff** — see `docs/PS4-HDMI-CEC.md` Offline TX map hunt + `scripts/linux-postinstall/ps4-cec-orbis-tx-capture-notes.md`.
+
+Sick-rootfs Orbis reboot: **`ps4-orbis-reboot-sick-rootfs.mdc`**.

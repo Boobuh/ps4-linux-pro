@@ -51,16 +51,33 @@ _fs_blog() {
   fi
 }
 
+# Sticky last-good: NEVER overwritten by BOOTING (survives missing prev after switch_root).
+health_write_last_good() {
+  local st=$1
+  [[ "$st" == "SUCCESS" ]] || return 0
+  for _d in "$HDD_BOOT" "$DATA_BOOT" /var/lib/ps4-linux-boot /run; do
+    [ -e "$_d" ] || mkdir -p "$_d" >/dev/null 2>&1 || true
+    printf '%s\n' "$st" >"$_d/ps4-last-good-health" 2>/dev/null || true
+    printf '%s\n' "$st" >"$_d/ps4-prev-boot-health" 2>/dev/null || true
+  done
+}
+
 health_get() {
   # Prefer durable PREV from initramfs (saved before heal writes BOOTING).
   # NEVER-AGAIN 2026-12-18: reading live ps4-boot-health always saw BOOTING →
   # cmd_repair every Boot (~30s) even after SUCCESS (Boot H blame).
+  # NEVER-AGAIN Boot I: /run/ps4-prev-boot-health not mirrored to newroot →
+  # prev MISSING → repair + xorg-log-prep (~100s) every Boot.
   local st="" f
   for f in \
     /run/ps4-prev-boot-health \
     "$HDD_BOOT/ps4-prev-boot-health" \
     "$DATA_BOOT/ps4-prev-boot-health" \
-    /var/lib/ps4-linux-boot/ps4-prev-boot-health
+    /var/lib/ps4-linux-boot/ps4-prev-boot-health \
+    "$HDD_BOOT/ps4-last-good-health" \
+    "$DATA_BOOT/ps4-last-good-health" \
+    /var/lib/ps4-linux-boot/ps4-last-good-health \
+    /run/ps4-last-good-health
   do
     [[ -f "$f" ]] || continue
     st=$(tr -d ' \n\r\t' <"$f" 2>/dev/null || true)
@@ -85,6 +102,7 @@ health_set() {
     printf '%s\n' "$st" >"$DATA_BOOT/ps4-boot-health" 2>/dev/null || true
     printf '%s\n' "$st" >/var/lib/ps4-linux-boot/ps4-boot-health 2>/dev/null || true
   fi
+  [[ "$st" == "SUCCESS" ]] && health_write_last_good SUCCESS
 }
 
 snapshot_list() {

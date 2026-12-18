@@ -424,16 +424,33 @@ WantedBy=multi-user.target
 TTY
 		ln -sf ../ps4-ensure-ttys.service \
 			/newroot/etc/systemd/system/multi-user.target.wants/ps4-ensure-ttys.service 2>/dev/null || true
-		# Also early oneshot: quiet printk before multi-user spam (P6 still After=ensure-ttys)
-		cat >/newroot/etc/systemd/system/ps4-hush-console-early.service <<'HUE'
+		# NEVER-AGAIN 2026-12-18: hush-early After=local-fs left ~6s of raw
+		# systemd audit on HDMI (mono ~291→297). Ultra-early printk quiet FIRST
+		# (no /usr needed), then continue-logs after local-fs.
+		cat >/newroot/etc/systemd/system/ps4-printk-quiet.service <<'PQ'
 [Unit]
-Description=PS4 quiet raw console ASAP (unified logs)
+Description=PS4 printk quiet before sysinit (LOGGER-ONLY)
 DefaultDependencies=no
-After=local-fs.target
-Before=sysinit.target basic.target
+Before=sysinit.target systemd-sysctl.service systemd-journald.service systemd-udevd.service systemd-tmpfiles-setup-dev.service
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'printf "1 4 1 7" >/proc/sys/kernel/printk 2>/dev/null; dmesg -n 1 2>/dev/null; B=/usr/local/sbin/ps4-boot-log.sh; [ -x "$B" ] && "$B" continue-logs; true'
+ExecStart=/bin/sh -c 'printf "1 4 1 7" >/proc/sys/kernel/printk 2>/dev/null; dmesg -n 1 2>/dev/null; command -v auditctl >/dev/null 2>&1 && auditctl -e 0 >/dev/null 2>&1; touch /run/ps4-printk-quieted /run/ps4-logger-only /run/ps4-console-live 2>/dev/null; true'
+RemainAfterExit=yes
+[Install]
+WantedBy=sysinit.target
+PQ
+		chmod 644 /newroot/etc/systemd/system/ps4-printk-quiet.service 2>/dev/null || true
+		ln -sf ../ps4-printk-quiet.service \
+			/newroot/etc/systemd/system/sysinit.target.wants/ps4-printk-quiet.service 2>/dev/null || true
+		cat >/newroot/etc/systemd/system/ps4-hush-console-early.service <<'HUE'
+[Unit]
+Description=PS4 unified logger continue after local-fs
+DefaultDependencies=no
+After=local-fs.target ps4-printk-quiet.service
+Before=basic.target
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'printf "1 4 1 7" >/proc/sys/kernel/printk 2>/dev/null; dmesg -n 1 2>/dev/null; command -v auditctl >/dev/null 2>&1 && auditctl -e 0 >/dev/null 2>&1; B=/usr/local/sbin/ps4-boot-log.sh; [ -x "$B" ] && "$B" continue-logs; true'
 RemainAfterExit=yes
 [Install]
 WantedBy=sysinit.target
@@ -441,15 +458,16 @@ HUE
 		chmod 644 /newroot/etc/systemd/system/ps4-hush-console-early.service 2>/dev/null || true
 		ln -sf ../ps4-hush-console-early.service \
 			/newroot/etc/systemd/system/sysinit.target.wants/ps4-hush-console-early.service 2>/dev/null || true
+		# NEVER-AGAIN: sudo -n here → PAM audit flood on HDMI + delay; run as root
 		cat >/newroot/etc/systemd/system/ps4-hush-console.service <<'HU'
 [Unit]
 Description=PS4 console mode (logs=unified quiet; anim=unbind)
 DefaultDependencies=no
-After=local-fs.target ps4-ensure-ttys.service
+After=local-fs.target ps4-ensure-ttys.service ps4-hush-console-early.service
 Before=getty@tty1.service
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/sudo -n /usr/local/sbin/ps4-hush-console.sh logs
+ExecStart=/usr/local/sbin/ps4-hush-console.sh logs
 RemainAfterExit=yes
 [Install]
 WantedBy=multi-user.target
@@ -459,10 +477,11 @@ HU
 		chmod 644 /newroot/etc/systemd/system/ps4-hush-console.service \
 			/newroot/etc/systemd/system/ps4-ensure-ttys.service \
 			/newroot/etc/systemd/system/ps4-hush-console-early.service \
+			/newroot/etc/systemd/system/ps4-printk-quiet.service \
 			/newroot/etc/systemd/system.conf.d/ps4-logger-only.conf 2>/dev/null || true
 
 		# LOGGER-ONLY: systemd Manager must not paint raw status on HDMI
-		ps4_ensure_dir /newroot/etc/systemd/system.conf.d
+		ps4_ensure_dir /newroot/etc/systemd/system.conf.d /newroot/etc/sysctl.d
 		cat >/newroot/etc/systemd/system.conf.d/ps4-logger-only.conf <<'SL'
 [Manager]
 ShowStatus=no
@@ -471,6 +490,10 @@ LogTarget=journal
 DefaultStandardOutput=journal
 DefaultStandardError=journal
 SL
+		cat >/newroot/etc/sysctl.d/99-ps4-logger-only.conf <<'SYS'
+# LOGGER-ONLY: keep console quiet; unified logger owns HDMI text
+kernel.printk = 1 4 1 7
+SYS
 	fi
 	# profile.d backup so startx runs even if .bash_profile skipped
 	ps4_ensure_dir /newroot/etc/profile.d
@@ -609,6 +632,16 @@ touch /run/ps4-logger-only /newroot/run/ps4-logger-only 2>/dev/null || true
 [ -f /run/ps4-logs-started ] && touch /newroot/run/ps4-logs-started 2>/dev/null || true
 # Prevent Arch hush from clear+Welcome+full dmesg replay (black screen / PnP freeze look)
 [ -f /run/ps4-dmesg-replayed ] && touch /newroot/run/ps4-dmesg-replayed 2>/dev/null || true
+# NEVER-AGAIN Boot I: prev-health must survive switch_root (/run is replaced)
+for _ph in ps4-prev-boot-health ps4-last-good-health; do
+	[ -f "/run/$_ph" ] && cp -f "/run/$_ph" "/newroot/run/$_ph" 2>/dev/null || true
+done
+# Cliff catch-up marker: Arch continue-logs stamps ring lines since this mono second
+if [ -r /proc/uptime ]; then
+	cut -d. -f1 /proc/uptime >/run/ps4-switch-root-mono 2>/dev/null || true
+	cp -f /run/ps4-switch-root-mono /newroot/run/ps4-switch-root-mono 2>/dev/null || true
+fi
+ps4_blog "Arch /sbin/init next — printk stays quiet; hush-early resumes LOGGER-ONLY"
 # logger-only already mirrored above → Arch continue-logs (no second Welcome)
 # Arch must keep the same emitter binary (initramfs /bin vanishes at switch_root)
 if [ -x /bin/ps4-boot-log.sh ]; then

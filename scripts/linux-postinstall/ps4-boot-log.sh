@@ -436,6 +436,59 @@ ps4_blog_await_video() {
 	return 0
 }
 
+# Cover switch_root → hush-early cliff: stamp ring lines that never painted via logger.
+# Raw HDMI must already be quiet (ps4-printk-quiet / quiet_raw); this is SoT+HDMI catch-up.
+ps4_blog_cliff_catchup() {
+	[ -f /run/ps4-cliff-caught ] && return 0
+	ps4_blog_is_logs || return 0
+	command -v dmesg >/dev/null 2>&1 || {
+		touch /run/ps4-cliff-caught 2>/dev/null || true
+		return 0
+	}
+	_since=
+	[ -r /run/ps4-switch-root-mono ] && _since=$(tr -cd '0-9' </run/ps4-switch-root-mono | head -c 12)
+	# Without init stamp: only the recent Arch sysinit window (avoid re-Welcome flood)
+	if [ -z "$_since" ]; then
+		_up=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)
+		_since=$(expr "${_up:-0}" - 90 2>/dev/null || echo 0)
+		[ "${_since:-0}" -lt 0 ] 2>/dev/null && _since=0
+	fi
+	[ -n "$_since" ] || _since=0
+	PS4_BLOG_STAGE=sysinit PS4_BLOG_FORCE=1 ps4_blog_info \
+		"Arch PID1 cliff catch-up (since mono ${_since}s) — LOGGER-ONLY" 2>/dev/null || true
+	_n=0
+	_max=200
+	# Timed dmesg: skip pre-switch_root (already Welcome-replayed in initramfs).
+	# shellcheck disable=SC2162
+	dmesg 2>/dev/null | while IFS= read -r _raw || [ -n "$_raw" ]; do
+		_sec=$(printf '%s' "$_raw" | sed -n 's/^\[[[:space:]]*\([0-9][0-9]*\)\..*\].*/\1/p')
+		[ -n "$_sec" ] || continue
+		[ "$_sec" -ge "$_since" ] 2>/dev/null || continue
+		_line=$(printf '%s' "$_raw" | sed 's/^\[[[:space:]]*[0-9.]*\][[:space:]]*//')
+		[ -n "$_line" ] || continue
+		case "$_line" in
+		audit:*|*"callbacks suppressed"*|*"message rate-limited"*)
+			continue ;;
+		esac
+		# Skip lines already mirrored by init stamps (avoid double "Switching root")
+		case "$_line" in
+		*"Switching root"*|*"Run /sbin/init"*|*"ps4-linux:"*)
+			continue ;;
+		esac
+		_n=$(expr "${_n:-0}" + 1 2>/dev/null || echo 0)
+		[ "${_n:-0}" -gt "$_max" ] 2>/dev/null && break
+		_cls=$(ps4_blog_classify "$_line")
+		case "$_cls" in
+		ok) PS4_BLOG_STAGE=sysinit PS4_BLOG_FORCE=1 ps4_blog_emit info "$_line" ;;
+		warn) PS4_BLOG_STAGE=sysinit PS4_BLOG_FORCE=1 ps4_blog_emit warn "$_line" ;;
+		err) PS4_BLOG_STAGE=sysinit PS4_BLOG_FORCE=1 ps4_blog_emit err "$_line" ;;
+		*) PS4_BLOG_STAGE=sysinit PS4_BLOG_FORCE=1 ps4_blog_emit info "$_line" ;;
+		esac
+	done
+	touch /run/ps4-cliff-caught 2>/dev/null || true
+	return 0
+}
+
 # After switch_root / Arch hush: keep LOGGER-ONLY — NEVER clear or re-Welcome.
 # NEVER-AGAIN 2026-12-18: second start-logs wiped stamps → black HDMI + full
 # dmesg replay again → looked frozen on "pnp: PnP ACPI: disabled".
@@ -452,6 +505,10 @@ ps4_blog_continue_logs() {
 		touch "$_lf" 2>/dev/null || true
 		chmod 0666 "$_lf" 2>/dev/null || true
 	done
+	# Fill the /sbin/init → continue gap with stamped ring lines (raw must stay quiet)
+	if [ ! -f /run/ps4-cliff-caught ]; then
+		ps4_blog_cliff_catchup 2>/dev/null || true
+	fi
 	# Keep HDMI emitter alive until X/splash owns the glass
 	if [ ! -f /run/ps4-arch-blog-hello ]; then
 		PS4_BLOG_STAGE=desktop PS4_BLOG_FORCE=1 ps4_blog_info "Arch root — unified logger continues" 2>/dev/null || true
@@ -580,6 +637,7 @@ ps4-boot-log.sh)
 	start|start-logs) ps4_blog_start_logs ;;
 	start-bg|start-logs-bg) ps4_blog_start_logs_bg ;;
 	continue|continue-logs) ps4_blog_continue_logs ;;
+	cliff|cliff-catchup) ps4_blog_cliff_catchup ;;
 	welcome) ps4_blog_welcome ;;
 	ok|success) ps4_blog_ok "$@" ;;
 	warn|warning) ps4_blog_warn "$@" ;;

@@ -27,7 +27,10 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Arch SSH after Boot | Wi‑Fi `psxita@10.0.1.11` and/or LAN `psxita@10.0.1.7` (`eth0`) when up |
 | Built-in Baikal LAN (`ps4_gbe`) | Kernel **`5.4.247-neocine-1.1-mts`** (and `-mts-cec`) binds `104d:90d8` → `eth0`; NM `ps4-ethernet`; proven 2026-12-17 |
 | HDMI-CEC adapter (`ps4_cec`) | Kernel **`5.4.247-neocine-1.1-mts-cec`** + modules → **`/dev/cec0`** @ ICC `0x3d` (2026-12-18). **`tx_mode=1` fill-only OK**; **any kick/`tx_mode=2` wedges ICC** — default soft; see `docs/PS4-HDMI-CEC.md` |
-| MN864729 CQ RO via `/dev/icc` | 2026-12-18: userspace CQ READ proves IRQ page `0x10` (f0f match); CQ `0x80` ≠ SMBus `@0x3d` CEC map; **no kick**; dump `tmp/ps4-cec-cq-ro-probe.txt` |
+| MN864729 CQ RO via `/dev/icc` | 2026-12-18: userspace CQ READ proves IRQ page `0x10` (f0f match); CQ `0x80` ≠ SMBus `@0x3d` CEC map; **no kick**; dumps `tmp/ps4-cec-cq-ro-probe.txt` + clean-boot reconfirm |
+| CEC clean-Boot soft session | 2026-12-18 ~09:52: `tx_mode=0` → `/dev/cec0`; CQ RO OK; phys `1.0.0.0`; D=0; Lightshot OK — full log in `docs/PS4-HDMI-CEC.md` Experiment log |
+| CEC TX map offline hunt | 2026-12-18: f0f/psdevwiki/EMC blobs/GitHub — **no published kick**; next = Orbis UART/`hdmiw` or I2C sniff (`docs/PS4-HDMI-CEC.md` Offline TX map hunt) |
+| Orbis soft-reboot via `/tmp` helper | 2026-12-18: sick `loop0` → rootfs `ps4-orbis-reboot.sh` EIO; **scp → `/tmp` + `sudo bash`** → sysrq `b` → Orbis (user-confirmed) |
 | `/ps4hdd` full RW | Explicit `rw` mount + `ps4-ensure-ps4hdd-rw.sh`; overwrite-existing on dirty UFS CG (2026-12-17) |
 | Bootargs without legacy cgroup cmdline | PKG path; no `unified_cgroup_hierarchy=0` |
 | Early + post-UFS boot watchdog handoff | Busybox `sleep`, durable cancel, no WD across `switch_root` |
@@ -85,6 +88,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Forever/DXVK `amdgpu_job_timedout` left running | Xorg+jwm still “up” but `xset` hangs → KB/mouse dead; ensure skipped on pgrep-only (2026-12-18) |
 | Forever black client then hard freeze | `amdgpu_job_timedout` ring gfx / `Wow.exe` `dxvk-submit` → X wedge / SSH refused / power-hold. 2026-12-18: ACO **and** LLVM both hang after Dx11 create+present; Wine vdesk made UI worse (taskbar “wine”, no in-game cursor); `DXVK_CONFIG` env ignored (still 5 compiler threads — need `dxvk.conf`) |
 | Soft `systemctl reboot` when rootfs/`reboot.target` I/O-broken | Access denied / unit error — need power-hold to Orbis |
+| `/usr/local/sbin/ps4-orbis-reboot.sh` EIO on sick `loop0` | Script unreadable on dying Arch.img — **scp helper → `/tmp` then `sudo bash /tmp/ps4-orbis-reboot.sh`** (sysrq `b`; proven 2026-12-18). See `.cursor/rules/ps4-orbis-reboot-sick-rootfs.mdc` |
 | Trust Mac FTP `/data` health alone | Dual-slot lie; heal uses `/user` when present |
 | Boot-time SSH / dropbear / early-ssh | Forbidden (net failsafe + policy) |
 | `pacman -Sy` / NM reconnect / iface flush in heal while SSH up | Drops live session |

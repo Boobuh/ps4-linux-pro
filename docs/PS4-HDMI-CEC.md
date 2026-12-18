@@ -66,9 +66,10 @@ Gladius DP ──► MN864729 (DP→HDMI) ──► HDMI plug (+ CEC wire)
 | `/dev/cec0` | **Yes** after `insmod cec` + `ps4-cec` (modules under `/lib/modules/…/extra/`) |
 | Probe | `scripts/linux-postinstall/ps4-hdmi-cec-probe.sh` → `CEC_USERSPACE=yes` |
 | ICC bus | **`i2c-0` = `icc`**. Driver binds **0x3d**; dmesg `MN864729 CEC` RX idle zeros |
-| CQ RO (2026-12-18) | `/dev/icc` CQ path **proven**; IRQ `0x10` matches f0f; CQ `0x80` ≠ SMBus CEC — `tmp/ps4-cec-cq-ro-probe.txt` |
+| CQ RO (2026-12-18) | `/dev/icc` CQ path **proven** (dirty session + **clean Boot reconfirm**); IRQ `0x10` matches f0f; CQ `0x80` ≠ SMBus CEC — dumps `tmp/ps4-cec-cq-ro-probe.txt`, `tmp/ps4-cec-cq-ro-probe-cleanboot.txt` |
 | SMBus RO dump | RX `0x61–69` idle `0`; window `0x50–0x5f` / `0x80` / `0x8d` / `0x8f=0x01` — **TX start still unknown** |
 | TV Sync | **Not proven on wire.** **`tx_mode=1` fill-only** OK (no wedge). Any **`tx_mode=2` / kick** wedges ICC → power-hold. Default **`tx_mode=0`**. |
+| Clean Boot soft session | 2026-12-18 ~09:52: `insmod` cec+ps4_cec `tx_mode=0` → `/dev/cec0`; CQ RO OK; phys `1.0.0.0`; **D=0**; Lightshot desktop OK — see **Experiment log** below |
 | Helpers | `ps4-cec-tv-switch.sh`, `ps4-cec-tx-fill-probe.sh` (fill-only); **`ps4-cec-cq-ro-probe.sh`** (CQ READ only) |
 | Recovery today | `ps4-hdmi-mode-bounce.sh` (720p↔1080p) — never ask to unplug |
 | Driver | `vendor/ps4-mn864729-cec/` — RX poll (f0f) + **async** TX workqueue; `tx_mode` 0/1/2 |
@@ -93,6 +94,68 @@ Legacy `tx_hw=1` still forces mode 2 for old scripts; prefer `tx_mode=`.
 4. **Userspace** — `cec-ctl --playback -S`, then `--active-source` / `--image-view-on` after modeset / bounce.
 5. **Product** — optional heal: on ELD/`monitor_name` change or after bounce, claim Active Source (still keep bounce as hard recovery).
 
+## Experiment log (2026-12-18) — keep / do not re-run banned paths
+
+Chronology of live discovery on Baikal Pro (`.7` / `.11`). Goal: Bravia Sync TV input switch via MN864729 CEC.
+
+| Step | What we did | Result |
+|------|-------------|--------|
+| Adapter | `-mts-cec` + `cec.ko` + `ps4-cec.ko` → `/dev/cec0` @ ICC `0x3d` | **Works** |
+| Soft TX | `tx_mode=0` (default) | Safe; soft-NACK |
+| Fill-only | `tx_mode=1` + Image View On / Active Source (no kick) | **Non-wedging**; LA still unallocated; **no TV Sync** |
+| Kick | `tx_mode=2` / `tx_hw=1` / kick `@0x8f` and other candidates | **Wedges ICC** → D-state → SSH death → **power-hold** |
+| SMBus RO/WR probe | Writable `0x50–0x5f`, `0x8d`, `0x8f`; RX `0x61–69` RO idle | Map heuristic only; kick still unknown |
+| CQ RO via `/dev/icc` | `mknod` maj 73; READ anchors `0x7008`/`0x7005`; IRQ `0x10f0–0x10ff` | **Proven**; f0f IRQ constants match (`0xfa=0x0f`, `0xfc=0x50`, `0xff=0xd0`) |
+| CQ vs SMBus | Compare page `0x80` to SMBus `@0x3d` | **Not the same space** — do not retarget TX to CQ `0x80xx` |
+| CQ page-scan | Full 256-page fingerprint scan | **NEVER-AGAIN** — piles D-state |
+| EMC FW offline | `tmp/ps4-ic-fw` blobs | Encrypted; no plaintext `hdmiw`/TX map |
+| Sick rootfs reboot | `/usr/local/sbin/ps4-orbis-reboot.sh` EIO on dying `loop0` | **scp helper → `/tmp` + sysrq `b`** → Orbis (user-confirmed) |
+| HDD check | Post-reboot e2fsck on Arch.img | Long; SSH returns after |
+| Clean Boot soft | 09:52 load `tx_mode=0`; CQ RO reconfirm; phys `1.0.0.0`; Lightshot | Desktop OK; **D=0**; Sync still open |
+
+**Still open:** proven TX start (kick) register/sequence — see **Offline TX map hunt** below.
+
+Artifacts: `tmp/ps4-cec-cq-ro-probe.txt`, `tmp/ps4-cec-cq-ro-probe-cleanboot.txt`, `tmp/ps4-cec-rodump.txt`, `tmp/ps4-cec-i2c-txprobe.txt`.
+
+## Offline TX map hunt (2026-12-18) — Orbis/EMC side
+
+Goal: find MN864729 **TX start** (the write that actually puts CEC on the wire) without live `tx_mode=2`.
+
+### Sources checked (no kick published)
+
+| Source | What it gives | TX kick? |
+|--------|---------------|----------|
+| f0f [Aux Hax 4](https://fail0verflow.com/blog/2018/ps4-cec/) | `I2cRead(0x7A, 0x61/62/63/69)`; IRQ page `0x10` (`0xf2/f4/f7/ff`); FPGA emu page `0x80` = RX only | **No** — emulator `Write()` only clears IRQ; no TX regs |
+| f0f [Aux Hax 1](https://fail0verflow.com/blog/2018/ps4-aeolia/) | EMC ucmd table: `cec`, `hdmir`, `hdmiw`, `hdmis`, `hdmistate` (`hdmiw` = A_AUTH) | Command names only — **no** register payloads |
+| [psdevwiki Southbridge](https://www.psdevwiki.com/ps4/Southbridge) | Same ucmd list; God-Mode patch notes | No TX map |
+| [psdevwiki MN864729](https://www.psdevwiki.com/ps4/MN864729) | Chip ID / package; WLOD notes | **No datasheet** |
+| Panasonic public pages | Marketing “CEC / VIERA Link” for related MN8647xx | **No** register map |
+| `tmp/ps4-ic-fw` EMC `.2bls` | Encrypted Baikal/Belize blobs | **No** plaintext `I2cWrite` / `[CEC] T:` |
+| GitHub / public RE | No leaked `cec_task` TX decompile with `I2cWrite(0x7A, …)` kick | Empty |
+| Analog ADV7511 guide (different silicon) | Pattern: fill TX data → set **transmit enable** bit | Analogy only — **not** MN864729 |
+
+### What Orbis actually does (inferred, still incomplete)
+
+1. Settings → **Enable HDMI Device Link** → APU tells EMC over ICC.
+2. EMC `cec_task` owns CEC; talks MN864729 at **8-bit** `I2cRead/Write(iface, 0x7A, reg, …)` (same SMBus view as Linux `ps4_cec`).
+3. UART `hdmiw` can poke HDMI encoder regs (needs **EMC UART + A_AUTH**) — that is the Orbis-side microscope for TX, not Linux `tx_mode=2`.
+
+### Blocked without hardware / keys (this console = **Baikal**)
+
+- **Decrypt Baikal EMC** — **no public Baikal EMC IPL/AES keys** (psdevwiki / PUPPRE: Aeolia ladder published; Belize incomplete; Baikal blank). `tmp/ps4-ic-fw/emc/*` stays ciphertext. Decrypting Aeolia/Belize (if keys appear) is only a **reference** for MN864729 TX patterns — not a drop-in for Baikal FW on this Pro.
+- **EMC UART capture while Orbis TX** — needs soldered/probed southbridge UART, `uareq*` auth, `cec` log / `hdmiw` while Device Link sends Active Source (**best path on Baikal**).
+- **I2C bus sniff** between EMC and MN864729 during Orbis Sync — logic analyzer on the bridge bus (hardware; revision-agnostic).
+
+### Playbook when UART or sniff is available (still no Linux kick)
+
+1. Orbis up, Device Link **ON**, TV on another input.
+2. Auth EMC UART → enable CEC log if present (`cec` / chipcomm log).
+3. Trigger TV input switch from Orbis; capture `[CEC] T:` lines and/or `hdmiw`/`hdmir` traffic.
+4. Diff SMBus window `0x50–0x8f` (and IRQ `0x10`) before/after TX — map **fill + kick** from Orbis’s own writes.
+5. Only then encode that sequence into `ps4_cec` and test with Soft→Fill→**proven** kick.
+
+Until that capture exists: keep **`tx_mode=0`**, fill-only for buffer experiments, **never** re-run kick candidates.
+
 ## Do not
 
 - Expect Arch `libcec` / Pulse-Eight dongle path to replace on-board Sync (different hardware).
@@ -101,9 +164,11 @@ Legacy `tx_hw=1` still forces mode 2 for old scripts; prefer `tx_mode=`.
 - Claim Sync works without Lightshot / TV Bravia list proof.
 - Run **`tx_mode=2`**, heuristic kick writes, CQ **WRITE/MASK/WAIT_***, or **full CQ page-scans**.
 - Retarget TX to CQ page `0x80` without a proven SMBus↔CQ match.
+- Re-do the kick / page-scan experiments above “to see if it works now” without a new map proof.
 
 ## Related
 
 - `docs/PS4-BOOT-STATE.md` — Orbis vs Linux HDMI
 - `docs/PS4-BAIKAL-LAN.md` — MTS/`ps4_gbe` precedent
+- `.cursor/rules/ps4-orbis-reboot-sick-rootfs.mdc` — `/tmp` Orbis reboot when rootfs EIO
 - `scripts/build-neocine-mts-gbe.sh`, `scripts/activate-neocine-mts-bzimage.sh`

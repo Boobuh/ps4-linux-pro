@@ -35,22 +35,25 @@ if [[ -n "$FONT_SH" ]]; then
   fi
 fi
 
-install -d "$SHARE"
+install -d "$SHARE" || true
 for base in "$SAFE_ICONS" "$TRAY_ICONS" /usr/local/share/ps4-linux-pro/tray-icons /tmp; do
   [[ -d $base ]] || continue
   for f in ps4-kb-tray-en.png ps4-kb-tray-ua.png ps4-kb-tray.png ps4-lang-tray.png; do
     [[ -f $base/$f ]] || continue
-    install -m 644 "$base/$f" "$SHARE/$f"
+    # Disk EIO mid-session: never abort the jwmrc font patch on icon copy fail
+    install -m 644 "$base/$f" "$SHARE/$f" 2>/dev/null || \
+      cp -f "$base/$f" "$SHARE/$f" 2>/dev/null || \
+      echo "WARN: skip icon $base/$f (I/O?)" >&2
   done
 done
 # Live Dock StatusIcon paths often under share + user icons
-install -d "$H/.local/share/ps4" "$H/.icons/jwm"
+install -d "$H/.local/share/ps4" "$H/.icons/jwm" 2>/dev/null || true
 for f in ps4-kb-tray-en.png ps4-kb-tray-ua.png; do
   [[ -f $SHARE/$f ]] || continue
   install -m 644 -o "$U" -g "$U" "$SHARE/$f" "$H/.local/share/ps4/$f" 2>/dev/null || \
-    cp -f "$SHARE/$f" "$H/.local/share/ps4/$f"
+    cp -f "$SHARE/$f" "$H/.local/share/ps4/$f" 2>/dev/null || true
   install -m 644 -o "$U" -g "$U" "$SHARE/$f" "$H/.icons/jwm/$f" 2>/dev/null || \
-    cp -f "$SHARE/$f" "$H/.icons/jwm/$f"
+    cp -f "$SHARE/$f" "$H/.icons/jwm/$f" 2>/dev/null || true
 done
 
 [[ -f "$JWMRC" ]] || { echo "FAIL: missing $JWMRC" >&2; exit 1; }
@@ -89,9 +92,9 @@ for a in "$H/.Xauthority" /tmp/serverauth.*; do
   break
 done
 
-# Start kb-tray if Dock expects it; then soft-reload jwm for pager font
+# Soft-reload jwm for pager font (timeout — never hang SSH on wedged reload)
 if pgrep -u "$U" -x jwm >/dev/null 2>&1; then
-  runuser -u "$U" -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} HOME="$H" \
+  timeout 8 runuser -u "$U" -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} HOME="$H" \
     jwm -reload >/tmp/ps4-jwm-apple-sf.log 2>&1 || true
   sleep 1
 fi
@@ -100,7 +103,10 @@ if [[ -x /usr/local/bin/ps4-kb-tray ]]; then
   runuser -u "$U" -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} HOME="$H" \
     /usr/local/bin/ps4-kb-tray >/tmp/ps4-kb-tray.log 2>&1 &
 fi
-pgrep -u "$U" -x jwm >/dev/null && echo "OK — Apple SF lang glyphs + pager $SPEC" || {
-  echo "FAIL: jwm not running after reload" >&2
+# Font patch is the success criterion; jwm may already be down from disk/VT EIO
+if grep -q "SF Pro Text" "$JWMRC" 2>/dev/null; then
+  echo "OK — Apple SF in jwmrc ($SPEC); jwm=$(pgrep -u "$U" -x jwm >/dev/null && echo up || echo down)"
+else
+  echo "FAIL: jwmrc missing SF Pro Text" >&2
   exit 1
-}
+fi

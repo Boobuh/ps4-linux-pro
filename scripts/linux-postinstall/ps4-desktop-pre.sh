@@ -117,6 +117,13 @@ reclaim_fbcon() {
   # Keep RAW printk quiet — unified logger owns HDMI style through Arch
   printf '1 4 1 7' >/proc/sys/kernel/printk 2>/dev/null || true
   dmesg -n 1 2>/dev/null || true
+  # NEVER-AGAIN 2026-12-18: rebinding vtcon after continue-logs blacks HDMI
+  # (flash right after "Arch root — unified logger continues"). Skip when
+  # logger already owns the glass — only reinforce quiet + unblank.
+  if [[ -f /run/ps4-arch-blog-hello || -f /run/ps4-printk-quieted ]]; then
+    echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
+    return 0
+  fi
   for v in /sys/class/vtconsole/vtcon*; do
     [ -e "$v/name" ] || continue
     case "$(cat "$v/name" 2>/dev/null)" in

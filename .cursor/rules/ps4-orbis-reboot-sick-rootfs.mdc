@@ -1,0 +1,42 @@
+---
+description: Orbis soft-reboot when Arch rootfs is EIO — run helper from /tmp
+alwaysApply: true
+---
+
+# Orbis soft-reboot when rootfs is sick (NEVER-AGAIN recipe)
+
+**Incident 2026-12-18:** Arch `loop0` EXT4 I/O errors → `sudo /usr/local/sbin/ps4-orbis-reboot.sh` failed with **Input/output error** (script unreadable on sick root). Soft reboot still worked after copying the helper to **tmpfs** and running it there (sysrq `b` → Orbis). User-confirmed.
+
+Still obey **`ps4-never-reboot-without-allow.mdc`** — only when the user explicitly allows reboot that turn.
+
+## Required path (when reboot is allowed)
+
+1. Prefer live helper if readable:
+   `sudo /usr/local/sbin/ps4-orbis-reboot.sh`
+2. If that hits **EIO** / cannot execute from rootfs:
+   - `scp` repo `scripts/linux-postinstall/ps4-orbis-reboot.sh` → console **`/tmp/ps4-orbis-reboot.sh`**
+   - `sudo bash /tmp/ps4-orbis-reboot.sh`
+3. Expect SSH drop (connection reset). Arch down = success; Orbis FTP may lag.
+
+Mac one-liner pattern:
+
+```bash
+export PATH="/Users/Shared/dev/ps4-linux-pro/tools/bin:$HOME/.local/bin:$PATH"
+KEY=~/.ssh/ps4_linux_ed25519
+HOST=psxita@10.0.1.7   # or current LAN/Wi‑Fi
+scp -i "$KEY" -o StrictHostKeyChecking=no \
+  /Users/Shared/dev/ps4-linux-pro/scripts/linux-postinstall/ps4-orbis-reboot.sh \
+  "$HOST:/tmp/ps4-orbis-reboot.sh"
+ssh -i "$KEY" -o StrictHostKeyChecking=no "$HOST" \
+  'chmod +x /tmp/ps4-orbis-reboot.sh && sudo bash /tmp/ps4-orbis-reboot.sh'
+```
+
+## Forbidden
+
+- `halt` / `poweroff` / busybox halt (→ “System halted” strand)
+- Giving up after rootfs EIO without trying **`/tmp`** copy
+- Reboot without explicit user allow that turn
+
+## Why `/tmp`
+
+`/tmp` is tmpfs — readable when `Arch.img`/`loop0` is dying. The helper only needs `/proc/sysrq-trigger` (+ enable sysrq), not a healthy rootfs.

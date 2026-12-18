@@ -28,3 +28,4 @@ alwaysApply: true
 - Poll FTP / SSH and report status
 - Build + upload PKG **when FTP is already up**
 - Ask once: “FTP is down — reboot to Orbis when you want the upload?”
+- When the user **explicitly** allows reboot: run `ps4-orbis-reboot.sh`. If rootfs EIO blocks `/usr/local/sbin/…`, use the **`/tmp` copy** recipe in **`ps4-orbis-reboot-sick-rootfs.mdc`** (proven 2026-12-18).

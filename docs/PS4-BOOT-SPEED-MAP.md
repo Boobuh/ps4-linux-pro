@@ -5,20 +5,18 @@
 
 ## Verdict — snapshots (2026-12-18)
 
-| Metric | Baseline | Boot E | **Boot H (live SSH ~09:27)** |
+| Metric | Baseline | Boot H | **Boot I (live SSH ~09:48)** |
 |--------|----------|--------|------------------------------|
-| **`systemd-analyze` total** | **10m 55s** | **3m 29s** | **3m 40s** (kernel 57s + userspace 2m43s) |
-| graphical.target (userspace) | ~5m+ | **~2m 1s** | **~2m 14s** |
-| WM usable (mono) | ~450s | **~148s** | **~181s** (SUCCESS; delayed by jwmrc unit) |
-| Prep begin / done early (mono) | — | ~94 / ~156 | **~160 / ~185** |
-| Polish span (async) | — | ~47s | **~33s** (x11vnc --no-block OK; was ~90s) |
-| **jwmrc-failsafe.service** | — | ~18–20s | **1m 27s** ← #1 wall (full RESTORE) |
-| failsafe | — | ~22–24s | **~31s** (prev health misread as BOOTING) |
-| journal-flush | — | ~19–28s | **~20s** (disk 72M) |
-| NM-wait-online | ~32s | **masked** | **masked** |
-| Health end | — | SUCCESS | **SUCCESS** |
+| **`systemd-analyze` total** | **10m 55s** | **3m 40s** | **EIO** (sick `loop0`; analyze unreadable) |
+| **jwmrc-failsafe** | 1m27s | **1m 27s** | **~20s** ← RESTORE skip worked |
+| **failsafe** | ~31s | ~31s | **~101s** ← prev MISSING → RESTORE + xorg-log-prep |
+| **heal-boot-warnings** | ~18s | — | **~92s** (silent; UFS/`sudo` PAM) |
+| **desktop-prep** | — | — | **~106s** (blocked behind failsafe/heal) |
+| **polish** | ~90s | **~33s** | **~28s** (x11vnc --no-block OK) |
+| **journal-flush** | ~20s | ~20s | **~2s** (64M cap OK; disk 81M) |
+| Health end | SUCCESS | SUCCESS | SUCCESS (then EXT4 errors / ensure loop) |
 
-**Headline:** polish hole fixed; **jwmrc RESTORE + failsafe false-BOOTING** dominate. Target: analyze **&lt;2m**, WM mono **&lt;120s** after next Boot with deployed cuts.
+**Headline (Boot I):** jwmrc + polish + journal are good. **#1 wall = failsafe** — `ps4-prev-boot-health` never reached Arch (`/run` not mirrored + no sticky last-good) → full RESTORE + **`sudo` PAM ~77s** before `xorg-log-prep`. Heal similarly bloated. Sick `loop0` EXT4 errors dominate live reliability.
 
 ---
 
@@ -126,17 +124,15 @@ Clock overlay patched **main** `.jwmrc` → **BAD** (17113B) while locales staye
 | 24 | launch/ensure flock CLOEXEC + disown WM | **DEPLOYED** — kills wait4 hang + ensure spam |
 | 25 | stop `>>boot.log` for jwmrc/launch/ensure/ui-heal | **DEPLOYED** — logger-only SoT |
 
-## Boot H — next cuts (ranked, 2026-12-18 09:32)
+## Boot I — next cuts (ranked, 2026-12-18 09:57)
 
 | Est. save | Cut | Evidence / status |
 |----------:|-----|-------------------|
-| **~60–90s** to prep | **jwmrc RESTORE** skip icon/desktop/fm tree when seeded; no tray reapply before X | Boot H blame **1m26s**; **DEPLOYED** |
-| **~25–30s** | **failsafe** read `ps4-prev-boot-health` (not live BOOTING) | every Boot repaired; **DEPLOYED** |
-| **~15–20s** | Keep journal ≤64M (done); optional defer flush off critical | blame **20s**, disk 72M |
-| **~10s** | Defer **hdmi-bounce-once** / shorten **x11vnc** ExecStartPre | blame 10s + 19s |
-| **~10s** | Stop `.jwmrc` → **17113B BAD** at boot start (find writer) | forced RESTORE |
-| later | kernel 57s / loop0 12s — initramfs + ext2 | analyze kernel half |
-| later | ext2→ext4+journal | remount/UFS lock risk |
+| **~70–100s** | **Sticky `ps4-last-good-health` + mirror prev into `/newroot/run`**; drop failsafe/heal **`sudo`** | Boot I: prev MISSING → repair; sudo PAM 09:49:07→09:50:24; **DEPLOYED** |
+| **~60–90s** | **heal** skip UFS-heavy work when `loop0`/UFS EIO; no sudo | heal 92s silent |
+| **~already** | jwmrc RESTORE skip / polish --no-block / journal 64M | **PROVEN** Boot I (20s / 28s / 2s) |
+| **reliability** | Offline **e2fsck FORCE** (EXT4 errors in dmesg; analyze EIO) | do not clear FORCE; next Boot from Orbis |
+| later | ext2→ext4+journal; pack initramfs for prev mirror | sick root blocks measure |
 
 ### Acceptance
 
