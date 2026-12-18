@@ -16,14 +16,28 @@
 set +e
 umask 022
 
-LOG=/var/log/ps4-x-input-watchdog.log
 HDD=/ps4hdd/system/boot
-[[ -d "$HDD" ]] && LOG=$HDD/ps4-x-input-watchdog.log
 REBOOT_STAMP=/var/lib/ps4/ps4-x-input-last-reboot
 mkdir -p /var/lib/ps4 2>/dev/null || true
 
+# Unified boot logger SoT (LOGGER-ONLY: no separate watchdog log file)
+if [[ -x /bin/ps4-boot-paths.sh ]] || [[ -f /usr/local/lib/ps4-boot-paths.sh ]]; then
+  # shellcheck disable=SC1091
+  . /bin/ps4-boot-paths.sh 2>/dev/null || . /usr/local/lib/ps4-boot-paths.sh 2>/dev/null || true
+fi
+
 log() {
-  echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] $*" | tee -a "$LOG" >/dev/null 2>&1 || true
+  local msg="x-input-watchdog: $*"
+  if command -v ps4_boot_log >/dev/null 2>&1; then
+    ps4_boot_log watchdog "$msg" >/dev/null 2>&1 || true
+    return 0
+  fi
+  local _b
+  for _b in /usr/local/sbin/ps4-boot-log.sh /bin/ps4-boot-log.sh "$HDD/ps4-boot-log.sh"; do
+    [[ -x "$_b" ]] || continue
+    PS4_BLOG_STAGE=watchdog PS4_BLOG_FORCE=1 "$_b" info "$msg" >/dev/null 2>&1 || true
+    return 0
+  done
 }
 
 # Probe X responsiveness; sets LAST_XSET_RC (0=ok, 124=hung/timeout, other=auth/err).
@@ -156,7 +170,7 @@ recover_once() {
     else
       log "running desktop-ensure (force reset)"
       rm -f /run/ps4-desktop-ensure-ok 2>/dev/null || true
-      timeout 100 /usr/local/sbin/ps4-desktop-ensure.sh >>"$LOG" 2>&1 8>&- || true
+      timeout 100 /usr/local/sbin/ps4-desktop-ensure.sh >/dev/null 2>&1 8>&- || true
     fi
   fi
   sleep 5

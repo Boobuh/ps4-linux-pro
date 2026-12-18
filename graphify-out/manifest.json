@@ -2560,9 +2560,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-x-input-watchdog.sh": {
-    "mtime": 1797593064.0144544,
-    "seen": 1797593120.1452658,
-    "ast_hash": "b1be2202d438f9bf7930a0996e0cc449",
+    "mtime": 1797595813.4275174,
+    "seen": 1797595832.196037,
+    "ast_hash": "b391e6dfd5aac502e80161afdc5ca50e",
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-SPEED-MAP.md": {
@@ -2836,9 +2836,9 @@
     "semantic_hash": ""
   },
   "scripts/check-x-input-watchdog-no-boot-reboot.sh": {
-    "mtime": 1797595740.6048436,
-    "seen": 1797595751.62404,
-    "ast_hash": "3faf0745fe21d0897a0452dfd4b1b90d",
+    "mtime": 1797595808.298333,
+    "seen": 1797595832.1958568,
+    "ast_hash": "a95ab77b7ef6b276fb59551705962d63",
     "semantic_hash": ""
   },
   "scripts/check-boot-speed-skip.sh": {

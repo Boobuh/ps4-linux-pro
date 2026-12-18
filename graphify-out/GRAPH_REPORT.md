@@ -1,7 +1,7 @@
 # Graph Report - ps4-linux-pro  (2026-12-18)
 
 ## Corpus Check
-- 405 files · ~412,713 words
+- 405 files · ~412,826 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 115 file(s) not represented in the graph (top: .mdc 34, (none) 20, .desktop 12)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `6800d0e1`
+- Built from commit: `fa6808d2`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -349,10 +349,10 @@
 10. `LinuxDiskCache` - 35 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `ProbeLinuxDiskCache()` --calls--> `time`  [INFERRED]
-  ps4-linux-launcher-app/linux-loader/src/LinuxInstallDetect.cpp → tools/cpp-tests/third_party/doctest.h
 - `stamp_now()` --calls--> `time`  [INFERRED]
   ps4-linux-launcher-app/linux-loader/src/Ps4Log.c → tools/cpp-tests/third_party/doctest.h
+- `ProbeLinuxDiskCache()` --calls--> `time`  [INFERRED]
+  ps4-linux-launcher-app/linux-loader/src/LinuxInstallDetect.cpp → tools/cpp-tests/third_party/doctest.h
 - `LinuxLoaderView::ActiveSlotCurrentGb()` --references--> `LinuxDiskCache`  [INFERRED]
   ps4-linux-launcher-app/linux-loader/src/LinuxLoaderView.cpp → ps4-linux-launcher-app/linux-loader/include/LinuxInstallDetect.h
 - `LinuxLoaderView::MaxAllowedArchGb()` --references--> `LinuxDiskCache`  [INFERRED]
@@ -1174,7 +1174,7 @@ Nodes (3): die(), run(), ps4-cec-tv-switch.sh script
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `String` connect `String` to `XmlWriter`, `JUnitReporter`, `BootTrace.c`, `AssertData`, `TestCase`, `SubcaseSignature`, `ContextOptions`, `Ps4Log.c`, `doctest.h`, `Ps4Log`?**
-  _High betweenness centrality (0.148) - this node is a cross-community bridge._
+  _High betweenness centrality (0.165) - this node is a cross-community bridge._
 - **Are the 21 inferred relationships involving `Graphics` (e.g. with `CreditView::Render()` and `chipWidth()`) actually correct?**
   _`Graphics` has 21 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `SEEN`, `PATH`, `PATH` to the rest of the system?**
@@ -1182,7 +1182,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `Application` be split into smaller, more focused modules?**
   _Cohesion score 0.06606606606606606 - nodes in this community are weakly interconnected._
 - **Why does `Foundation` connect `Foundation` to `LinuxMenuLogic`, `ConsoleLaunchE2E`, `ps4-linux-sync.swift`, `Ps4Log`, `ArchGrowLogic`, `ps4-linux-cursor-chats-migrate.swift`, `.validateBundledAssets`, `RemoteCheck`, `ps4-linux-legacy-titles.swift`, `.isKexecLoaderBin`, `ps4-linux-launcher-build.swift`, `ps4-linux-console-cycle.swift`, `.runIntegration`, `ps4-linux-remote.swift`?**
-  _High betweenness centrality (0.127) - this node is a cross-community bridge._
+  _High betweenness centrality (0.154) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `Controller` (e.g. with `CreditView::Update()` and `LinuxLoaderView::LeaveSubScreen()`) actually correct?**
   _`Controller` has 6 INFERRED edges - model-reasoned connections that need verification._
 - **Should `ps4_gbe.c` be split into smaller, more focused modules?**

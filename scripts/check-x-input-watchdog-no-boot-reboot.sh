@@ -123,6 +123,13 @@ else
   err "ps4-desktop-ensure.timer missing OnUnitInactiveSec= continuous restore"
 fi
 
+# Watchdog must use the unified boot logger SoT (ps4_boot_log / ps4-boot-log.sh), never a separate log file
+if grep -q 'ps4_boot_log watchdog' "$WD" && ! grep -q 'ps4-x-input-watchdog\.log' "$WD"; then
+  pass "x-input-watchdog uses unified logger SoT (no separate watchdog log file)"
+else
+  err "x-input-watchdog not using unified logger SoT or still references ps4-x-input-watchdog.log"
+fi
+
 # ---------------------------------------------------------------------------
 # 2) Behavioral unit tests (isolated tmpdir with mocked system commands)
 # ---------------------------------------------------------------------------
