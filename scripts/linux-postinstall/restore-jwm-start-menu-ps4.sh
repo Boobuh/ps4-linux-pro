@@ -88,7 +88,7 @@ NEW = '''    <!-- The root menu. -->
         <Separator/>
 
         <Exit label="Logout" confirm="true" icon="system-log-out.svg"/>
-        <Program icon="system-reboot.svg" label="Return to ORBIS OS">/usr/local/sbin/ps4-shutdown-with-splash.sh reboot</Program>
+        <Program icon="system-reboot.svg" label="Reboot">/usr/local/sbin/ps4-shutdown-with-splash.sh reboot</Program>
         <Program icon="system-shut-down.svg" label="Turn off PS4">/usr/local/sbin/ps4-shutdown-with-splash.sh poweroff</Program>
 
     </RootMenu>
