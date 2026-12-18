@@ -1,0 +1,34 @@
+# Language tray (EN/UA) — never lost (NEVER-AGAIN)
+
+Incident **2026-12-18**: `ps4-kb-tray` StatusIcon vanished after desktop boot and stayed
+gone. Causes stacked: ensure.lock stolen by kb-tray fd 9; order-lock watch not armed;
+**stale `ps4-kb-tray.lock` held by a bash wrapper with no python applet** (`flock -n` →
+exit 0 forever); **systemd oneshot `KillMode=control-group`** reaped tray children when
+`ps4-kb-tray-keepalive.service` exited.
+
+## Required forever
+
+| Layer | Requirement |
+|-------|-------------|
+| Wrapper | Flock on **fd 8** only (never fd 9). Steal lock if held but applet dead. |
+| Launch | `start_language_tray_now` before SUCCESS + arm `order-lock watch` |
+| Ensure | Busy-lock path still calls `ps4-kb-tray-keepalive.sh` |
+| Keepalive | Timer enabled; clears stale wrapper/**kb-tray.lock** and **order-watch.lock** (`timeout 2 fuser -k` — bare fuser hangs); `setsid -f` spawn; service **`KillMode=process`** |
+| Order-lock | `ensure_kb_tray` kills stuck bash wrappers; `setsid -f` spawn; golden bin in sync |
+| Gate | `bash scripts/check-kb-tray-restart-policy.sh` (in lint path) |
+
+## Forbidden
+
+- Claiming language OK from `pgrep` wrapper / lock file alone (need python applet + Dock embed / Lightshot)
+- `KillMode=control-group` (default) on kb-tray keepalive oneshot
+- Spawning kb-tray only via `nohup&` inside `runuser` from a oneshot that then exits
+- Leaving `exec 9>` flock in `ps4-kb-tray`
+
+## Check
+
+```bash
+bash scripts/check-kb-tray-restart-policy.sh
+# Live: kill applet + leave stale lock → keepalive must restore; Lightshot shows EN/UA
+```
+
+Also: `ps4-tray-shortcut-uniform-render.mdc` (language never FILL-normalized / never jwm -reload).

@@ -19,6 +19,22 @@ if [[ -z "${XAUTHORITY:-}" ]]; then
   done
 fi
 
+# NEVER-AGAIN 2026-12-18: Refresh UI runs as $U and called order-lock once.
+# Bare runuser fails ("may not be used by non-root") → ensure_kb_tray / ensure_tray_clock
+# no-ops → language + datetime gone after every Refresh. Passthrough when already user.
+if [[ "$(id -u)" -ne 0 ]]; then
+  runuser() {
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        -u) shift 2 ;;
+        --) shift; break ;;
+        *) break ;;
+      esac
+    done
+    "$@"
+  }
+fi
+
 MODE="${1:-once}"
 ONCE_LOCK=/run/user/$uid/ps4-tray-order-once.lock
 WATCH_LOCK=/run/user/$uid/ps4-tray-order-watch.lock
@@ -190,21 +206,29 @@ ensure_kb_tray() {
     log "ensure_kb_tray: applet not running — starting"
   fi
   # Restart path: dead applet, or alive but invisible past the grace threshold.
+  # NEVER-AGAIN: also kill stuck bash wrappers holding flock without python
+  # (flock -n then exits 0 forever → language permanently missing).
   rm -f "$miss_f" 2>/dev/null || true
   pkill -u "$uid" -f 'ps4-kb-tray-applet.py' 2>/dev/null || true
+  pkill -u "$uid" -f '/usr/local/bin/ps4-kb-tray$' 2>/dev/null || true
+  pkill -u "$uid" -f 'bash /usr/local/bin/ps4-kb-tray' 2>/dev/null || true
+  if command -v fuser >/dev/null 2>&1; then
+    timeout 2 fuser -k /run/user/"$uid"/ps4-kb-tray.lock >/dev/null 2>&1 || true
+  fi
   rm -f /run/user/"$uid"/ps4-kb-tray.lock 2>/dev/null || true
   sleep 0.3
-  # 9>&- : never inherit once/watch flock
+  # setsid -f detaches from oneshot/watch cgroup; runuser stays sync (tests + PAM ok).
+  # NEVER use nohup& inside runuser alone — parent exits and systemd KillMode=cgroup reaps tray.
   if [[ -x "$wrap" ]]; then
     runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
       HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
       DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-      bash -c 'nohup /usr/local/bin/ps4-kb-tray >>/tmp/ps4-kb-tray.log 2>&1 &' 9>&-
+      bash -c 'setsid -f /usr/local/bin/ps4-kb-tray >>/tmp/ps4-kb-tray.log 2>&1' 9>&- || true
   else
     runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
       HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
       DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-      bash -c 'nohup /usr/bin/python3 -u /usr/local/bin/ps4-kb-tray-applet.py >>/tmp/ps4-kb-tray.log 2>&1 &' 9>&-
+      bash -c 'setsid -f /usr/bin/python3 -u /usr/local/bin/ps4-kb-tray-applet.py >>/tmp/ps4-kb-tray.log 2>&1' 9>&- || true
   fi
   sleep 0.5
 }
@@ -261,10 +285,11 @@ ensure_tray_clock() {
   # Redirect as $U — root>>user log trips set -e and skips start.
   # 9>&- : never inherit once/watch flock (python held lock forever → once busy)
   # Locale: datetime weekday/month from system language (not keyboard EN/UA).
+  # setsid -f: survive caller exit (Refresh UI oneshot / PAM).
   runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
     HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-    bash -c 'nohup /usr/local/bin/ps4-tray-clock >>/tmp/ps4-tray-clock.log 2>&1 &' 9>&-
+    bash -c 'setsid -f /usr/local/bin/ps4-tray-clock >>/tmp/ps4-tray-clock.log 2>&1' 9>&- || true
   sleep 0.5
   if ! tray_clock_viewable; then
     log "ensure_tray_clock: WARN still not viewable after start"

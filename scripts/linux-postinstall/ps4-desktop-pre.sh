@@ -118,7 +118,8 @@ for _hf in \
   ps4-desktop-prep.service heal-boot-warnings-ps4.sh ps4-jwmrc-failsafe.sh \
   ps4-ui-boot-heal.sh \
   ps4-boot-failsafe.sh ps4-desktop-ensure.sh \
-  ps4-desktop-launch.sh ps4-x-input-watchdog.sh
+  ps4-desktop-launch.sh ps4-x-input-watchdog.sh \
+  ps4-kb-tray-keepalive.sh ps4-kb-tray-keepalive.service ps4-kb-tray-keepalive.timer
 do
   # Prefer the newer readable copy. /ps4hdd can return EIO on new dirents
   # while /data/linux/boot still accepts the upload (2026-12-18).
@@ -135,7 +136,7 @@ do
   fi
   [ -n "$_src" ] || continue
   case "$_hf" in
-  *.service)
+  *.service|*.timer)
     _dst="/etc/systemd/system/$_hf"
     if ! cmp -s "$_src" "$_dst" 2>/dev/null; then
       cp -f "$_src" "$_dst" 2>/dev/null || true
@@ -492,6 +493,24 @@ if pgrep -x Xorg >/dev/null 2>&1 && pgrep -x jwm >/dev/null 2>&1; then
   fi
   systemctl enable ps4-desktop-ensure.timer 2>/dev/null || true
   systemctl start --no-block ps4-desktop-ensure.timer 2>/dev/null || true
+  # NEVER-AGAIN: language EN/UA StatusIcon + order-lock watch must stay up forever
+  for _kf in ps4-kb-tray-keepalive.sh ps4-kb-tray-keepalive.service ps4-kb-tray-keepalive.timer; do
+    if [ -f "$HDD/$_kf" ]; then
+      case "$_kf" in
+        *.sh)
+          cp -f "$HDD/$_kf" /usr/local/sbin/"$_kf" 2>/dev/null || true
+          chmod 755 /usr/local/sbin/"$_kf" 2>/dev/null || true
+          ;;
+        *)
+          cp -f "$HDD/$_kf" /etc/systemd/system/"$_kf" 2>/dev/null || true
+          ;;
+      esac
+    fi
+  done
+  systemctl daemon-reload 2>/dev/null || true
+  systemctl enable ps4-kb-tray-keepalive.timer 2>/dev/null || true
+  systemctl start --no-block ps4-kb-tray-keepalive.timer 2>/dev/null || true
+  systemctl start --no-block ps4-kb-tray-keepalive.service 2>/dev/null || true
   # NEVER-AGAIN: wedged X (xset dead) after GPU hang left KB/mouse dead
   if [ -f "$HDD/ps4-x-input-watchdog.sh" ]; then
     cp -f "$HDD/ps4-x-input-watchdog.sh" /usr/local/sbin/ps4-x-input-watchdog.sh 2>/dev/null || true

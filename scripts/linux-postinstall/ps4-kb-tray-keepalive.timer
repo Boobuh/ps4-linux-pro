@@ -1,0 +1,13 @@
+[Unit]
+Description=PS4 language tray keep-alive timer (never lose EN/UA)
+After=ps4-desktop-prep.service
+
+[Timer]
+# First check soon after desktop prep; then every 20s while inactive
+OnBootSec=25
+OnUnitInactiveSec=20
+AccuracySec=5
+Unit=ps4-kb-tray-keepalive.service
+
+[Install]
+WantedBy=timers.target

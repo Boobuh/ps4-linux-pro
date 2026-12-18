@@ -31,6 +31,16 @@ t = p.read_text(encoding="utf-8", errors="replace")
 orig = t
 t = t.replace("sudo reboot", "/usr/local/sbin/ps4-shutdown-with-splash.sh reboot")
 t = t.replace("sudo poweroff", "/usr/local/sbin/ps4-shutdown-with-splash.sh poweroff")
+# NEVER-AGAIN: live menus kept "Return to ORBIS OS" after SoT renamed to Reboot
+for old in (
+    'label="Return to ORBIS OS"',
+    "label='Return to ORBIS OS'",
+    'label="Return to ORBIS"',
+    "label='Return to ORBIS'",
+    'label="Return to Orbis OS"',
+    'label="Return to Orbis"',
+):
+    t = t.replace(old, 'label="Reboot"')
 if t != orig:
     p.write_text(t, encoding="utf-8")
     print("patched", p)

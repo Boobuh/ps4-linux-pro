@@ -20,12 +20,27 @@ step() { echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [desktop] desk
 [ -e /run ] || mkdir -p /run >/dev/null 2>&1 || true
 exec 9>"$LOCK"
 if ! flock -n 9; then
+  # NEVER-AGAIN 2026-12-18: even when ensure.lock is busy, still arm language tray.
+  # Full desktop heal can wait; EN/UA StatusIcon must not stay missing for minutes.
+  if ! pgrep -u psxita -f 'ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
+    if [ -x /usr/local/sbin/ps4-kb-tray-keepalive.sh ]; then
+      /usr/local/sbin/ps4-kb-tray-keepalive.sh psxita >/dev/null 2>&1 || true
+    elif [ -x /usr/local/bin/ps4-kb-tray ]; then
+      (
+        exec 9>&-
+        sudo -u psxita env -u XAUTHORITY DISPLAY=:0 HOME=/home/psxita \
+          XDG_RUNTIME_DIR=/run/user/"$(id -u psxita)" \
+          /usr/local/bin/ps4-kb-tray
+      ) >/tmp/ps4-kb-tray-ensure-busy.log 2>&1 &
+      disown $! 2>/dev/null || true
+    fi
+  fi
   # Rate-limit spam (timer ~45s; lock often held by inherited sudo/kb-tray fd)
   now=$(date +%s 2>/dev/null || echo 0)
   last=0
   [ -f /run/ps4-desktop-ensure-skip-log ] && last=$(cat /run/ps4-desktop-ensure-skip-log 2>/dev/null || echo 0)
   if [ $((now - last)) -ge 120 ] 2>/dev/null; then
-    step "another ensure in progress — skip"
+    step "another ensure in progress — skip (language keep-alive still armed)"
     echo "$now" >/run/ps4-desktop-ensure-skip-log 2>/dev/null || true
   fi
   exit 0

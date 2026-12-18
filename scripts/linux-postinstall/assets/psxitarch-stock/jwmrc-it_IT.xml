@@ -38,7 +38,7 @@
 
         <Separator/>
 
-        <Program icon="system-reboot.svg" label="Ritorna a ORBIS OS">/usr/local/sbin/ps4-shutdown-with-splash.sh reboot</Program>
+        <Program icon="system-reboot.svg" label="Reboot">/usr/local/sbin/ps4-shutdown-with-splash.sh reboot</Program>
         <Program icon="system-shut-down.svg" label="Spegni PS4">/usr/local/sbin/ps4-shutdown-with-splash.sh poweroff</Program>
     </RootMenu>
 

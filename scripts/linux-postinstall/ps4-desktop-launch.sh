@@ -334,6 +334,13 @@ start_language_tray_now() {
   for i in 1 2 3 4 5 6 7 8 9 10; do
     if pgrep -u "$UID_U" -f 'ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
       step "language tray up"
+      # Arm continuous Dock healer so EN/UA cannot vanish after Dock races
+      if ! pgrep -u "$UID_U" -f 'ps4-tray-order-lock\.sh watch' >/dev/null 2>&1 \
+        && [ -x /usr/local/sbin/ps4-tray-order-lock.sh ]; then
+        ( exec 9>&-; run_as_user /usr/local/sbin/ps4-tray-order-lock.sh watch ) \
+          </dev/null >/tmp/ps4-tray-order-watch.log 2>&1 &
+        disown $! 2>/dev/null || true
+      fi
       return 0
     fi
     sleep 0.3

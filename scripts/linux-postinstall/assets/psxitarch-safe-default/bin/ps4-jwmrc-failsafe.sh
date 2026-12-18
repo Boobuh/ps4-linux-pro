@@ -76,6 +76,45 @@ log() {
   _blog "$msg"
 }
 
+# In-place rename: live menus kept "Return to ORBIS OS" after SoT → Reboot (db2b950).
+# Must run before stamp short-circuit so a good stamp cannot freeze the old label.
+normalize_reboot_label() {
+  local f=$1
+  [[ -f "$f" ]] || return 0
+  python3 - "$f" <<'PY' 2>/dev/null || true
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+try:
+    t = p.read_text(encoding="utf-8", errors="replace")
+except OSError:
+    raise SystemExit(0)
+orig = t
+for old in (
+    'label="Return to ORBIS OS"',
+    "label='Return to ORBIS OS'",
+    'label="Return to ORBIS"',
+    "label='Return to ORBIS'",
+    'label="Return to Orbis OS"',
+    'label="Return to Orbis"',
+):
+    t = t.replace(old, 'label="Reboot"')
+if t != orig:
+    p.write_text(t, encoding="utf-8")
+    print("renamed-reboot-label", p)
+PY
+}
+
+normalize_reboot_labels_all() {
+  local f
+  for f in "$H/.jwmrc" "$H"/.jwmrc-en_US "$H"/.jwmrc-uk_UA \
+           "$H"/.jwmrc-de_DE "$H"/.jwmrc-es_ES "$H"/.jwmrc-fr_FR "$H"/.jwmrc-it_IT \
+           "$SAFE_HOME/.jwmrc" \
+           /usr/local/share/ps4-linux-pro/jwmrc-safe-default.xml \
+           "$HDD/jwmrc-safe-default.xml"; do
+    normalize_reboot_label "$f"
+  done
+}
+
 # Structural start-menu + tray SoT gate — not just size.
 is_good_jwmrc() {
   local f=$1
@@ -97,6 +136,7 @@ need = [
     "PS4-START-FAVORITES-BEGIN",
     "PS4-START-FAVORITES-END",
     'label="Applications"',  # xdg categories must be nested, not flat
+    'label="Reboot"',  # NEVER-AGAIN: not "Return to ORBIS OS"
     # Tray SoT
     "ps4-tray-order-lock.sh",
     'Tray height="',
@@ -547,6 +587,7 @@ heal_locale_jwmrcs_from_main() { heal_jwmrcs_from_any_good; }
 
 cmd_check() {
   local bad=0 f
+  normalize_reboot_labels_all
   if jwmrc_stamp_matches; then
     log "OK unchanged (stamp)"
     return 0
@@ -674,6 +715,8 @@ case "$CMD" in
   status) write_status ;;
   snapshot) snapshot_good; write_status >/dev/null || true ;;
   *)
+    # Always rename legacy power label first (even when stamp short-circuits).
+    normalize_reboot_labels_all
     if jwmrc_stamp_matches; then
       log "OK unchanged (stamp)"
       exit 0

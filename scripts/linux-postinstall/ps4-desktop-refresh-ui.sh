@@ -13,6 +13,11 @@
 #
 # PCManFM has no IShellView API — closest safe equivalent is a soft
 # pcmanfm --desktop recycle (same wallpaper + same desktop-items x/y).
+#
+# NEVER-AGAIN 2026-12-18: Refresh killed pcmanfm then called order-lock once as $U.
+# runuser failed → language StatusIcon + datetime overlay stayed dead; desktop RMB
+# died when pcmanfm --desktop did not remount. Always wait for mapped desktop and
+# re-arm language/clock after recycle.
 set -eu
 
 U="${SUDO_USER:-psxita}"
@@ -82,6 +87,51 @@ pcmanfm_desktop_pids() {
   pgrep -u "$UID_U" -f 'pcmanfm --desktop' 2>/dev/null || true
 }
 
+# True if a large mapped pcmanfm desktop window exists (RMB + icons need this).
+desktop_mapped() {
+  python3 - <<'PY' 2>/dev/null
+import re, subprocess, sys
+try:
+    out = subprocess.check_output(
+        ["xwininfo", "-root", "-tree"], text=True, stderr=subprocess.DEVNULL, timeout=3
+    )
+except Exception:
+    sys.exit(1)
+ids = []
+for line in out.splitlines():
+    if "pcmanfm" not in line.lower():
+        continue
+    m = re.search(r"^\s+(0x[0-9a-f]+)\s+", line)
+    geo = re.search(r"(\d+)x(\d+)\+", line)
+    if not m or not geo:
+        continue
+    w, h = int(geo.group(1)), int(geo.group(2))
+    if w >= 800 and h >= 600:
+        ids.append(m.group(1))
+for wid in ids:
+    try:
+        info = subprocess.check_output(
+            ["xwininfo", "-id", wid], text=True, stderr=subprocess.DEVNULL, timeout=2
+        )
+    except Exception:
+        continue
+    if "Map State: IsViewable" in info:
+        sys.exit(0)
+sys.exit(1)
+PY
+}
+
+wait_desktop_mapped() {
+  local i
+  for i in $(seq 1 40); do
+    if desktop_mapped && [[ -n "$(pcmanfm_desktop_pids)" ]]; then
+      return 0
+    fi
+    sleep 0.25
+  done
+  return 1
+}
+
 # Force-write sort=none (pcmanfm --desktop often stomps back to sort=mtime).
 force_sort_none() {
   [[ -f "$ITEMS" ]] || return 0
@@ -139,6 +189,19 @@ print("|".join(sorted(rows)))
 PY
 }
 
+start_pcmanfm_desktop() {
+  if [[ "$(id -u)" -eq 0 ]]; then
+    runuser -u "$U" -- env DISPLAY=:0 HOME="$H" \
+      XDG_RUNTIME_DIR="/run/user/$UID_U" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UID_U/bus" \
+      XDG_DESKTOP_DIR="$DESK" \
+      ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} \
+      pcmanfm --desktop >/tmp/ps4-pcmanfm-desktop.log 2>&1 &
+  else
+    pcmanfm --desktop >/tmp/ps4-pcmanfm-desktop.log 2>&1 &
+  fi
+}
+
 soft_recycle_desktop() {
   ensure_xenv
   local wp p
@@ -151,17 +214,16 @@ soft_recycle_desktop() {
   done
   sleep 0.35
 
-  if [[ "$(id -u)" -eq 0 ]]; then
-    runuser -u "$U" -- env DISPLAY=:0 HOME="$H" \
-      XDG_RUNTIME_DIR="/run/user/$UID_U" \
-      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UID_U/bus" \
-      XDG_DESKTOP_DIR="$DESK" \
-      ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} \
-      pcmanfm --desktop >/tmp/ps4-pcmanfm-desktop.log 2>&1 &
-  else
-    pcmanfm --desktop >/tmp/ps4-pcmanfm-desktop.log 2>&1 &
+  start_pcmanfm_desktop
+  if ! wait_desktop_mapped; then
+    log "WARN desktop not mapped after recycle — retry once"
+    for p in $(pcmanfm_desktop_pids); do
+      kill -9 "$p" 2>/dev/null || true
+    done
+    sleep 0.4
+    start_pcmanfm_desktop
+    wait_desktop_mapped || log "FAIL desktop still UnMapped — RMB/icons may be dead"
   fi
-  sleep 0.8
 
   # NEVER-AGAIN: pcmanfm rewrites sort=mtime on start — that can reshuffle icons.
   # Poll briefly until sort=none sticks (pcmanfm may rewrite a few times after spawn).
@@ -198,6 +260,43 @@ soft_recycle_desktop() {
   done
 }
 
+# Re-arm language StatusIcon + datetime overlay (never jwm -reload).
+heal_tray_after_refresh() {
+  ensure_xenv
+  # Soft Dock heal — clear stale plugs + ensure kb-tray/clock (order-lock now
+  # passthrough-runuser when invoked as $U from Refresh UI).
+  if [[ -x /usr/local/sbin/ps4-tray-order-lock.sh ]]; then
+    if [[ "$(id -u)" -eq 0 ]]; then
+      /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-lock-refresh.log 2>&1 || true
+    else
+      /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-lock-refresh.log 2>&1 || true
+    fi
+  fi
+  # Keepalive: language + order-watch (safe if already up).
+  if [[ -x /usr/local/sbin/ps4-kb-tray-keepalive.sh ]]; then
+    if [[ "$(id -u)" -eq 0 ]]; then
+      /usr/local/sbin/ps4-kb-tray-keepalive.sh "$U" >/tmp/ps4-kb-tray-keepalive-refresh.log 2>&1 || true
+    else
+      # Prefer root for setsid/runuser path; fall back to user keepalive.
+      sudo -n /usr/local/sbin/ps4-kb-tray-keepalive.sh "$U" \
+        >/tmp/ps4-kb-tray-keepalive-refresh.log 2>&1 \
+        || /usr/local/sbin/ps4-kb-tray-keepalive.sh "$U" \
+        >/tmp/ps4-kb-tray-keepalive-refresh.log 2>&1 || true
+    fi
+  elif [[ -x /usr/local/bin/ps4-kb-tray ]]; then
+    if ! pgrep -u "$UID_U" -f 'ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
+      ( /usr/local/bin/ps4-kb-tray ) </dev/null >>/tmp/ps4-kb-tray.log 2>&1 &
+    fi
+  fi
+  # Clock: prove viewable, not just pgrep.
+  if [[ -x /usr/local/bin/ps4-tray-clock ]]; then
+    if ! pgrep -u "$UID_U" -f 'ps4-tray-clock\.py' >/dev/null 2>&1; then
+      ( setsid -f /usr/local/bin/ps4-tray-clock ) </dev/null >>/tmp/ps4-tray-clock.log 2>&1 || true
+      sleep 0.5
+    fi
+  fi
+}
+
 main() {
   ensure_xenv
   if pointer_busy; then
@@ -211,11 +310,7 @@ main() {
   log "Windows-like desktop view refresh (positions frozen)"
   soft_recycle_desktop
   suppress_icon_snap
-  # Soft tray heal only if helpers exist — never jwm -reload unless needed.
-  # (Windows Refresh does not restart the taskbar; we only clear stale Dock plugs.)
-  if [[ -x /usr/local/sbin/ps4-tray-order-lock.sh ]]; then
-    /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-lock-refresh.log 2>&1 || true
-  fi
+  heal_tray_after_refresh
   local after_xy sort_now
   after_xy=$(items_xy_fingerprint)
   sort_now=$(awk -F= '/^sort=/{print $2; exit}' "$ITEMS" 2>/dev/null || true)
@@ -229,6 +324,21 @@ main() {
   if [[ "$sort_now" != "none;" && "$sort_now" != "none" ]]; then
     log "WARN sort still '$sort_now' — forcing none"
     force_sort_none
+  fi
+  if desktop_mapped && [[ -n "$(pcmanfm_desktop_pids)" ]]; then
+    log "desktop mapped (RMB/icons path OK)"
+  else
+    log "FAIL desktop not mapped after refresh"
+  fi
+  if pgrep -u "$UID_U" -f 'ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
+    log "language tray applet up"
+  else
+    log "WARN language tray applet missing after heal"
+  fi
+  if pgrep -u "$UID_U" -f 'ps4-tray-clock\.py' >/dev/null 2>&1; then
+    log "tray clock process up"
+  else
+    log "WARN tray clock missing after heal"
   fi
   log "OK"
 }

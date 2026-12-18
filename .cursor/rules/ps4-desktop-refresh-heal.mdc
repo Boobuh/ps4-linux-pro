@@ -1,0 +1,31 @@
+# Desktop Refresh UI — heal language/clock/RMB (NEVER-AGAIN)
+
+Incident **2026-12-18**: RMB **Refresh UI** soft-recycled `pcmanfm --desktop`, then
+called `ps4-tray-order-lock.sh once` **as psxita**. `runuser` failed → language
+StatusIcon + datetime overlay never restarted. Desktop sometimes stayed UnMapped →
+**no RMB**, missing shortcuts. Tray bar still looked “refreshed” (Dock plugs cleared).
+
+## Required
+
+| Step | Requirement |
+|------|-------------|
+| Soft recycle | Kill+restart `pcmanfm --desktop` only — **never** `jwm -reload` |
+| Wait | `wait_desktop_mapped` (large IsViewable pcmanfm) before claiming OK; retry once |
+| Tray heal | `heal_tray_after_refresh`: order-lock once + kb-tray keepalive + clock |
+| order-lock | Non-root **runuser passthrough** so ensure_kb_tray / ensure_tray_clock work from Refresh |
+| Positions | Still obey `ps4-desktop-refresh-no-move.mdc` (snap suppress + xy fingerprint) |
+
+## Forbidden
+
+- Refresh that only clears Dock plugs without restarting language/clock
+- Claiming Refresh OK from script exit 0 without mapped desktop
+- `jwm -reload` / `-restart` from Refresh UI
+
+## Gates
+
+```bash
+bash scripts/check-desktop-refresh-no-move.sh
+bash scripts/check-desktop-refresh-heal.sh
+bash scripts/check-kb-tray-restart-policy.sh
+bash scripts/check-tray-clock-viewable.sh
+```

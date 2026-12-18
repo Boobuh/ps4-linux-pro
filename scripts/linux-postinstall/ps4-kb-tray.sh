@@ -40,7 +40,19 @@ lock="$XDG_RUNTIME_DIR/ps4-kb-tray.lock"
 # language StatusIcon never got restarted after Dock races. Keep kb-tray on fd 8.
 exec 8>"$lock"
 if ! flock -n 8; then
-  exit 0
+  # Stale holder: lock taken but no python applet → steal so EN/UA cannot stay lost.
+  # rm of the path is not enough — must kill the fd holder (fuser -k).
+  if ! alive; then
+    pkill -u "$uid" -f '/usr/local/bin/ps4-kb-tray$' 2>/dev/null || true
+    pkill -u "$uid" -f 'bash /usr/local/bin/ps4-kb-tray' 2>/dev/null || true
+    command -v fuser >/dev/null 2>&1 && timeout 2 fuser -k "$lock" >/dev/null 2>&1 || true
+    exec 8>&- 2>/dev/null || true
+    rm -f "$lock" 2>/dev/null || true
+    exec 8>"$lock"
+    flock -n 8 || exit 0
+  else
+    exit 0
+  fi
 fi
 if alive; then
   exit 0

@@ -44,6 +44,7 @@ for c in \
   check-kb-tray-glyphs.sh \
   check-tray-clock-viewable.sh \
   check-desktop-refresh-no-move.sh \
+  check-desktop-refresh-heal.sh \
   check-xorg-no-llvm-preload.sh \
   check-x-input-watchdog-no-boot-reboot.sh \
   check-boot-speed-skip.sh \

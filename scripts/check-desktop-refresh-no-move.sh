@@ -64,9 +64,12 @@ need "$REF" 'suppress_icon_snap' 'refresh stamps snap suppress'
 need "$REF" 'force_sort_none' 'refresh re-asserts sort=none after pcmanfm'
 need "$REF" 'items_xy_fingerprint' 'refresh fingerprints icon x/y only'
 need "$REF" 'positions frozen|positions unchanged' 'refresh logs position freeze'
+need "$REF" 'heal_tray_after_refresh' 'refresh heals language/clock after recycle'
+need "$REF" 'wait_desktop_mapped|desktop_mapped' 'refresh waits for mapped desktop (RMB/icons)'
 need "$SAFE_REF" 'suppress_icon_snap' 'SAFE refresh has suppress'
 need "$SAFE_REF" 'force_sort_none' 'SAFE refresh has force_sort_none'
 need "$SAFE_REF" 'items_xy_fingerprint' 'SAFE refresh has xy fingerprint'
+need "$SAFE_REF" 'heal_tray_after_refresh' 'SAFE refresh has tray heal'
 
 forbid "$REF" 'ps4-desktop-icon-snap\.sh (once|remap|watch)|FORCE_REMAP=1' \
   'refresh must not invoke icon-snap once/remap'

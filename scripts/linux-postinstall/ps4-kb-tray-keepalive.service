@@ -1,0 +1,17 @@
+[Unit]
+Description=PS4 language tray keep-alive (EN/UA StatusIcon + order-lock watch)
+After=ps4-desktop-prep.service
+ConditionPathExists=/usr/local/sbin/ps4-kb-tray-keepalive.sh
+
+[Service]
+Type=oneshot
+# NEVER-AGAIN: default KillMode=control-group reaps setsid children when oneshot exits
+# → language tray starts then instantly dies every timer tick.
+KillMode=process
+ExecStart=/usr/local/sbin/ps4-kb-tray-keepalive.sh psxita
+Nice=10
+# Never touch NetworkManager / HDMI / X kill
+ProtectSystem=false
+
+[Install]
+WantedBy=multi-user.target
