@@ -54,18 +54,40 @@ else
   err "desktop-launch has unbounded systemctl unmask or loginctl (78s D-Bus stall risk)"
 fi
 
+# Single-instance flock + CLOEXEC on BOTH desktop-ensure and x-input-watchdog
+if grep -q 'flock -n 9' "$ENS" && grep -q '9>&-' "$ENS"; then
+  pass "desktop-ensure enforces single-instance flock and closes fd 9 in children"
+else
+  err "desktop-ensure missing single-instance flock or 9>&- child fd closure"
+fi
+
+if grep -q 'ps4-x-input-watchdog\.lock' "$WD" && grep -q 'flock -n 8' "$WD" && grep -q '8>&-' "$WD"; then
+  pass "x-input-watchdog enforces single-instance flock (daemon + check) and closes fd 8"
+else
+  err "x-input-watchdog missing single-instance flock or 8>&- child fd closure"
+fi
+
+# desktop-ensure must probe x_responsive once per run (never double-probe into kill-X)
+# and guard the kill-X reset block with machine_overloaded + 3-strike X_MISS_MAX.
+if grep -q '_X_PROBED_OK=1' "$ENS" && grep -q 'X_MISS_MAX=3' "$ENS" \
+  && grep -q 'desktop_procs_up && machine_overloaded && ! gfx_hang_now' "$ENS"; then
+  pass "desktop-ensure uses single probe, 3-strike miss threshold, and final overload fail-safe"
+else
+  err "desktop-ensure missing single-probe, 3-strike miss threshold, or final overload fail-safe"
+fi
+
 # ---------------------------------------------------------------------------
 # 2) Behavioral unit tests (isolated tmpdir with mocked system commands)
 # ---------------------------------------------------------------------------
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
-# Extract soft_reboot_allowed() and x_responsive() from the real watchdog script
+# Extract watchdog helpers from the real watchdog script
 python3 - "$WD" "$TMP/wd_funcs.sh" <<'PY'
 import pathlib, re, sys
 src = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
-out = []
-for name in ("x_responsive", "gfx_hang_seen", "soft_reboot_allowed"):
+out = ['LOAD_OVERLOAD_THRESH="${PS4_LOAD_OVERLOAD_THRESH:-6}"']
+for name in ("x_responsive", "gfx_hang_seen", "machine_overloaded", "soft_reboot_allowed", "recover_once"):
     m = re.search(rf"^{name}\(\) \{{.*?^\}}", src, flags=re.M | re.S)
     if not m:
         raise SystemExit(f"could not extract {name}() from {sys.argv[1]}")
@@ -176,21 +198,23 @@ run_iso_test "rate-limit (600s < 1200s) suppresses reboot" 1 "
   soft_reboot_allowed
 "
 
-# Test 6: real X hang (rc=124) after boot + healthy stamp + outside rate-limit ALLOWS reboot
+# Test 6: real X hang (rc=124) after boot + healthy stamp + normal load + outside rate-limit ALLOWS reboot
 run_iso_test "real X hang (rc=124) after boot allows reboot" 0 "
   awk() { echo 400; }
   systemctl() { return 1; }
   gfx_hang_seen() { return 1; }
+  machine_overloaded() { return 1; }
   LAST_XSET_RC=124
   rm -f '$TMP/last_reboot'
   soft_reboot_allowed
 "
 
-# Test 7: real amdgpu_job_timedout after boot ALLOWS reboot even if xset rc=1
+# Test 7: real amdgpu_job_timedout after boot ALLOWS reboot even if xset rc=1 and overloaded
 run_iso_test "real amdgpu_job_timedout after boot allows reboot" 0 "
   awk() { echo 400; }
   systemctl() { return 1; }
   gfx_hang_seen() { return 0; }
+  machine_overloaded() { return 0; }
   LAST_XSET_RC=1
   rm -f '$TMP/last_reboot'
   soft_reboot_allowed
@@ -212,6 +236,72 @@ run_iso_test "x_responsive records LAST_XSET_RC=124 on timeout hang" 0 "
   if x_responsive; then exit 1; fi
   [[ \"\$LAST_XSET_RC\" -eq 124 ]]
 "
+
+# Test 10: high load (30.5, no gfx hang) suppresses reboot even on xset timeout (rc=124)
+run_iso_test "overload (load=30.5, no gfx hang) suppresses reboot" 1 "
+  awk() { echo 400; }
+  systemctl() { return 1; }
+  gfx_hang_seen() { return 1; }
+  machine_overloaded() { return 0; }
+  LAST_XSET_RC=124
+  rm -f '$TMP/last_reboot'
+  soft_reboot_allowed
+"
+
+# Test 11: recover_once under overload (no gfx hang) leaves X and Wine untouched
+run_iso_test "recover_once under overload does not kill Wine or reset X" 0 "
+  machine_overloaded() { return 0; }
+  gfx_hang_seen() { return 1; }
+  kill_wine_heavy() { touch '$TMP/wine_killed'; }
+  x_responsive() { return 1; }
+  rm -f '$TMP/wine_killed'
+  recover_once 1 && [[ ! -f '$TMP/wine_killed' ]]
+"
+
+# Test 12: machine_overloaded() real thresholds + unreadable /proc/loadavg fail-safe
+sed "s|/proc/loadavg|$TMP/fake_loadavg|g" "$TMP/wd_funcs.sh" >"$TMP/wd_funcs_load.sh"
+run_load_test() {
+  local desc="$1" load_val="$2" expect="$3"
+  if [[ "$load_val" == "MISSING" ]]; then
+    rm -f "$TMP/fake_loadavg"
+  else
+    printf '%s 1.00 1.00 1/100 1234\n' "$load_val" >"$TMP/fake_loadavg"
+  fi
+  local rc=0
+  bash -c "set +e; source '$TMP/wd_funcs_load.sh'; machine_overloaded" >/dev/null 2>&1 || rc=$?
+  if [[ "$rc" -eq "$expect" ]]; then
+    pass "unit: $desc (rc=$rc)"
+  else
+    err "unit: $desc (expected rc=$expect, got rc=$rc)"
+  fi
+}
+run_load_test "machine_overloaded(30.5) = true"     "30.50"   0
+run_load_test "machine_overloaded(6.00) = true"     "6.00"    0
+run_load_test "machine_overloaded(2.50) = false"    "2.50"    1
+run_load_test "machine_overloaded(unreadable) = fail-safe true" "MISSING" 0
+
+# Test 13: desktop-ensure machine_overloaded() matches same fail-safe contract
+python3 - "$ENS" "$TMP/ens_load.sh" <<'PY'
+import pathlib, re, sys
+src = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+m = re.search(r"^machine_overloaded\(\) \{.*?^\}", src, flags=re.M | re.S)
+if not m:
+    raise SystemExit("could not extract machine_overloaded() from desktop-ensure")
+body = 'LOAD_OVERLOAD_THRESH="${PS4_LOAD_OVERLOAD_THRESH:-6}"\n' + m.group(0)
+pathlib.Path(sys.argv[2]).write_text(body.replace("/proc/loadavg", sys.argv[2] + ".loadavg") + "\n", encoding="utf-8")
+PY
+printf '30.25 25.00 20.00 8/300 999\n' >"$TMP/ens_load.sh.loadavg"
+if bash -c "source '$TMP/ens_load.sh'; machine_overloaded"; then
+  pass "unit: desktop-ensure machine_overloaded(30.25) = true"
+else
+  err "unit: desktop-ensure machine_overloaded(30.25) failed"
+fi
+rm -f "$TMP/ens_load.sh.loadavg"
+if bash -c "source '$TMP/ens_load.sh'; machine_overloaded"; then
+  pass "unit: desktop-ensure machine_overloaded(unreadable) = fail-safe true"
+else
+  err "unit: desktop-ensure machine_overloaded(unreadable) did not fail safe"
+fi
 
 if [[ "$fail" -ne 0 ]]; then
   echo "FAIL — check-x-input-watchdog-no-boot-reboot" >&2

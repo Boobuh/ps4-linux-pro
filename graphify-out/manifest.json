@@ -1120,9 +1120,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-ensure.sh": {
-    "mtime": 1797591603.3039443,
-    "seen": 1797591893.1677382,
-    "ast_hash": "1ddc2e9de0a6d9be9b8cb693d49cf3f3",
+    "mtime": 1797593069.6860068,
+    "seen": 1797593120.145201,
+    "ast_hash": "ab06eebcd56dda0486a085923b27cff4",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-icon-snap.sh": {
@@ -2560,9 +2560,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-x-input-watchdog.sh": {
-    "mtime": 1797591605.8651526,
-    "seen": 1797591893.167802,
-    "ast_hash": "4192c70bb43c612d8002d0688ed0f1b3",
+    "mtime": 1797593064.0144544,
+    "seen": 1797593120.1452658,
+    "ast_hash": "b1be2202d438f9bf7930a0996e0cc449",
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-SPEED-MAP.md": {
@@ -2836,9 +2836,9 @@
     "semantic_hash": ""
   },
   "scripts/check-x-input-watchdog-no-boot-reboot.sh": {
-    "mtime": 1797589853.3294861,
-    "seen": 1797589863.259553,
-    "ast_hash": "5f36dcfeef6b71dad77b2b99105a82a6",
+    "mtime": 1797593111.690236,
+    "seen": 1797593120.145092,
+    "ast_hash": "4a38b1c3076bf984a2295b0b95d87bac",
     "semantic_hash": ""
   },
   "scripts/check-boot-speed-skip.sh": {
@@ -2848,9 +2848,9 @@
     "semantic_hash": ""
   },
   "scripts/check-kb-tray-restart-policy.sh": {
-    "mtime": 1797592675.6405172,
-    "seen": 1797592685.509666,
-    "ast_hash": "692ad5c8cb452f879240c2ccaef92c95",
+    "mtime": 1797592891.0108042,
+    "seen": 1797593120.145081,
+    "ast_hash": "4e76d981c4680b548cdf832c5bc9a366",
     "semantic_hash": ""
   }
 }

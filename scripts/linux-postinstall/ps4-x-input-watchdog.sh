@@ -79,6 +79,17 @@ gfx_hang_seen() {
   return 1
 }
 
+# Fail-safe under high load (e.g. load ~30 during disk I/O): a 4s xset timeout
+# means the probe never got scheduled, not that the GPU wedged. If /proc/loadavg
+# is unreadable, fail safe (treat as overloaded) and never tear down X.
+LOAD_OVERLOAD_THRESH="${PS4_LOAD_OVERLOAD_THRESH:-6}"
+machine_overloaded() {
+  local l1
+  l1=$(awk '{print $1}' /proc/loadavg 2>/dev/null || true)
+  [[ -n "$l1" ]] || return 0
+  awk -v l="$l1" -v t="$LOAD_OVERLOAD_THRESH" 'BEGIN{exit !(l+0 >= t+0)}' 2>/dev/null
+}
+
 soft_reboot_allowed() {
   local now last
   now=$(date +%s 2>/dev/null || echo 0)
@@ -97,6 +108,11 @@ soft_reboot_allowed() {
     return 1
   fi
   [[ -f /run/ps4-boot-success || -f /run/ps4-desktop-ensure-ok ]] || return 1
+  # Never reboot solely because xset timed out under high load (no GPU hang).
+  if machine_overloaded && ! gfx_hang_seen; then
+    log "soft reboot skipped (machine overloaded, no amdgpu_job_timedout)"
+    return 1
+  fi
   # Only reboot on a genuine hang (timeout rc=124) or kernel gfx timeout —
   # NEVER on an instant auth/display error (rc=1).
   if [[ "$LAST_XSET_RC" -ne 124 ]] && ! gfx_hang_seen; then
@@ -108,7 +124,7 @@ soft_reboot_allowed() {
 
 request_soft_reboot() {
   soft_reboot_allowed || {
-    log "soft reboot suppressed (rate-limit, early boot, or non-hang rc=$LAST_XSET_RC)"
+    log "soft reboot suppressed (rate-limit, early boot, overload, or non-hang rc=$LAST_XSET_RC)"
     return 1
   }
   date +%s >"$REBOOT_STAMP" 2>/dev/null || true
@@ -119,6 +135,11 @@ request_soft_reboot() {
 
 recover_once() {
   local allow_reboot="${1:-1}"
+  # Fail-safe: never tear down X or kill Wine if load is high without a real GPU hang.
+  if machine_overloaded && ! gfx_hang_seen; then
+    log "recover_once skipped — machine overloaded and no amdgpu_job_timedout (leave X up)"
+    return 0
+  fi
   log "X unresponsive (rc=$LAST_XSET_RC; input blocked risk) — recovering"
   kill_wine_heavy
   sleep 2
@@ -135,7 +156,7 @@ recover_once() {
     else
       log "running desktop-ensure (force reset)"
       rm -f /run/ps4-desktop-ensure-ok 2>/dev/null || true
-      timeout 100 /usr/local/sbin/ps4-desktop-ensure.sh >>"$LOG" 2>&1 || true
+      timeout 100 /usr/local/sbin/ps4-desktop-ensure.sh >>"$LOG" 2>&1 8>&- || true
     fi
   fi
   sleep 5
@@ -151,16 +172,33 @@ recover_once() {
   return 1
 }
 
-# --- oneshot mode (manual or external check; never auto-reboot) ---
+# --- oneshot mode (manual or external check; single-instance, never auto-reboot) ---
 if [[ "${1:-}" == "check" ]]; then
+  [ -e /run ] || mkdir -p /run >/dev/null 2>&1 || true
+  exec 8>/run/ps4-x-input-watchdog-check.lock
+  flock -n 8 || exit 0
+  python3 -c 'import fcntl; fcntl.fcntl(8, fcntl.F_SETFD, fcntl.FD_CLOEXEC)' 2>/dev/null || true
   if xorg_present && ! x_responsive; then
+    if machine_overloaded && ! gfx_hang_seen; then
+      log "check: xset slow under load — fail-safe: leave X up"
+      exit 0
+    fi
     recover_once 0
     exit $?
   fi
   exit 0
 fi
 
-# --- daemon mode ---
+# --- daemon mode (strictly single-instance: at most 1 watchdog process) ---
+[ -e /run ] || mkdir -p /run >/dev/null 2>&1 || true
+WATCHDOG_LOCK="${PS4_X_WATCHDOG_LOCK:-/run/ps4-x-input-watchdog.lock}"
+exec 8>"$WATCHDOG_LOCK"
+if ! flock -n 8; then
+  log "another ps4-x-input-watchdog instance is already running — exit"
+  exit 0
+fi
+python3 -c 'import fcntl; fcntl.fcntl(8, fcntl.F_SETFD, fcntl.FD_CLOEXEC)' 2>/dev/null || true
+
 log "watchdog start pid=$$"
 FAIL=0
 while true; do
@@ -176,9 +214,8 @@ while true; do
   fi
   # Same false kill as desktop-ensure: a 4s xset timeout while load is huge
   # means the probe never ran, not that the GPU wedged. Do not reset X or reboot.
-  _load=$(awk '{print $1+0}' /proc/loadavg 2>/dev/null || echo 0)
-  if awk "BEGIN{exit !($_load >= 8)}" && ! dmesg 2>/dev/null | tail -n 40 | grep -q 'amdgpu_job_timedout'; then
-    log "xset slow under load ${_load} — not a hang, leave X up"
+  if machine_overloaded && ! gfx_hang_seen; then
+    log "xset slow under load $(awk '{print $1}' /proc/loadavg 2>/dev/null) — fail-safe: leave X up"
     FAIL=0
     sleep 8
     continue

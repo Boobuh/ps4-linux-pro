@@ -109,15 +109,20 @@ x_responsive() {
   return 1
 }
 
-desktop_up() {
-  # Need live Xorg + socket + WM + *responsive* X (orphan / wedged X is NOT up)
+desktop_procs_up() {
   pgrep -x Xorg >/dev/null 2>&1 || return 1
   [ -S /tmp/.X11-unix/X0 ] || return 1
-  x_responsive || return 1
   pgrep -x jwm >/dev/null 2>&1 && return 0
   # rare opt-in mate
   [ -f "$HDD/ps4-want-mate" ] && pgrep -x mate-session >/dev/null 2>&1 && return 0
   return 1
+}
+
+desktop_up() {
+  # Need live Xorg + socket + WM + *responsive* X (orphan / wedged X is NOT up)
+  desktop_procs_up || return 1
+  x_responsive || return 1
+  return 0
 }
 
 # NEVER-AGAIN (2026-12-18): desktop_up early-exit skipped language StatusIcon after
@@ -132,9 +137,9 @@ ensure_language_tray() {
   fi
   [ -x /usr/local/bin/ps4-kb-tray ] || return 0
   step "language tray missing — starting ps4-kb-tray"
-  # Subshell + disown: do not leave sudo holding ensure.lock (CLOEXEC alone is not enough
-  # if this script still has the fd open while waiting elsewhere).
+  # Subshell + 9>&- + disown: never leave child holding ensure.lock even if python3 CLOEXEC failed.
   (
+    exec 9>&-
     sudo -u psxita env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita \
       XDG_RUNTIME_DIR=/run/user/$(id -u psxita) \
       /usr/local/bin/ps4-kb-tray
@@ -144,48 +149,73 @@ ensure_language_tray() {
   # Always invoke — do not gate on pgrep alone (datetime vanished while PID alive).
   if [ -x /usr/local/bin/ps4-tray-clock ]; then
     (
+      exec 9>&-
       sudo -u psxita env DISPLAY=:0 XAUTHORITY="$xa" HOME=/home/psxita \
         XDG_RUNTIME_DIR=/run/user/$(id -u psxita) \
         /usr/local/bin/ps4-tray-clock
     ) >/tmp/ps4-tray-clock-ensure.log 2>&1 &
     disown $! 2>/dev/null || true
   elif [ -x /usr/local/sbin/ps4-tray-order-lock.sh ]; then
-    /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once-ensure.log 2>&1 || true
+    /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once-ensure.log 2>&1 9>&- || true
   fi
 }
 
 # Load is high and the disk is slow: xset's 4s budget expires before it runs.
 # That is not a wedged GPU. Killing X here flips HDMI back to the boot log and
 # the timer relaunches X, which fails the probe again (the loop the user sees).
+# Fail-safe: if /proc/loadavg cannot be read, treat as overloaded (leave X up).
+LOAD_OVERLOAD_THRESH="${PS4_LOAD_OVERLOAD_THRESH:-6}"
+X_MISS_STAMP=/run/ps4-desktop-ensure-xmiss
+X_MISS_MAX=3
 machine_overloaded() {
-  awk '{exit !($1+0 >= 8)}' /proc/loadavg 2>/dev/null
+  local l1
+  l1=$(awk '{print $1}' /proc/loadavg 2>/dev/null || true)
+  [ -n "$l1" ] || return 0
+  awk -v l="$l1" -v t="$LOAD_OVERLOAD_THRESH" 'BEGIN{exit !(l+0 >= t+0)}' 2>/dev/null
 }
 gfx_hang_now() {
   dmesg 2>/dev/null | tail -n 40 | grep -q 'amdgpu_job_timedout'
 }
 
-# Wedged X (procs up, input dead): kill heavy wine first, then fall through to reset.
+# Single x_responsive() probe per run (NEVER-AGAIN 2026-12-18: probing twice
+# let a second-call timeout under load bypass the overload guard and kill X).
 # NEVER-AGAIN (2026-12-18): DO NOT call `ps4-x-input-watchdog.sh check` here while we
 # hold /run/ps4-desktop-ensure.lock — watchdog recursively invoked ps4-desktop-ensure.sh,
 # hit flock deadlock ("another ensure in progress — skip"), and triggered `systemctl reboot`
 # right in the middle of boot! Kill Wine inline and let THIS script reset X/WM below.
-if pgrep -x Xorg >/dev/null 2>&1 && [ -S /tmp/.X11-unix/X0 ] && ! x_responsive; then
-  if machine_overloaded && ! gfx_hang_now; then
-    step "X probe slow under load $(awk '{print $1}' /proc/loadavg 2>/dev/null) — leave X up"
-    exit 0
+_X_PROBED_OK=0
+if pgrep -x Xorg >/dev/null 2>&1 && [ -S /tmp/.X11-unix/X0 ]; then
+  if x_responsive; then
+    _X_PROBED_OK=1
+    rm -f "$X_MISS_STAMP" 2>/dev/null || true
+  else
+    if machine_overloaded && ! gfx_hang_now; then
+      rm -f "$X_MISS_STAMP" 2>/dev/null || true
+      step "X probe slow under load $(awk '{print $1}' /proc/loadavg 2>/dev/null) — fail-safe: leave X up"
+      exit 0
+    fi
+    if ! gfx_hang_now; then
+      _xm=$(( $(cat "$X_MISS_STAMP" 2>/dev/null || echo 0) + 1 ))
+      if [ "$_xm" -lt "$X_MISS_MAX" ] 2>/dev/null; then
+        echo "$_xm" >"$X_MISS_STAMP" 2>/dev/null || true
+        step "X probe miss ${_xm}/${X_MISS_MAX} (no gfx hang) — fail-safe: leave X up"
+        exit 0
+      fi
+    fi
+    rm -f "$X_MISS_STAMP" 2>/dev/null || true
+    step "Xorg present but unresponsive — killing heavy Wine (inline) and resetting X"
+    ps -eo pid=,comm= 2>/dev/null | while read -r pid comm; do
+      case "$comm" in
+        Wow.exe|wineserver|winedevice.exe|Battle.net.exe|Agent.exe)
+          kill -9 "$pid" 2>/dev/null || true
+          ;;
+      esac
+    done
+    sleep 1
   fi
-  step "Xorg present but unresponsive — killing heavy Wine (inline) and resetting X"
-  ps -eo pid=,comm= 2>/dev/null | while read -r pid comm; do
-    case "$comm" in
-      Wow.exe|wineserver|winedevice.exe|Battle.net.exe|Agent.exe)
-        kill -9 "$pid" 2>/dev/null || true
-        ;;
-    esac
-  done
-  sleep 1
 fi
 
-if desktop_up; then
+if [ "$_X_PROBED_OK" = 1 ] && desktop_procs_up; then
   hold_gettys
   ensure_language_tray
   # Rate-limit success spam (timer fires forever)
@@ -219,6 +249,10 @@ if pgrep -x Xorg >/dev/null 2>&1 \
   || pgrep -x jwm >/dev/null 2>&1 \
   || pgrep -x mate-session >/dev/null 2>&1 \
   || [ -S /tmp/.X11-unix/X0 ] || [ -e /tmp/.X0-lock ]; then
+  if desktop_procs_up && machine_overloaded && ! gfx_hang_now; then
+    step "fail-safe: refuse to kill live X/WM under load $(awk '{print $1}' /proc/loadavg 2>/dev/null)"
+    exit 0
+  fi
   if [ $((now - last_reset)) -lt 45 ] 2>/dev/null; then
     step "partial desktop but reset cooldown (${now}-${last_reset}s) — skip kill, try launch only"
   else
@@ -245,10 +279,10 @@ else
 fi
 # Launch self-logs via step()/SoT — do not >> boot.log (captures bare child noise)
 if command -v timeout >/dev/null 2>&1; then
-  timeout 90 bash "$LAUNCH_BIN" >/dev/null 2>&1
+  timeout 90 bash "$LAUNCH_BIN" >/dev/null 2>&1 9>&-
   rc=$?
 else
-  bash "$LAUNCH_BIN" >/dev/null 2>&1
+  bash "$LAUNCH_BIN" >/dev/null 2>&1 9>&-
   rc=$?
 fi
 if [ "$rc" = 124 ]; then
