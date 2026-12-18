@@ -1,0 +1,6 @@
+LLVM_11 {
+  global:
+    _ZN4llvm17AtomicCmpXchgInstC1EPNS_5ValueES2_S2_NS_14AtomicOrderingES3_hPNS_11InstructionE;
+    _ZN4llvm13AtomicRMWInstC1ENS0_5BinOpEPNS_5ValueES3_NS_14AtomicOrderingEhPNS_11InstructionE;
+  local: *;
+};
