@@ -43,6 +43,12 @@ fi
 sysw() {
 	[ "$#" -ge 2 ] || return 0
 	[ -e "$1" ] || return 0
+	# Skip redundant writes to vtcon*/bind or fb*/blank (avoids fbcon rebind black flash)
+	case "$1" in
+	*/bind|*/blank)
+		[ "$(cat "$1" 2>/dev/null)" = "$2" ] && return 0
+		;;
+	esac
 	printf '%s' "$2" >"$1" || true
 }
 

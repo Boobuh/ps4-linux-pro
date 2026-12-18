@@ -276,6 +276,8 @@ ${_verdict}
 	case "$_st" in
 	DONE|SKIP_ALREADY)
 		grow_meta_arch_gb_write "$_ig"
+		# Restore normal 300s watchdog once grow is done (never leave 900s sticky)
+		printf '300\n' >/ps4hdd/system/boot/ps4-boot-watchdog-sec.txt 2>/dev/null || true
 		;;
 	esac
 	# Always mirror the one-line verdict into the boot SoT (grep-friendly).

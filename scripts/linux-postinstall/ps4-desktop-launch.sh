@@ -421,37 +421,54 @@ done
 # Boot-speed: brief reap only (was sleep 1 → ~1s every launch)
 sleep 0.2
 
+# Emit key boot milestones to HDMI via unified logger when in logs mode (before X owns VT1).
+_hdmi_step() {
+  step "$1"
+  if grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null || [ -f /run/ps4-logger-only ]; then
+    local _b
+    for _b in /usr/local/sbin/ps4-boot-log.sh /bin/ps4-boot-log.sh /ps4hdd/system/boot/ps4-boot-log.sh; do
+      [ -x "$_b" ] || continue
+      PS4_BLOG_STAGE=desktop "$_b" info "$1" >/dev/null 2>&1 || true
+      break
+    done
+  fi
+}
+
 # NEVER-AGAIN 2026-12-18: unbinding the framebuffer console makes the kernel
 # rebind the dummy console. X then dies with
 # "VT_ACTIVATE failed: Input/output error" and the desktop never stays up.
-# Keep the real framebuffer bound. Only the dummy console is turned off.
+# Keep the real framebuffer bound. Only write bind/blank when value actually
+# differs so we never trigger an unnecessary fbcon rebind black flash.
 release_console_for_x() {
-  local v name
+  local v name cur
   for v in /sys/class/vtconsole/vtcon*; do
     [ -e "$v/name" ] || continue
     name=$(cat "$v/name" 2>/dev/null || true)
+    cur=$(cat "$v/bind" 2>/dev/null || true)
     case "$name" in
-      *dummy*) echo 0 >"$v/bind" 2>/dev/null || true ;;
-      *'frame buffer'*) echo 1 >"$v/bind" 2>/dev/null || true ;;
+      *dummy*) [ "$cur" = "0" ] || echo 0 >"$v/bind" 2>/dev/null || true ;;
+      *'frame buffer'*) [ "$cur" = "1" ] || echo 1 >"$v/bind" 2>/dev/null || true ;;
     esac
   done
-  echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
+  [ "$(cat /sys/class/graphics/fb0/blank 2>/dev/null || true)" = "0" ] || echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
   chvt 1 2>/dev/null || true
 }
 # If X fails to open the VT, put the real framebuffer back and keep dummy off
 # so the next launch is not stuck on a dead console.
 restore_text_console() {
-  local v name
+  local v name cur
   for v in /sys/class/vtconsole/vtcon*; do
     [ -e "$v/name" ] || continue
     name=$(cat "$v/name" 2>/dev/null || true)
+    cur=$(cat "$v/bind" 2>/dev/null || true)
     case "$name" in
-      *dummy*) echo 0 >"$v/bind" 2>/dev/null || true ;;
-      *'frame buffer'*) echo 1 >"$v/bind" 2>/dev/null || true ;;
+      *dummy*) [ "$cur" = "0" ] || echo 0 >"$v/bind" 2>/dev/null || true ;;
+      *'frame buffer'*) [ "$cur" = "1" ] || echo 1 >"$v/bind" 2>/dev/null || true ;;
     esac
   done
   chvt 1 2>/dev/null || true
 }
+_hdmi_step "starting Xorg (1920x1080@60, keeping fbcon bound)"
 release_console_for_x
 
 rm -f /run/user/1000/ps4-startx-attempted /tmp/ps4-startx-attempted-1000 2>/dev/null || true

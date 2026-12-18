@@ -48,6 +48,7 @@ for c in \
   check-x-input-watchdog-no-boot-reboot.sh \
   check-boot-speed-skip.sh \
   check-kb-tray-restart-policy.sh \
+  check-hdmi-no-modeset-boot.sh \
   run-cpp-unit-tests.sh \
   check-no-blind-mkdir.sh \
   check-no-bare-sysrq.sh \

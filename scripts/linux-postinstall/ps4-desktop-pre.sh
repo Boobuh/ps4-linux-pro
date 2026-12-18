@@ -212,6 +212,14 @@ done
 unset _g
 step "unmasked getty@tty1/2/3 (never leave masked)"
 
+_sysw_if_diff() {
+  local p=$1 val=$2 cur=""
+  [[ -e "$p" ]] || return 0
+  cur=$(cat "$p" 2>/dev/null || true)
+  [[ "$cur" == "$val" ]] && return 0
+  printf '%s' "$val" >"$p" 2>/dev/null || true
+}
+
 reclaim_fbcon() {
   # Bind real amdgpu fbcon only — never dummy (dummy-bound = black HDMI)
   # Keep RAW printk quiet — unified logger owns HDMI style through Arch
@@ -219,19 +227,19 @@ reclaim_fbcon() {
   dmesg -n 1 2>/dev/null || true
   # NEVER-AGAIN 2026-12-18: rebinding vtcon after continue-logs blacks HDMI
   # (flash right after "Arch root — unified logger continues"). Skip when
-  # logger already owns the glass — only reinforce quiet + unblank.
+  # logger already owns the glass — only reinforce quiet + unblank if needed.
   if [[ -f /run/ps4-arch-blog-hello || -f /run/ps4-printk-quieted ]]; then
-    echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
+    _sysw_if_diff /sys/class/graphics/fb0/blank 0
     return 0
   fi
   for v in /sys/class/vtconsole/vtcon*; do
     [ -e "$v/name" ] || continue
     case "$(cat "$v/name" 2>/dev/null)" in
-      *dummy*) echo 0 >"$v/bind" 2>/dev/null || true ;;
-      *'frame buffer'*) echo 1 >"$v/bind" 2>/dev/null || true ;;
+      *dummy*) _sysw_if_diff "$v/bind" 0 ;;
+      *'frame buffer'*) _sysw_if_diff "$v/bind" 1 ;;
     esac
   done
-  echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
+  _sysw_if_diff /sys/class/graphics/fb0/blank 0
 }
 
 # Logs mode: reclaim HDMI text early + keep LOGGER-ONLY until X/splash
@@ -243,8 +251,10 @@ if grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null \
   step "reclaimed fbcon (logs mode, no dummy)"
   if [[ -x /usr/local/sbin/ps4-boot-log.sh ]]; then
     /usr/local/sbin/ps4-boot-log.sh continue-logs >/dev/null 2>&1 || true
+    PS4_BLOG_STAGE=desktop /usr/local/sbin/ps4-boot-log.sh info "desktop-pre: preparing X11 & desktop" >/dev/null 2>&1 || true
   elif [[ -x /ps4hdd/system/boot/ps4-boot-log.sh ]]; then
     /ps4hdd/system/boot/ps4-boot-log.sh continue-logs >/dev/null 2>&1 || true
+    PS4_BLOG_STAGE=desktop /ps4hdd/system/boot/ps4-boot-log.sh info "desktop-pre: preparing X11 & desktop" >/dev/null 2>&1 || true
   fi
 fi
 

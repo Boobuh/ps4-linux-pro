@@ -74,7 +74,7 @@ stay_once() {
   xset dpms force on 2>/dev/null || true
   for b in /sys/class/graphics/fb*/blank; do
     [[ -e "$b" ]] || continue
-    echo 0 >"$b" 2>/dev/null || true
+    [[ "$(cat "$b" 2>/dev/null)" == "0" ]] || echo 0 >"$b" 2>/dev/null || true
   done
 }
 
@@ -122,9 +122,12 @@ if command -v xrandr >/dev/null 2>&1; then
   mapfile -t outs < <(xrandr 2>/dev/null | awk '/ connected/{print $1}')
   for out in "${outs[@]:-}"; do
     [[ -n "$out" ]] || continue
-    xrandr --output "$out" --auto --mode 1920x1080 --rate 60 --primary 2>/dev/null \
-      || xrandr --output "$out" --auto --primary 2>/dev/null \
-      || true
+    # Skip modeset if already at 1920x1080 active (prevents HDMI flicker/resolution switch)
+    if ! xrandr 2>/dev/null | awk -v o="$out" '$1==o{f=1;next} f && /^[^ ]/{exit} f && /1920x1080/ && /\*/{ok=1;exit} END{exit !ok}'; then
+      xrandr --output "$out" --auto --mode 1920x1080 --rate 60 --primary 2>/dev/null \
+        || xrandr --output "$out" --auto --primary 2>/dev/null \
+        || true
+    fi
     xrandr --output "$out" --set audio on 2>/dev/null || true
   done
   if ! xrandr 2>/dev/null | grep -qE '\*.*1080|\*'; then
@@ -371,7 +374,10 @@ done
 [[ -n "${XAUTHORITY:-}" && -s "${XAUTHORITY}" ]] || unset XAUTHORITY
 
 picture_bad() {
+  # Never trigger unblank or 720p↔1080p mode bounce before desktop is up
+  [[ -f /run/ps4-boot-success ]] || return 1
   pgrep -x Xorg >/dev/null 2>&1 || return 1
+  pgrep -x jwm >/dev/null 2>&1 || return 1
   if timeout 3 xset q 2>/dev/null | grep -q 'Monitor is Off'; then
     return 0
   fi
