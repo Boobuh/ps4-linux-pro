@@ -33,7 +33,9 @@ export PATH="/Users/Shared/dev/ps4-linux-pro/tools/bin:$HOME/.local/bin:$PATH"
 | Domain | Seeds |
 |--------|--------|
 | Boot logs / printk / hush / splash | `hush`, `ps4-init-splash`, `ps4-boot-log`, `printk`, `ps4-boot-display` |
-| Arch.img grow / e2fsck | `grow_log`, `ps4-e2fsck-arch`, `ps4-arch-grow` |
+| **Anim boot WORKS/BREAKS (2026-12-19)** | Read `docs/PS4-BOOT-ANIM-SNAPSHOT-2026-12-19.md`; seeds: `ps4_boot_splash_t0_ensure`, `ps4-fbstatus`, `paint_status`, `ps4_blog_emit`, `e2fsck_probe_fs` — memory: `graphify-out/memory/boot-anim-2026-12-19.md` |
+| Arch.img grow / e2fsck | `grow_log`, `ps4-e2fsck-arch`, `ps4-arch-grow`, `e2fsck_decide`, `ps4-arch-e2fsck-force` |
+| Desktop boot polish / ensure race | `ps4_desktop_polish_active`, `ps4-desktop-polish`, `desktop-ensure`, `x-input-watchdog` |
 | Tray / jwm / Start / clock | `ps4-tray-order-lock`, `ps4-tray-clock`, `jwmrc`, `TrayButton` |
 | Desktop icons / pcmanfm | `ps4-desktop-icon-snap`, `pcmanfm --desktop`, `desktop-items` |
 | Net failsafe / dual-net | `ps4-net-failsafe`, `NetworkManager`, `heal` |

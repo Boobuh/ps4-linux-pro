@@ -7,6 +7,8 @@
 
 Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/ps4-linux-baikal/overlays/PS4-BOOT-ORDER`.
 
+**2026-12-19 session snapshot (works / breaks / how anim boot works):** [`PS4-BOOT-ANIM-SNAPSHOT-2026-12-19.md`](PS4-BOOT-ANIM-SNAPSHOT-2026-12-19.md).
+
 ---
 
 ## WORKS (keep forever)
@@ -66,6 +68,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Input watchdog no boot-reboot deadlock | 2026-12-18: Fixed self-deadlock (`ps4-desktop-ensure` held lock → called `ps4-x-input-watchdog check` → called `desktop-ensure` recursively → flock skip → `systemctl reboot` mid-boot at 12:25:25). `x_responsive()` now tries `env -u XAUTHORITY` first + 4s timeout; `desktop-ensure` kills Wine inline (no recursive watchdog call); watchdog only reboots after boot (`uptime>=300`, prep/polish finished, real `rc=124` hang or `amdgpu_job_timedout`); `stop_getty`/`loginctl` bounded with `timeout 2` |
 | Boot polish vs ensure grace (deployed) | 2026-12-19 FTP sync: `/run/ps4-desktop-polish-active` + `ps4_desktop_polish_active()` — `desktop-ensure` timer starts **after** polish; ensure/watchdog defer X probe/kill while polish runs (fixes 01:21 boot freeze: ensure timer + sync ensure + xset under load). **Await Boot proof on TV/SSH.** |
 | Anim boot + e2fsck before mount | 2026-12-19 user: anim mostly consistent; one boot showed `ps4-init-splash.sh fail` + Ctrl+Alt+Del (cannot mount root). FTP tail: `e2fsck_probe_fs: not found` (ash grow path) + `loop0` mount **I/O error**. Fix: define `e2fsck_probe_fs` before grow; init retries on `probe_fs`/`splash` not-found. Re-sync + Boot; if mount I/O persists → journal/full e2fsck on next good init path. |
+| Anim status timer on spinner | 2026-12-19: `(Ns)` under spinner used 30s buckets + t0 at animate start → stale/wrong time and text vanishing during slow strip rebuild. Fix: `ps4_boot_splash_t0_ensure` at Welcome; elapsed refresh every 1s (`.1f`); faster strip recovery. FTP `ps4-arch-e2fsck-force` armed after mount I/O (`a6f73f8`). |
 | Clock font customizable | Default **SF Pro Text Regular 17** (Apple SFNS); `~/.config/ps4/tray-clock.conf` + `ps4-tray-clock-font.sh set/list` — live poll ~2s (2026-12-18 Lightshot) |
 | Fast desktop-prep (stamp-skip) | `ps4-boot-opt.sh` + `run_once` enables; early X/jwm launch; `ntpdate` **masked**, `NetworkManager-wait-online` **disabled**; stamps under `/ps4hdd/system/boot/ps4-enable-stamps/` (2026-12-16) |
 | Wine runners on disk | `~/Games/runners/wine-11.23-staging-amd64` + Wine-GE tree present (install path for Windows apps) |

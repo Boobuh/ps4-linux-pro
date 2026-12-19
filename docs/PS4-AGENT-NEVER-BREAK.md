@@ -115,6 +115,10 @@ If initramfs reaches `switch_root` and HDMI dies after:
 
 Rule: **`.cursor/rules/ps4-agent-connectivity.mdc`**.
 
+## Boot animation session snapshot (2026-12-19)
+
+What works / breaks / how anim init works (mount I/O, status timer, e2fsck, polish grace): **`docs/PS4-BOOT-ANIM-SNAPSHOT-2026-12-19.md`**. Graphify memory: **`graphify-out/memory/boot-anim-2026-12-19.md`**.
+
 ## Agent live SSH (2026-12-19)
 
 Stacked SSH heals, `pkill` jwm/X/pcmanfm, and screenshot grabs under high load **wedged the console** (SSH dead, load ~30). That was **agent recklessness**.
