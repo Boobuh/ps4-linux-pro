@@ -276,17 +276,18 @@ bool LinuxBootConfig::WriteLaunchIntent(const char *intent) const {
   if (line.back() != '\n') {
     line += "\n";
   }
-  bool ok = Utility::WriteTextFile("/data/linux/boot/ps4-linux-launch-intent.txt", line);
-  ok = Utility::WriteTextFile("/user/system/boot/ps4-linux-launch-intent.txt", line) || ok;
-  ok = Utility::WriteTextFile("/user/home/ps4-linux-launch-intent.txt", line) || ok;
-  ok = Utility::WriteTextFile("/data/pkg/ps4-linux-launch-intent.txt", line) || ok;
+  // Init reads /data first. Require that write so a stale "install" stamp cannot survive Boot.
+  const bool dataOk = Utility::WriteTextFile("/data/linux/boot/ps4-linux-launch-intent.txt", line);
+  (void)Utility::WriteTextFile("/user/system/boot/ps4-linux-launch-intent.txt", line);
+  (void)Utility::WriteTextFile("/user/home/ps4-linux-launch-intent.txt", line);
+  (void)Utility::WriteTextFile("/data/pkg/ps4-linux-launch-intent.txt", line);
   (void)WriteDistroMarkers();
-  if (!ok) {
-    APP_LOG_WARN("WriteLaunchIntent: could not write ps4-linux-launch-intent.txt");
+  if (!dataOk) {
+    APP_LOG_WARN("WriteLaunchIntent: /data intent write failed");
   } else {
     APP_LOG_INFO("WriteLaunchIntent=%s (FULL perms)", intent);
   }
-  return ok;
+  return dataOk;
 }
 
 bool LinuxBootConfig::WriteBootFiles() const {

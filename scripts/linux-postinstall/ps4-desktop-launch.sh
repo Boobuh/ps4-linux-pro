@@ -14,6 +14,19 @@
 [[ "$(id -u)" -eq 0 ]] || exec /usr/bin/sudo -n /bin/bash "$0" "$@"
 umask 000
 HDD=/ps4hdd/system/boot
+ps4_mark_health_success() {
+  local _p
+  for _p in /usr/local/lib/ps4-boot-paths.sh /usr/local/sbin/ps4-boot-paths.sh /bin/ps4-boot-paths.sh "$HDD/ps4-boot-paths.sh"; do
+    [ -f "$_p" ] && . "$_p" && break
+  done
+  if command -v ps4_health_set >/dev/null 2>&1; then
+    ps4_health_set SUCCESS
+    return 0
+  fi
+  [ -d "$HDD" ] && printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
+  [ -d /ps4hdd/data/linux/boot ] && printf 'SUCCESS\n' >/ps4hdd/data/linux/boot/ps4-boot-health 2>/dev/null || true
+  [ -d /data/linux/boot ] && printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
+}
 # Unified boot SoT (ps4-desktop-start.log → symlink)
 LOG=$HDD/ps4-boot.log
 U=psxita
@@ -405,8 +418,7 @@ if [ -n "$_have_x" ] \
   start_session_helpers
   play_desktop_boot_sound_once
   step "already have X+WM — SUCCESS (seat + session helpers)"
-  printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
-  printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
+  ps4_mark_health_success
   # Sticky last-good/prev — failsafe must not RESTORE next Boot when /run prev is lost
   for _d in "$HDD" /data/linux/boot /var/lib/ps4-linux-boot /run; do
     mkdir -p "$_d" 2>/dev/null || true
@@ -652,8 +664,7 @@ for _i in 1 2 3 4 5 6 7 8 9 10; do
     start_language_tray_now
     start_session_helpers
     play_desktop_boot_sound_once
-    printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
-    printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
+    ps4_mark_health_success
     for _d in "$HDD" /data/linux/boot /var/lib/ps4-linux-boot /run; do
       mkdir -p "$_d" 2>/dev/null || true
       printf 'SUCCESS\n' >"$_d/ps4-last-good-health" 2>/dev/null || true
@@ -682,8 +693,7 @@ if [ "$WM" = mate-session ] && [ -x /usr/bin/jwm ]; then
       start_language_tray_now
       start_session_helpers
       play_desktop_boot_sound_once
-      printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
-      printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
+      ps4_mark_health_success
       for _d in "$HDD" /data/linux/boot /var/lib/ps4-linux-boot /run; do
         mkdir -p "$_d" 2>/dev/null || true
         printf 'SUCCESS\n' >"$_d/ps4-last-good-health" 2>/dev/null || true

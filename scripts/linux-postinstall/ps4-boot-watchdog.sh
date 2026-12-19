@@ -115,15 +115,19 @@ else
 fi
 
 health_failed() {
-	if command -v ps4_write >/dev/null 2>&1; then
+	if command -v ps4_health_set >/dev/null 2>&1; then
+		ps4_health_set FAILED
+	elif command -v ps4_write >/dev/null 2>&1; then
 		ps4_write "$HEALTH" "FAILED"
-		ps4_write "$DATA_HEALTH" "FAILED"
+		[ -d /ps4hdd/data/linux/boot ] && ps4_write /ps4hdd/data/linux/boot/ps4-boot-health "FAILED"
+		[ -d /data/linux ] && ps4_write "$DATA_HEALTH" "FAILED"
 		ps4_write /ps4hdd/system/boot/ps4-NEED_REPAIR "initramfs watchdog timeout $(date 2>/dev/null)"
 		ps4_write /ps4hdd/system/boot/ps4-arch-e2fsck-force "watchdog-timeout"
 		ps4_write /data/linux/boot/ps4-arch-e2fsck-force "watchdog-timeout"
 	else
-		printf 'FAILED\n' >"$HEALTH" 2>/dev/null || true
-		printf 'FAILED\n' >"$DATA_HEALTH" 2>/dev/null || true
+		[ -d /ps4hdd/system/boot ] && printf 'FAILED\n' >"$HEALTH" 2>/dev/null || true
+		[ -d /ps4hdd/data/linux/boot ] && printf 'FAILED\n' >/ps4hdd/data/linux/boot/ps4-boot-health 2>/dev/null || true
+		[ -d /data/linux/boot ] && printf 'FAILED\n' >"$DATA_HEALTH" 2>/dev/null || true
 		echo "initramfs watchdog timeout $(date 2>/dev/null)" >/ps4hdd/system/boot/ps4-NEED_REPAIR 2>/dev/null || true
 		printf 'watchdog-timeout\n' >/ps4hdd/system/boot/ps4-arch-e2fsck-force 2>/dev/null || true
 		printf 'watchdog-timeout\n' >/data/linux/boot/ps4-arch-e2fsck-force 2>/dev/null || true
@@ -153,12 +157,16 @@ if [ "$EARLY" != "1" ]; then
 	prev=$(cat "$HEALTH" 2>/dev/null | tr -d ' \n\r\t')
 	[ -n "$prev" ] || prev=$(cat "$DATA_HEALTH" 2>/dev/null | tr -d ' \n\r\t')
 	wlog "previous health=$prev"
-	if command -v ps4_write >/dev/null 2>&1; then
+	if command -v ps4_health_set >/dev/null 2>&1; then
+		ps4_health_set BOOTING
+	elif command -v ps4_write >/dev/null 2>&1; then
 		ps4_write "$HEALTH" "BOOTING"
-		ps4_write "$DATA_HEALTH" "BOOTING"
+		[ -d /ps4hdd/data/linux/boot ] && ps4_write /ps4hdd/data/linux/boot/ps4-boot-health "BOOTING"
+		[ -d /data/linux ] && ps4_write "$DATA_HEALTH" "BOOTING"
 	else
-		printf 'BOOTING\n' >"$HEALTH" 2>/dev/null || true
-		printf 'BOOTING\n' >"$DATA_HEALTH" 2>/dev/null || true
+		[ -d /ps4hdd/system/boot ] && printf 'BOOTING\n' >"$HEALTH" 2>/dev/null || true
+		[ -d /ps4hdd/data/linux/boot ] && printf 'BOOTING\n' >/ps4hdd/data/linux/boot/ps4-boot-health 2>/dev/null || true
+		[ -d /data/linux/boot ] && printf 'BOOTING\n' >"$DATA_HEALTH" 2>/dev/null || true
 	fi
 fi
 

@@ -52,6 +52,18 @@ ps4_write "$ROOT/run/health" "BOOTING"
 ps4_write "$ROOT/run/health" "SUCCESS"
 grep -qx 'SUCCESS' "$ROOT/run/health" || { echo "FAIL: atomic write"; exit 1; }
 
+# Parent that cannot become a directory must not redirect (HDMI "can't create").
+echo blocked >"$ROOT/not-a-dir"
+miss_err=$(ps4_write "$ROOT/not-a-dir/ps4-boot-health" "BOOTING" 2>&1 || true)
+[[ -z "$miss_err" ]] || { echo "FAIL: blocked parent printed: $miss_err"; exit 1; }
+[[ ! -e "$ROOT/not-a-dir/ps4-boot-health" ]] || { echo "FAIL: wrote through blocked parent"; exit 1; }
+
+# Stuck unwritable stamp must be replaced, not left as the old value.
+echo "OLD" >"$ROOT/run/stuck-health"
+chmod 444 "$ROOT/run/stuck-health"
+ps4_write "$ROOT/run/stuck-health" "BOOTING"
+grep -qx 'BOOTING' "$ROOT/run/stuck-health" || { echo "FAIL: stuck health not replaced"; exit 1; }
+
 export PS4_LOCK_DIR="$ROOT/run"
 ps4_ensure_dir "$PS4_LOCK_DIR"
 ps4_lock_acquire testrace 5 || { echo "FAIL: lock acquire"; exit 1; }

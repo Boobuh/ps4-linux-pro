@@ -47,8 +47,15 @@ hard_reboot_orbis() {
   [ -e "$HDD" ] || mkdir -p "$HDD" 2>/dev/null || true
   [ -e /var/lib/ps4-linux-boot ] || mkdir -p /var/lib/ps4-linux-boot 2>/dev/null || true
   [ -e /run/ps4-linux-boot ] || mkdir -p /run/ps4-linux-boot 2>/dev/null || true
-  printf 'FAILED\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
-  printf 'FAILED\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
+  # shellcheck disable=SC1091
+  . /usr/local/lib/ps4-boot-paths.sh 2>/dev/null || true
+  if command -v ps4_health_set >/dev/null 2>&1; then
+    ps4_health_set FAILED
+  else
+    [ -d "$HDD" ] && printf 'FAILED\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
+    [ -d /ps4hdd/data/linux/boot ] && printf 'FAILED\n' >/ps4hdd/data/linux/boot/ps4-boot-health 2>/dev/null || true
+    [ -d /data/linux/boot ] && printf 'FAILED\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
+  fi
   printf 'watchdog-timeout\n' >"$HDD/ps4-arch-e2fsck-force" 2>/dev/null || true
   printf 'watchdog-timeout\n' >/data/linux/boot/ps4-arch-e2fsck-force 2>/dev/null || true
   echo "watchdog timeout $(date -Is 2>/dev/null || date)" >/var/lib/ps4-linux-boot/NEED_REPAIR

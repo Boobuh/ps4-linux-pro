@@ -23,7 +23,9 @@ else
 	ps4_ensure_parent() { _f=$1; _dir=${_f%/*}; [ -n "$_dir" ] && [ "$_dir" != "$_f" ] && ps4_ensure_dir "$_dir"; }
 	ps4_ensure_file() { _path=$1; [ -e "$_path" ] && return 0; ps4_ensure_parent "$_path"; [ -e "$_path" ] && return 0; : >>"$_path" 2>/dev/null || true; chmod a+rw "$_path" 2>/dev/null || true; }
 	ps4_ensure_node() { _path=$1; [ -e "$_path" ] && return 0; ps4_ensure_parent "$_path"; [ -e "$_path" ] && return 0; mknod -m "${5:-666}" "$_path" "$2" "$3" "$4" 2>/dev/null || true; }
-	ps4_write() { _path=$1; shift; ps4_ensure_parent "$_path"; printf '%s\n' "$*" >"$_path" 2>/dev/null || true; chmod a+rw "$_path" 2>/dev/null || true; }
+	ps4_parent_ready() { _pd=${1%/*}; [ -n "$_pd" ] && [ "$_pd" != "$1" ] && [ -d "$_pd" ]; }
+	ps4_write() { _path=$1; shift; [ -d "$_path" ] && return 0; ps4_ensure_parent "$_path"; ps4_parent_ready "$_path" || return 0; if [ -f "$_path" ] && [ -w "$_path" ]; then printf '%s\n' "$*" >"$_path" 2>/dev/null || true; fi; if [ -f "$_path" ]; then _got=$(cat "$_path" 2>/dev/null | tr -d '\r'); [ "$_got" = "$*" ] && { chmod a+rw "$_path" 2>/dev/null || true; return 0; }; fi; rm -f "$_path" 2>/dev/null || true; [ -e "$_path" ] && return 0; printf '%s\n' "$*" >"$_path" 2>/dev/null || true; chmod a+rw "$_path" 2>/dev/null || true; }
+	ps4_health_set() { _st=$1; [ -n "$_st" ] || return 0; if [ -d /ps4hdd/system ] || [ -d /ps4hdd/home ]; then ps4_ensure_dir /ps4hdd/system/boot; ps4_write /ps4hdd/system/boot/ps4-boot-health "$_st"; fi; if [ -d /ps4hdd/data ]; then ps4_ensure_dir /ps4hdd/data/linux/boot; ps4_write /ps4hdd/data/linux/boot/ps4-boot-health "$_st"; fi; if [ -d /data/linux ]; then ps4_ensure_dir /data/linux/boot; ps4_write /data/linux/boot/ps4-boot-health "$_st"; fi; }
 	ps4_append() { _path=$1; shift; ps4_ensure_parent "$_path"; printf '%s\n' "$*" >>"$_path" 2>/dev/null || true; chmod a+rw "$_path" 2>/dev/null || true; }
 	ps4_filesize() { _f=$1; [ -n "$_f" ] && [ -f "$_f" ] || { echo 0; return 0; }; _s=$(wc -c "$_f" 2>/dev/null | tr -s ' \t' ' '); _s=${_s# }; echo "${_s%% *}"; }
 	ps4_chmod_existing() { _mode=$1; shift; for _p in "$@"; do [ -e "$_p" ] && chmod "$_mode" "$_p" 2>/dev/null || true; done; }
@@ -34,7 +36,9 @@ else
 	}
 fi
 # Lightweight — do NOT remount proc/sys/dev (already up); do NOT cp 6MB initramfs.
-ps4_ensure_dir /ps4hdd/system/boot /data/linux/boot /run /tmp
+ps4_ensure_dir /ps4hdd/system/boot /run /tmp
+[ -d /ps4hdd/data ] && ps4_ensure_dir /ps4hdd/data/linux/boot
+[ -d /data/linux ] && ps4_ensure_dir /data/linux/boot
 HEALTH=/ps4hdd/system/boot/ps4-boot-health
 LIVE=/ps4hdd/system/boot/initramfs.cpio.gz
 [ -s /data/linux/boot/initramfs.cpio.gz ] && LIVE=/data/linux/boot/initramfs.cpio.gz
@@ -42,19 +46,26 @@ LOOP_COUNT_FILE=/ps4hdd/system/boot/ps4-boot-loop-count
 LOOP_COUNT_DATA=/data/linux/boot/ps4-boot-loop-count
 MAX_BOOT_LOOPS=3
 PREV_HEALTH=$(cat "$HEALTH" 2>/dev/null | tr -d ' \n\r\t')
+[ -n "$PREV_HEALTH" ] || PREV_HEALTH=$(cat /ps4hdd/data/linux/boot/ps4-boot-health 2>/dev/null | tr -d ' \n\r\t')
 [ -n "$PREV_HEALTH" ] || PREV_HEALTH=$(cat /data/linux/boot/ps4-boot-health 2>/dev/null | tr -d ' \n\r\t')
 # Save BEFORE health_set BOOTING. e2fsck must not treat this boot's BOOTING as a failed previous boot.
 export PREV_HEALTH
 ps4_write /run/ps4-prev-boot-health "$PREV_HEALTH"
 ps4_write /ps4hdd/system/boot/ps4-prev-boot-health "$PREV_HEALTH"
-ps4_write /data/linux/boot/ps4-prev-boot-health "$PREV_HEALTH"
+[ -d /ps4hdd/data/linux/boot ] && ps4_write /ps4hdd/data/linux/boot/ps4-prev-boot-health "$PREV_HEALTH"
+[ -d /data/linux/boot ] && ps4_write /data/linux/boot/ps4-prev-boot-health "$PREV_HEALTH"
 LKG=""
 [ -s /ps4hdd/system/boot/initramfs.cpio.gz.known-good ] && LKG=/ps4hdd/system/boot/initramfs.cpio.gz.known-good
 [ -z "$LKG" ] && [ -s /data/linux/boot/initramfs.cpio.gz.known-good ] && LKG=/data/linux/boot/initramfs.cpio.gz.known-good
 health_set() {
-	ps4_ensure_dir /ps4hdd/system/boot /data/linux/boot
+	if command -v ps4_health_set >/dev/null 2>&1; then
+		ps4_health_set "$1"
+		return 0
+	fi
+	ps4_ensure_dir /ps4hdd/system/boot
 	ps4_write "$HEALTH" "$1"
-	ps4_write /data/linux/boot/ps4-boot-health "$1"
+	[ -d /ps4hdd/data ] && ps4_ensure_dir /ps4hdd/data/linux/boot && ps4_write /ps4hdd/data/linux/boot/ps4-boot-health "$1"
+	[ -d /data/linux ] && ps4_ensure_dir /data/linux/boot && ps4_write /data/linux/boot/ps4-boot-health "$1"
 }
 ps4_status() {
 	ps4_ensure_dir /run
@@ -225,7 +236,22 @@ if [ ! -f "$PS4_ROOT_IMG" ]; then
 fi
 # File exists but is not an ext root (aborted allocate / zeros) — resume installer.
 # Do not e2fsck/grow/mount: that paints STOPPED I/O and never repairs zeros.
-if command -v ps4_slot_image_usable >/dev/null 2>&1; then
+# Unreadable superblock must STOP. Treating a read failure as zeros can mkfs a real root.
+if command -v ps4_slot_image_magic_state >/dev/null 2>&1; then
+	_mst=$(ps4_slot_image_magic_state "$PS4_ROOT_IMG")
+	case "$_mst" in
+	ext) ;;
+	none|missing)
+		ps4_start_installer "root image unfinished (no ext superblock) — resume installer"
+		;;
+	*)
+		ps4_blog "FAIL: cannot read ${PS4_ROOT_IMG} superblock (state=${_mst}) — STOPPED"
+		[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fail "cannot read root image — STOPPED"
+		while true; do sleep 60; done
+		;;
+	esac
+	unset _mst
+elif command -v ps4_slot_image_usable >/dev/null 2>&1; then
 	if ! ps4_slot_image_usable "$PS4_ROOT_IMG"; then
 		ps4_start_installer "root image unfinished (no ext superblock) — resume installer"
 	fi
@@ -711,8 +737,7 @@ SPL
 			/newroot/etc/systemd/system/multi-user.target.wants/ps4-boot-splash.service 2>/dev/null || true
 	fi
 	# Health marker only — NEVER chroot failsafe repair here
-	printf 'BOOTING\n' >/ps4hdd/system/boot/ps4-boot-health 2>/dev/null || true
-	printf 'BOOTING\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
+	health_set BOOTING
 	_he "=== minimal heal done ==="
 	} >>"$HEAL_LOG" 2>&1
 	ps4_blog "heal done"

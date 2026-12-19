@@ -547,9 +547,10 @@ final class InstallHddOverlayTests: XCTestCase {
         XCTAssertTrue(text.contains("/ps4hdd/home/Arch.img"))
         XCTAssertTrue(text.contains("install-HDD.sh"))
         XCTAssertTrue(text.contains("ps4_slot_image_usable"))
+        XCTAssertTrue(text.contains("ps4_slot_image_magic_state"))
         XCTAssertTrue(text.contains("root image unfinished"))
+        XCTAssertTrue(text.contains("cannot read root image"))
         XCTAssertTrue(text.contains("ps4_start_installer"))
-        XCTAssertTrue(text.contains("ps4_slot_image_usable"))
     }
 }
 

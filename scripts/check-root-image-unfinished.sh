@@ -21,12 +21,16 @@ need() {
 }
 
 need "$SLOT" 'ps4_slot_image_has_ext_magic' "slot helper must probe ext magic"
+need "$SLOT" 'ps4_slot_image_magic_state' "slot helper must distinguish unreadable from zeros"
 need "$SLOT" 'ps4_slot_image_usable' "slot helper must require usable image"
 need "$SLOT_SOT" 'ps4_slot_image_has_ext_magic' "SoT slot helper must probe ext magic"
+need "$SLOT_SOT" 'ps4_slot_image_magic_state' "SoT slot helper must distinguish unreadable from zeros"
 need "$SNIP" 'ps4_start_installer' "init must share one installer entry (watchdog + stamp)"
 need "$SNIP" 'root image unfinished' "init must resume installer when image has no superblock"
+need "$SNIP" 'cannot read root image' "init must STOP on unreadable superblock instead of mkfs"
 need "$SNIP" 'ps4_watchdog_start_postufs 7200' "installer path must re-arm a long watchdog"
-need "$INST" 'INSTALL_HDD_SCRIPT_REV=12' "install-HDD rev must be 12"
+need "$INST" 'INSTALL_HDD_SCRIPT_REV=13' "install-HDD rev must be 13"
+need "$INST" 'REFUSE mkfs' "install-HDD must refuse mkfs on ext or unreadable image"
 need "$INST" 'resume unfinished' "install-HDD must resume zeros image"
 need "$INST" 'skip allocate' "install-HDD must not re-dd a sized unfinished image"
 need "$INST" 'ps4-install-active' "install-HDD must stamp long watchdog"
@@ -58,8 +62,36 @@ fi
 SYNC="$REPO/tools/ps4-linux-sync.swift"
 need "$SYNC" 'installGBExplicit' "sync must not stomp console size unless --install-gb"
 need "$SYNC" 'ps4-arch-size-gb' "sync must mirror size SoT with install-gb"
-need "$SYNC" 'try "12' "sync initramfs stamp must be rev 12"
+need "$SYNC" 'try "13' "sync initramfs stamp must be rev 13"
 need "$SYNC" 'applyResolvedInstallGB' "sync must resolve install-gb from console SoT"
+
+LAUNCH="$REPO/ps4-linux-launcher-app/linux-loader/src/LinuxLoaderView.cpp"
+need "$LAUNCH" 'launch intent write failed — refusing kexec' "Boot must abort if intent stamp write fails"
+
+# Functional probe: zeros are unfinished; ext magic is usable; a short read is not zeros.
+# shellcheck disable=SC1091
+. "$SLOT_SOT"
+_td=$(mktemp -d)
+dd if=/dev/zero of="$_td/zeros.img" bs=1024 count=2 >/dev/null 2>&1
+_zst=$(ps4_slot_image_magic_state "$_td/zeros.img")
+if [[ "$_zst" != "none" ]]; then
+  echo "FAIL: zeros image magic state=$_zst expected none"
+  fail=1
+fi
+dd if=/dev/zero of="$_td/ext.img" bs=1024 count=2 >/dev/null 2>&1
+printf '\123\357' | dd of="$_td/ext.img" bs=1 seek=1080 conv=notrunc >/dev/null 2>&1
+_est=$(ps4_slot_image_magic_state "$_td/ext.img")
+if [[ "$_est" != "ext" ]]; then
+  echo "FAIL: ext image magic state=$_est expected ext"
+  fail=1
+fi
+dd if=/dev/zero of="$_td/short.img" bs=512 count=1 >/dev/null 2>&1
+_sst=$(ps4_slot_image_magic_state "$_td/short.img")
+if [[ "$_sst" != "unreadable" ]]; then
+  echo "FAIL: short image magic state=$_sst expected unreadable"
+  fail=1
+fi
+rm -rf "$_td"
 
 if [[ "$fail" -ne 0 ]]; then
   echo "FAIL — unfinished root-image guardrails incomplete"

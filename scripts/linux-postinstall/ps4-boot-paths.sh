@@ -171,20 +171,90 @@ ps4_kill_pidfile() {
 ps4_fb_lock() { ps4_lock_acquire fb 80; }
 ps4_fb_unlock() { ps4_lock_release fb; }
 
-# Atomic replace write (no torn health/status files under concurrent writers).
+# Parent directory must exist BEFORE any redirect. ash prints
+# "can't create …" on HDMI even when the redirect has 2>/dev/null.
+ps4_parent_ready() {
+	_pd=${1%/*}
+	[ -n "$_pd" ] && [ "$_pd" != "$1" ] || return 1
+	[ -d "$_pd" ] && return 0
+	return 1
+}
+
+# True when the file now holds exactly this payload (plus the newline we wrote).
+ps4_write_matches() {
+	_path=$1
+	shift
+	[ -f "$_path" ] || return 1
+	_got=$(cat "$_path" 2>/dev/null | tr -d '\r')
+	[ "$_got" = "$*" ] && return 0
+	return 1
+}
+
+# Write a small stamp. Prefer in-place overwrite of an existing file:
+# dirty UFS often cannot allocate a new inode (tmp), and a stuck node
+# makes the next Boot logs paint "can't create …/ps4-boot-health".
+# NEVER redirect unless the parent directory is already there.
 ps4_write() {
 	_path=$1
 	shift
+	[ -n "$_path" ] || return 0
+	# A directory with this name cannot be a stamp file.
+	[ -d "$_path" ] && return 0
 	ps4_ensure_parent "$_path"
-	_tmp="${_path}.tmp.$$"
-	printf '%s\n' "$*" >"$_tmp" 2>/dev/null || { rm -f "$_tmp" 2>/dev/null; return 0; }
-	chmod a+rw "$_tmp" 2>/dev/null || true
-	mv -f "$_tmp" "$_path" 2>/dev/null || {
-		# Fallback non-atomic
+	ps4_parent_ready "$_path" || return 0
+
+	if [ -f "$_path" ] && [ -w "$_path" ]; then
 		printf '%s\n' "$*" >"$_path" 2>/dev/null || true
-		rm -f "$_tmp" 2>/dev/null || true
-	}
+		chmod a+rw "$_path" 2>/dev/null || true
+		ps4_write_matches "$_path" "$*" && return 0
+	fi
+
+	# Stuck or unwritable node: unlink, then create again.
+	if [ -e "$_path" ] || [ -L "$_path" ]; then
+		rm -f "$_path" 2>/dev/null || true
+	fi
+	[ -e "$_path" ] && return 0
+	_dir=${_path%/*}
+	[ -w "$_dir" ] || return 0
+
+	_tmp="${_path}.tmp.$$"
+	if [ ! -e "$_tmp" ] && [ -w "$_dir" ]; then
+		printf '%s\n' "$*" >"$_tmp" 2>/dev/null || true
+	fi
+	if [ -f "$_tmp" ]; then
+		chmod a+rw "$_tmp" 2>/dev/null || true
+		mv -f "$_tmp" "$_path" 2>/dev/null || {
+			rm -f "$_tmp" 2>/dev/null || true
+		}
+	fi
+	if ! ps4_write_matches "$_path" "$*"; then
+		# Last try: create the stamp directly (no new tmp inode).
+		[ -e "$_path" ] || printf '%s\n' "$*" >"$_path" 2>/dev/null || true
+	fi
 	chmod a+rw "$_path" 2>/dev/null || true
+	return 0
+}
+
+# Durable boot health. Linux sees GoldHEN /data as /ps4hdd/data — never
+# mkdir /data on the initramfs ramdisk just to hold a health stamp.
+ps4_health_set() {
+	_st=$1
+	[ -n "$_st" ] || return 0
+	if [ -d /ps4hdd/system ] || [ -d /ps4hdd/home ] || mountpoint -q /ps4hdd 2>/dev/null; then
+		ps4_ensure_dir /ps4hdd/system/boot
+		ps4_write /ps4hdd/system/boot/ps4-boot-health "$_st"
+	fi
+	if [ -d /ps4hdd/data ]; then
+		ps4_ensure_dir /ps4hdd/data/linux/boot
+		ps4_write /ps4hdd/data/linux/boot/ps4-boot-health "$_st"
+	fi
+	if [ -d /data/linux ]; then
+		ps4_ensure_dir /data/linux/boot
+		ps4_write /data/linux/boot/ps4-boot-health "$_st"
+	fi
+	if [ -d /user/system/boot ]; then
+		ps4_write /user/system/boot/ps4-boot-health "$_st"
+	fi
 	return 0
 }
 

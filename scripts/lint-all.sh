@@ -36,6 +36,7 @@ for c in \
   check-boot-races.sh \
   check-boot-watchdog-handoff.sh \
   check-boot-log-sot.sh \
+  check-boot-health-write.sh \
   check-logger-only.sh \
   check-failsafe-warn-never-fail-banner.sh \
   check-initramfs-no-sys-spam.sh \

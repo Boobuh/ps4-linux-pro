@@ -460,15 +460,15 @@
     "semantic_hash": "b8a6ec9bcafaf32dd5a3c30c9e22cfe2"
   },
   "ps4-linux-launcher-app/linux-loader/src/LinuxBootConfig.cpp": {
-    "mtime": 1797598017.1950114,
-    "seen": 1797598240.456304,
-    "ast_hash": "9eb5b01160fb9a2f1e4873608a6c8582",
+    "mtime": 1797646698.7667913,
+    "seen": 1797646792.882423,
+    "ast_hash": "cb6ac70ee9215cad22de68d773d633b6",
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/linux-loader/src/LinuxBootConfigLite.cpp": {
-    "mtime": 1797598019.6038015,
-    "seen": 1797598240.4563048,
-    "ast_hash": "b1e57f735eb20ae82ae1a2ae1f6f4eeb",
+    "mtime": 1797646702.1507008,
+    "seen": 1797646792.882424,
+    "ast_hash": "aaf3d9d547fdcd59a32f7ebc0e203337",
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/linux-loader/src/LinuxBootStackCheck.cpp": {
@@ -484,9 +484,9 @@
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/linux-loader/src/LinuxLoaderView.cpp": {
-    "mtime": 1797645723.1609404,
-    "seen": 1797645746.540401,
-    "ast_hash": "d038d67a4c905b0c1edaf0a5e5f656bc",
+    "mtime": 1797646702.2633832,
+    "seen": 1797646792.882427,
+    "ast_hash": "2769a7ee9229b4bd5247f1697690ccc9",
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/linux-loader/src/PayloadsView.cpp": {
@@ -694,9 +694,9 @@
     "semantic_hash": "f5a709c9872c6e36400588c5f0dc600f"
   },
   "scripts/lint-all.sh": {
-    "mtime": 1797643517.9690037,
-    "seen": 1797643535.880438,
-    "ast_hash": "e07c38050b4dd22df5352275a695c3fd",
+    "mtime": 1797647190.5872781,
+    "seen": 1797647283.0733519,
+    "ast_hash": "f2330c5ad9b8e1fd445232ffe2108ff1",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/apply-pending-after-freeze-ps4.sh": {
@@ -1072,9 +1072,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-boot-failsafe.sh": {
-    "mtime": 1797581401.3128698,
-    "seen": 1797581468.640662,
-    "ast_hash": "464abc8ac2c6e3ea382f125e68a64394",
+    "mtime": 1797647165.0741396,
+    "seen": 1797647283.073445,
+    "ast_hash": "1a78773c43da3b3bdd615c954a0f19d1",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-boot-log.sh": {
@@ -1084,9 +1084,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-boot-paths.sh": {
-    "mtime": 1797642810.568258,
-    "seen": 1797642963.010772,
-    "ast_hash": "e33686a172e1686cb261def2a0c07ccf",
+    "mtime": 1797647159.0991154,
+    "seen": 1797647283.073447,
+    "ast_hash": "9e1d0e239e4c033d6504d2b3b3e226bb",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-boot-splash.sh": {
@@ -1096,9 +1096,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-boot-watchdog-arch.sh": {
-    "mtime": 1797605792.6357458,
-    "seen": 1797639917.500714,
-    "ast_hash": "43391ee120a91ea0c57d099dbd381d4e",
+    "mtime": 1797647180.287603,
+    "seen": 1797647283.073449,
+    "ast_hash": "f2174bd01a6f2e8504fb62c9a862a523",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-boot-watchdog-initramfs.sh": {
@@ -1138,15 +1138,15 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-launch.sh": {
-    "mtime": 1797633596.126456,
-    "seen": 1797639917.5007281,
-    "ast_hash": "7d81349c5dc7d410a5df8fa3080122ff",
+    "mtime": 1797647240.2851253,
+    "seen": 1797647283.073463,
+    "ast_hash": "798e7fa42d7daea8bf16ae8a7b18cf87",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-mark-success.sh": {
-    "mtime": 1797581414.3797474,
-    "seen": 1797581468.640678,
-    "ast_hash": "41dc4df6252488852b2b1355f3f5298f",
+    "mtime": 1797647179.4028845,
+    "seen": 1797647283.0734642,
+    "ast_hash": "2f0dc1bd6c4ccb9eb7576ab74d863dda",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-pre.sh": {
@@ -1300,9 +1300,9 @@
     "semantic_hash": "79f46e98307ef4745139d4f5c876d745"
   },
   "scripts/linux-postinstall/ps4-linux-slot.sh": {
-    "mtime": 1797643867.365779,
-    "seen": 1797643911.857993,
-    "ast_hash": "bcc1d132e21b65be4f86ff7551e291d4",
+    "mtime": 1797646694.0417225,
+    "seen": 1797646792.8826292,
+    "ast_hash": "762358cf23a81564d7e63d3c091db43c",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-native-ubuntu-rootfs-build.sh": {
@@ -1612,9 +1612,9 @@
     "semantic_hash": "c4b4e9e7f6910e512abaf2560bda3623"
   },
   "scripts/test-boot-paths-ensure.sh": {
-    "mtime": 1797550257.8767102,
-    "seen": 1797550363.785224,
-    "ast_hash": "163ba256e2c0e4a0fe394a78e54aaeb0",
+    "mtime": 1797647215.5433035,
+    "seen": 1797647283.073568,
+    "ast_hash": "136c685487a58871ba575495797e62e5",
     "semantic_hash": ""
   },
   "scripts/test-failsafe-need-repair.sh": {
@@ -1660,9 +1660,9 @@
     "semantic_hash": "86da732691f06c04f21ebd10d6408a2a"
   },
   "tools/PS4LinuxTools/Sources/PS4LinuxCore/InstallHddScriptGuard.swift": {
-    "mtime": 1797643875.2901661,
-    "seen": 1797643911.858069,
-    "ast_hash": "ea366b6406c0e6f45f0ddf514daf61b4",
+    "mtime": 1797646702.9735315,
+    "seen": 1797646792.882706,
+    "ast_hash": "5da644fcb917692d20b44518596a18ae",
     "semantic_hash": ""
   },
   "tools/PS4LinuxTools/Sources/PS4LinuxCore/KexecLoaderBinLogic.swift": {
@@ -1858,9 +1858,9 @@
     "semantic_hash": "6383b12dadc4e33eaa264644579fdc8d"
   },
   "tools/ps4-linux-sync.swift": {
-    "mtime": 1797644041.377939,
-    "seen": 1797644053.5077388,
-    "ast_hash": "6c0dfa32fd7f690e85c3ff25f7b161d3",
+    "mtime": 1797647182.7379253,
+    "seen": 1797647283.0736341,
+    "ast_hash": "38116266ea2f6bf026721538e3499554",
     "semantic_hash": ""
   },
   "tools/ps4-linux-test.swift": {
@@ -1960,9 +1960,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-STATE.md": {
-    "mtime": 1797643896.9511254,
-    "seen": 1797643911.8581219,
-    "ast_hash": "c998fe50ba9542813e3f3d133e79b7be",
+    "mtime": 1797646788.8262303,
+    "seen": 1797646792.8827572,
+    "ast_hash": "27f9de06d14e31b72262e1458406c3f7",
     "semantic_hash": ""
   },
   "docs/PS4-HOMEBREW-LOADER-PATTERNS.md": {
@@ -2308,9 +2308,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-boot-watchdog.sh": {
-    "mtime": 1797643480.4424925,
-    "seen": 1797643535.880537,
-    "ast_hash": "51136858b42b7349aa8b19e2828297f6",
+    "mtime": 1797647175.7307453,
+    "seen": 1797647283.073451,
+    "ast_hash": "e751abf0ab9caeeaf23e90d4b006a3c1",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-arch-grow-online.sh": {
@@ -2980,15 +2980,15 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-ANIM-SNAPSHOT-2026-12-19.md": {
-    "mtime": 1797643898.399742,
-    "seen": 1797643911.8581178,
-    "ast_hash": "7faf499396b3a908ebd9a2cf1333fde4",
+    "mtime": 1797646789.9848225,
+    "seen": 1797646792.8827531,
+    "ast_hash": "74efe1d7e541dd2e91329099fd67e2a0",
     "semantic_hash": ""
   },
   "scripts/check-root-image-unfinished.sh": {
-    "mtime": 1797643894.129265,
-    "seen": 1797643911.857835,
-    "ast_hash": "5034041594d2e4c31a9ebfe44196db88",
+    "mtime": 1797646706.7431197,
+    "seen": 1797646792.882473,
+    "ast_hash": "62f130c5e6688dc69b290f51744de120",
     "semantic_hash": ""
   },
   "graphify-out/memory/boot-anim-2026-12-19.md": {
@@ -3019,6 +3019,12 @@
     "mtime": 1797644895.384745,
     "seen": 1797645040.6003342,
     "ast_hash": "09d4eb82d3ef0748e3c52f771e9ee112",
+    "semantic_hash": ""
+  },
+  "scripts/check-boot-health-write.sh": {
+    "mtime": 1797647190.3719735,
+    "seen": 1797647283.0733151,
+    "ast_hash": "35a15256000b51def83045063f51273e",
     "semantic_hash": ""
   }
 }

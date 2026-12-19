@@ -455,7 +455,7 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
     try FileManager.default.createDirectory(at: etcDir, withIntermediateDirectories: true)
     let revStamp = etcDir.appendingPathComponent("ps4-linux-install-hdd.rev")
     // Keep in sync with InstallHddScriptGuard.scriptRevision (PS4LinuxCore).
-    try "12\n".write(to: revStamp, atomically: true, encoding: .utf8)
+    try "13\n".write(to: revStamp, atomically: true, encoding: .utf8)
 
     let slotOverlay = cfg.assetRoot.appendingPathComponent("overlays/bin/ps4-linux-slot.sh")
     let slotDest = work.appendingPathComponent("bin/ps4-linux-slot.sh")
@@ -1556,9 +1556,16 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
         do {
             try ftpUpload(local: local, remotePath: path, host: cfg.host, port: cfg.port)
         } catch {
-            // GoldHEN often 550s /user/system/boot/ps4-boot-health; /data is the live slot.
+            // GoldHEN 550s a stuck /user health node. DELE then STOR recreates it
+            // (proven 2026-12-19: STOR 550 until DELE, then STOR OK).
             if path.hasPrefix("/user/") {
-                print("WARN: could not write \(path): \(error) — continuing (/data health is SoT)")
+                print("WARN: could not write \(path): \(error) — DELE then retry")
+                ftpDelete(path: path, host: cfg.host, port: cfg.port)
+                do {
+                    try ftpUpload(local: local, remotePath: path, host: cfg.host, port: cfg.port)
+                } catch {
+                    print("WARN: still could not write \(path): \(error) — continuing if /data health is SoT")
+                }
             } else {
                 throw error
             }
@@ -1738,12 +1745,22 @@ func assertBootSlotsMirrored(host: String, port: Int, initramfs: URL, bzImage: U
             bad.append("\(path): size \(got) != \(want)")
         }
     }
-    // health / loop must exist and not be empty
+    // health / loop must exist and not be empty.
+    // /data is the live SoT. A GoldHEN 550 on /user health must not fail the
+    // whole mirror check once /data health is present (2026-12-19).
+    let dataHealth = ftpRemoteSize(path: "/data/linux/boot/ps4-boot-health", host: host, port: port)
+    if dataHealth == nil {
+        bad.append("/data/linux/boot/ps4-boot-health: MISSING")
+    }
     for path in [
-        "/data/linux/boot/ps4-boot-health", "/user/system/boot/ps4-boot-health",
+        "/user/system/boot/ps4-boot-health",
         "/data/linux/boot/ps4-boot-loop-count", "/user/system/boot/ps4-boot-loop-count",
     ] {
         if ftpRemoteSize(path: path, host: host, port: port) == nil {
+            if path == "/user/system/boot/ps4-boot-health", dataHealth != nil {
+                print("WARN: \(path) MISSING after DELE retry — /data health is SoT")
+                continue
+            }
             bad.append("\(path): MISSING")
         }
     }

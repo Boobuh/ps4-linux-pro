@@ -14,8 +14,15 @@ HDD=/ps4hdd/system/boot
         continue
       fi
       touch /run/ps4-boot-success
-      printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
-      printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
+      # shellcheck disable=SC1091
+      . /usr/local/lib/ps4-boot-paths.sh 2>/dev/null || . /bin/ps4-boot-paths.sh 2>/dev/null || true
+      if command -v ps4_health_set >/dev/null 2>&1; then
+        ps4_health_set SUCCESS
+      else
+        [ -d "$HDD" ] && printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
+        [ -d /ps4hdd/data/linux/boot ] && printf 'SUCCESS\n' >/ps4hdd/data/linux/boot/ps4-boot-health 2>/dev/null || true
+        [ -d /data/linux/boot ] && printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
+      fi
       for _d in "$HDD" /data/linux/boot /var/lib/ps4-linux-boot /run; do
         mkdir -p "$_d" 2>/dev/null || true
         printf 'SUCCESS\n' >"$_d/ps4-last-good-health" 2>/dev/null || true

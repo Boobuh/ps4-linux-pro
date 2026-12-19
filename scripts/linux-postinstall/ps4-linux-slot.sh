@@ -171,24 +171,51 @@ ps4_slot_meta_complete() {
 	grep -q 'install_complete=1' "$_meta" 2>/dev/null
 }
 
-# Fast superblock probe (1 KiB). Unformatted / wiped images are all zeros → no 0xEF53.
-# NEVER-AGAIN 2026-12-19: replace allocate left 100G zeros; Boot mounted loop0 → I/O STOPPED.
-ps4_slot_image_has_ext_magic() {
+# Fast superblock probe (1 KiB). Prints: missing | unreadable | ext | none
+# NEVER-AGAIN 2026-12-19: a failed read must not look like zeros, or Boot can mkfs a real root.
+ps4_slot_image_magic_state() {
 	_img=$1
-	[ -f "$_img" ] || return 1
+	[ -f "$_img" ] || { echo missing; return 0; }
 	if [ -d /run ] && [ -w /run ]; then
 		_sb=/run/ps4-slot-sb
+		_got=/run/ps4-slot-magic
+		_want=/run/ps4-ext-magic
 	else
 		_sb=/tmp/ps4-slot-sb
+		_got=/tmp/ps4-slot-magic
+		_want=/tmp/ps4-ext-magic
 	fi
-	dd if="$_img" of="$_sb" bs=1024 skip=1 count=1 >/dev/null 2>&1 || return 1
+	dd if="$_img" of="$_sb" bs=1024 skip=1 count=1 >/dev/null 2>&1 || { echo unreadable; return 0; }
+	_sz=$(wc -c <"$_sb" 2>/dev/null | tr -d ' \n\r\t')
+	[ "${_sz:-0}" -ge 58 ] || { echo unreadable; return 0; }
+	# ext magic 0xEF53 little-endian at superblock offset 56. cmp works without hexdump.
+	printf '\123\357' >"$_want" 2>/dev/null || { echo unreadable; return 0; }
+	dd if="$_sb" of="$_got" bs=1 skip=56 count=2 >/dev/null 2>&1 || { echo unreadable; return 0; }
+	if command -v cmp >/dev/null 2>&1 && cmp -s "$_got" "$_want"; then
+		echo ext
+		return 0
+	fi
+	if [ -x /bin/busybox ] && /bin/busybox cmp -s "$_got" "$_want" 2>/dev/null; then
+		echo ext
+		return 0
+	fi
 	_magic=
 	if [ -x /bin/busybox ]; then
 		_magic=$(/bin/busybox hexdump -s 56 -n 2 -e '1/2 "%u"' "$_sb" 2>/dev/null | tr -cd '0-9')
-	else
+	elif command -v hexdump >/dev/null 2>&1; then
 		_magic=$(hexdump -s 56 -n 2 -e '1/2 "%u"' "$_sb" 2>/dev/null | tr -cd '0-9')
 	fi
-	[ "$_magic" = "61267" ]
+	if [ "$_magic" = "61267" ]; then
+		echo ext
+		return 0
+	fi
+	# Bytes were read. No magic means unfinished/zeros — not an I/O failure.
+	echo none
+}
+
+# True only when the superblock is confirmed ext. Unreadable is not "no magic".
+ps4_slot_image_has_ext_magic() {
+	[ "$(ps4_slot_image_magic_state "$1")" = "ext" ]
 }
 
 # Size alone is not enough — meta install_complete=1 can lie after an aborted install.

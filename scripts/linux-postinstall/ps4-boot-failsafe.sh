@@ -96,18 +96,25 @@ health_get() {
 
 health_set() {
   local st=$1
-  if declare -F ps4_write >/dev/null 2>&1; then
-    ps4_ensure_dir "$(dirname "$HEALTH")" "$DATA_BOOT" /var/lib/ps4-linux-boot
+  if declare -F ps4_health_set >/dev/null 2>&1; then
+    ps4_health_set "$st"
+  elif declare -F ps4_write >/dev/null 2>&1; then
+    ps4_ensure_dir "$(dirname "$HEALTH")" /var/lib/ps4-linux-boot
+    [ -d /data/linux ] && ps4_ensure_dir "$DATA_BOOT"
+    [ -d /ps4hdd/data ] && ps4_ensure_dir /ps4hdd/data/linux/boot
     ps4_write "$HEALTH" "$st"
-    ps4_write "$DATA_BOOT/ps4-boot-health" "$st"
+    [ -d /data/linux/boot ] && ps4_write "$DATA_BOOT/ps4-boot-health" "$st"
+    [ -d /ps4hdd/data/linux/boot ] && ps4_write /ps4hdd/data/linux/boot/ps4-boot-health "$st"
     ps4_write /var/lib/ps4-linux-boot/ps4-boot-health "$st"
   else
-    for _d in "$(dirname "$HEALTH")" "$DATA_BOOT" /var/lib/ps4-linux-boot; do
+    for _d in "$(dirname "$HEALTH")" /var/lib/ps4-linux-boot; do
       [ -e "$_d" ] || mkdir -p "$_d" >/dev/null 2>&1 || true
     done
-    chmod 0777 "$(dirname "$HEALTH")" "$DATA_BOOT" /var/lib/ps4-linux-boot 2>/dev/null || true
+    [ -d /data/linux ] && { [ -e "$DATA_BOOT" ] || mkdir -p "$DATA_BOOT" >/dev/null 2>&1 || true; }
+    chmod 0777 "$(dirname "$HEALTH")" /var/lib/ps4-linux-boot 2>/dev/null || true
     printf '%s\n' "$st" >"$HEALTH" 2>/dev/null || true
-    printf '%s\n' "$st" >"$DATA_BOOT/ps4-boot-health" 2>/dev/null || true
+    [ -d "$DATA_BOOT" ] && printf '%s\n' "$st" >"$DATA_BOOT/ps4-boot-health" 2>/dev/null || true
+    [ -d /ps4hdd/data/linux/boot ] && printf '%s\n' "$st" >/ps4hdd/data/linux/boot/ps4-boot-health 2>/dev/null || true
     printf '%s\n' "$st" >/var/lib/ps4-linux-boot/ps4-boot-health 2>/dev/null || true
   fi
   [[ "$st" == "SUCCESS" ]] && health_write_last_good SUCCESS

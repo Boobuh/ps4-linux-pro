@@ -2,7 +2,7 @@
 . /bin/ps4-linux-ui.sh
 
 # Bumped when install logic changes; must match InstallHddScriptGuard.scriptRevision (Mac guard).
-INSTALL_HDD_SCRIPT_REV=12
+INSTALL_HDD_SCRIPT_REV=13
 
 # FULL permissions for every install/boot filesystem op.
 umask 000
@@ -188,6 +188,22 @@ arch_sz=$(ps4_slot_image_bytes "$TARGET_IMG")
 ui_step_done
 ui_log "Step 1/3: ${IMG_BASENAME} size ${arch_sz:-?} bytes"
 ui_paint "Step 2/3"
+
+# NEVER-AGAIN: mkfs only after the superblock is confirmed not ext.
+# A failed probe used to look like zeros and could format a real root.
+_mst=unreadable
+if command -v ps4_slot_image_magic_state >/dev/null 2>&1; then
+	_mst=$(ps4_slot_image_magic_state "$TARGET_IMG")
+fi
+if [ "$_mst" = "ext" ]; then
+	ui_log "REFUSE mkfs — ${IMG_BASENAME} still has an ext superblock (intent=${PS4_LAUNCH_INTENT:-boot})"
+	exit 1
+fi
+if [ "$_mst" != "none" ] && [ "$_mst" != "missing" ]; then
+	ui_log "REFUSE mkfs — cannot confirm ${IMG_BASENAME} is unformatted (state=${_mst})"
+	exit 1
+fi
+unset _mst
 
 UI_STEP_NAME="Step 2/3: format ext2 on ${IMG_BASENAME}"
 UI_STEP_HINT="Often 5-20 min — screen quiet while mkfs runs."

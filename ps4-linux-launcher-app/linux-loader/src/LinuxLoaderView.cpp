@@ -1670,7 +1670,9 @@ bool LinuxLoaderView::LaunchLinuxPayload(LaunchIntent intent) {
     (void)m_Config.WriteGrowPartitionFlag(0, 0);
   }
   if (!m_Config.WriteLaunchIntent(intentTok)) {
-    APP_LOG_WARN("LaunchLinux: launch intent write failed (continuing)");
+    APP_LOG_ERROR("LaunchLinux: launch intent write failed — refusing kexec (stale install stamp can wipe Arch.img)");
+    EndLaunchBlockUiFailed("Could not write boot intent — retry Boot, do not continue");
+    return false;
   }
 
   if (m_PayloadPath.empty()) {
