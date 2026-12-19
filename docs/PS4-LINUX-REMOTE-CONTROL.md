@@ -55,6 +55,14 @@ swift tools/ps4-linux-remote.swift screenshot --host 10.0.1.7 tmp/ps4-hdmi-scree
 
 `screenshot` prefers Lightshot/X11 PNG on the console (fb0 alone is often black on amdgpudrmfb). Use this to verify desktop changes without guessing.
 
+**HDMI no-signal / black TV (Arch up, SSH works):** auto-find host + 720p→1080p bounce (no cable unplug):
+
+```bash
+bash scripts/macos-ps4-hdmi-mode-bounce.sh          # timestamped discovery + full bounce log
+bash scripts/macos-ps4-hdmi-mode-bounce.sh -v       # + SSH error detail
+bash scripts/macos-ps4-hdmi-mode-bounce.sh --host 10.0.1.11
+```
+
 ## Live desktop stream (x11vnc → macOS Screen Sharing)
 
 Watch + control Arch `:0` from the Mac. **Enabled on every boot** (`ps4-x11vnc.service`, waits for X). Stream uses `-noshm` (Baikal X rejects MIT-SHM). If the HDD stamp says OK but the package/unit is missing after a root refresh, polish clears the stamp and reinstalls.
