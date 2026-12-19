@@ -249,8 +249,8 @@ fi
 if [ -n "$_e2" ]; then
 	ps4_blog "root-image check via $_e2"
 	"$_e2" >>"$INIT_LOG" 2>&1 && ps4_blog "root image ok" || ps4_blog "root image check finished (non-fatal)"
-	if grep -q 'e2fsck_splash: not found' "$INIT_LOG" 2>/dev/null && [ -x /bin/ps4-e2fsck-arch.sh ]; then
-		ps4_blog "WARN stale e2fsck on disk — retry from initramfs /bin"
+	if grep -qE 'e2fsck_(splash|probe_fs): not found' "$INIT_LOG" 2>/dev/null && [ -x /bin/ps4-e2fsck-arch.sh ]; then
+		ps4_blog "WARN stale/broken e2fsck on disk — retry from initramfs /bin"
 		/bin/ps4-e2fsck-arch.sh >>"$INIT_LOG" 2>&1 || true
 	fi
 	[ -x /bin/ps4-anim-hdmi-guard.sh ] && /bin/ps4-anim-hdmi-guard.sh 2>/dev/null || true

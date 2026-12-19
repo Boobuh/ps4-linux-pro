@@ -17,8 +17,20 @@ awk '
   END { if (!def) exit 1 }
 ' "$E2" || bad "e2fsck_splash called before function body exists"
 
+grep -q '^e2fsck_probe_fs()' "$E2" || bad "e2fsck_probe_fs must be defined in SoT script"
+awk '
+  /^e2fsck_probe_fs\(\)/ { def=NR; next }
+  /e2fsck_probe_fs/ && !/^#/ && !/^e2fsck_probe_fs\(\)/ {
+    if (!call) call=NR
+  }
+  END {
+    if (!def) exit 1
+    if (call && call < def) exit 1
+  }
+' "$E2" || bad "e2fsck_probe_fs must be defined before grow path calls it (busybox ash)"
+
 grep -q '/bin/ps4-e2fsck-arch.sh' "$SNIP" || bad "init must use packed /bin e2fsck"
-grep -q 'e2fsck_splash: not found' "$SNIP" || bad "init must retry /bin e2fsck on stale HDD script"
+grep -qF 'e2fsck_(splash|probe_fs): not found' "$SNIP" || bad "init must retry /bin e2fsck on stale HDD script"
 grep -q 'ps4-anim-hdmi-guard.sh' "$SNIP" || bad "init must call anim hdmi guard after e2fsck"
 _snip_pick=$(grep -n '_e2=/bin/\|_e2=/data/linux/boot\|_e2=/ps4hdd' "$SNIP" | head -3 | cut -d: -f1 | tr '\n' ' ')
 case "$_snip_pick" in
