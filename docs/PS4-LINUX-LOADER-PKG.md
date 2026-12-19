@@ -67,7 +67,7 @@ During first boot, HDMI should show **install step text** (not a blank blue scre
 ## What the app does
 
 - Verifies **`/data/linux/boot/bzImage`** + **`initramfs.cpio.gz`**
-- Builds the live initramfs for the **selected kernel + board**, writes **display/distro** stamps, then byte-verifies LIVE `/data` vs named variant vs `/user` mirror (`ps4-initramfs-sovereign.txt`) before kexec. Size-only checks are not enough.
+- Builds the live initramfs for the **selected kernel + board**, writes **display/distro** stamps, then byte-verifies LIVE `/data` vs the named variant (`ps4-initramfs-sovereign.txt`) before kexec. The `/user` mirror is compared only when the title can open it — the Orbis sandbox often cannot, and an unreadable mirror must not block Boot. Size-only checks are not enough.
 - Picks loader: **`linux-1024mb.bin`** → **`payload-1100-1gb-pro-baikal.bin`** → **`linux-1024mb.elf`**
 - Launch order (same as Payload Guest): Mira **9021** → GoldHEN **9090** → in-process shellcode
 

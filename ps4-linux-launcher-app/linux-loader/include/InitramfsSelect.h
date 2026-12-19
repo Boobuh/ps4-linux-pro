@@ -90,7 +90,8 @@ std::string RequiredIdFor(SouthbridgeKind sb, const char *kernelId);
 bool EnsureForSelection(SouthbridgeKind sb, const char *kernelId, const char *displayTok,
                         const char *distroTok, SovereigntyReport *out);
 
-/// Gzip + dual-slot byte identity + kernel compatibility of live initramfs.cpio.gz.
+/// Gzip + /data vs named variant + kernel compatibility. /user mirror is checked
+/// only when the title can open it (sandbox often cannot).
 SovereigntyReport VerifyActive(SouthbridgeKind sb, const char *kernelId);
 } // namespace InitramfsSelect
 

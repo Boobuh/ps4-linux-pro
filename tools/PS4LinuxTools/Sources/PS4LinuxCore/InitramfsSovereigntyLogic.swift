@@ -46,6 +46,12 @@ public enum InitramfsSovereigntyLogic {
         return active == namedVariant
     }
 
+    /// `/user` blocks launch only when the title can read that mirror and the bytes differ.
+    /// An unreadable `/user/system/boot` slot is the Orbis sandbox, not a mismatch.
+    public static func userSlotBlocksLaunch(userReadable: Bool, bytesMatch: Bool) -> Bool {
+        userReadable && !bytesMatch
+    }
+
     public static func displayToken(verboseBoot: Bool) -> String {
         verboseBoot ? "logs" : "animation"
     }

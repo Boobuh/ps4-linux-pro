@@ -36,6 +36,9 @@ private:
   std::vector<KernelOption> m_KernelOptions;
   std::string m_InitramfsLabel;
   std::vector<InitramfsOption> m_InitramfsOptions;
+  InitramfsSelect::SovereigntyReport m_InitramfsReport;
+  int m_FailChoice;
+  bool m_BootAnyway;
   enum class LaunchIntent { Boot, Install, Reinstall };
   LaunchIntent m_LastLaunchIntent = LaunchIntent::Install;
   bool m_Launching;
@@ -115,6 +118,8 @@ private:
   void ApplyAdvancedAction(MainMenuAction action);
   void BeginLaunchBlockUi(const char *phaseLine);
   void EndLaunchBlockUiFailed(const char *detail);
+  void CacheInitramfsReport();
+  bool DownloadFreshInitramfs();
   float LaunchProgress01() const;
   int RenderLaunchBlockUi();
   bool LaunchLinuxPayload(LaunchIntent intent);

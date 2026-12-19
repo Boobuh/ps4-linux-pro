@@ -35,7 +35,9 @@ if [ -x "$_splash" ]; then
 	_mode=$(cat /run/ps4-linux-splash/mode 2>/dev/null || true)
 	_pid=$(cat /run/ps4-linux-splash/pid 2>/dev/null || true)
 	if [ "$_mode" = splash ] && [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null; then
-		"$_splash" repaint-once >/dev/null 2>&1 || true
+		# Spinner already owns HDMI. repaint-once paints a second time-based
+		# frame on top of the live loop and looks like a hard flash.
+		:
 	else
 		rm -f /run/ps4-splash-stop /run/ps4-splash-closed 2>/dev/null || true
 		"$_splash" start >/dev/null 2>&1 || true

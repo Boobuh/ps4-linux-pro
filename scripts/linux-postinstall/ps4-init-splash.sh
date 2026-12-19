@@ -126,6 +126,12 @@ fi
 
 sysw() {
 	[ -e "$1" ] || return 0
+	# Skip redundant writes to vtcon*/bind or fb*/blank (avoids fbcon rebind black flash)
+	case "$1" in
+	*/bind|*/blank)
+		[ "$(cat "$1" 2>/dev/null)" = "$2" ] && return 0
+		;;
+	esac
 	printf '%s' "$2" >"$1" || true
 }
 
@@ -367,7 +373,11 @@ paint_file() {
 	FB=/dev/fb0
 	[ -n "$f" ] && [ -r "$f" ] || return 1
 	[ -e "$FB" ] || return 1
-	unblank
+	# ANIM_PAINT already unblanked once at animate start. Writing blank=0 every
+	# frame rebinds the FB and flashes HDMI black on Baikal.
+	if [ "${ANIM_PAINT:-0}" != "1" ]; then
+		unblank
+	fi
 	if [ "${ANIM_PAINT:-0}" = "1" ]; then
 		# Steady animation: hold FB lock for frame; status blit is outside (animate loop).
 		command -v ps4_fb_lock >/dev/null 2>&1 && ps4_fb_lock || true

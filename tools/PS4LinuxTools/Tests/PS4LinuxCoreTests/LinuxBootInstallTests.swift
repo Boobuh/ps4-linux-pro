@@ -591,6 +591,18 @@ final class InitramfsSovereigntyLogicTests: XCTestCase {
         XCTAssertTrue(InitramfsSovereigntyLogic.bytesMatch(active: "aaa", namedVariant: "aaa"))
     }
 
+    func testUnreadableUserSlotDoesNotBlockLaunch() {
+        XCTAssertFalse(
+            InitramfsSovereigntyLogic.userSlotBlocksLaunch(userReadable: false, bytesMatch: false)
+        )
+        XCTAssertTrue(
+            InitramfsSovereigntyLogic.userSlotBlocksLaunch(userReadable: true, bytesMatch: false)
+        )
+        XCTAssertFalse(
+            InitramfsSovereigntyLogic.userSlotBlocksLaunch(userReadable: true, bytesMatch: true)
+        )
+    }
+
     func testDisplayTokenMatchesFileSoT() {
         XCTAssertEqual(InitramfsSovereigntyLogic.displayToken(verboseBoot: false), "animation")
         XCTAssertEqual(InitramfsSovereigntyLogic.displayToken(verboseBoot: true), "logs")

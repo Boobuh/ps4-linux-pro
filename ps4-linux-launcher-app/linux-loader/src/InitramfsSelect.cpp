@@ -2,6 +2,7 @@
 
 #include <dirent.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -507,7 +508,11 @@ bool Activate(const char *srcPath, const char *id, const char *kernelIdForMap) {
     }
   }
   if (!copyFile(kActivePath, kUserActivePath)) {
-    APP_LOG_WARN("InitramfsActivate: user mirror failed");
+    // Title sandbox often cannot write /user/system/boot. /data stays the boot SoT.
+    const int mirrorErr = errno;
+    const int64_t userBytes = Utility::FileSizeBytes(kUserActivePath);
+    APP_LOG_WARN("InitramfsActivate: user mirror failed errno=%d userBytes=%lld", mirrorErr,
+                 static_cast<long long>(userBytes));
   }
   // Refresh LKG alongside (safe snapshot).
   const std::string lkgData = joinBoot(kBootDir, "initramfs.cpio.gz.known-good");
@@ -547,6 +552,15 @@ DownloadResult DownloadAndActivate(const InitramfsOption &opt, const char *kerne
 }
 
 namespace {
+
+bool fileReadable(const char *path) {
+  FILE *f = std::fopen(path, "rb");
+  if (!f) {
+    return false;
+  }
+  std::fclose(f);
+  return true;
+}
 
 bool gzipMagicOk(const char *path) {
   FILE *f = std::fopen(path, "rb");
@@ -681,9 +695,15 @@ SovereigntyReport VerifyActive(SouthbridgeKind sb, const char *kernelId) {
     r.reason = "initramfs id != selection";
     return r;
   }
-  if (!filesEqual(kActivePath, kUserActivePath)) {
+  // Compare the HDD mirror only when this title can open it. GoldHEN FTP can
+  // read /user/system/boot even when the app sandbox cannot; an unreadable
+  // mirror is not a byte mismatch. /data + named variant remain mandatory.
+  if (fileReadable(kUserActivePath) && !filesEqual(kActivePath, kUserActivePath)) {
     r.reason = "initramfs slots differ";
     return r;
+  }
+  if (!fileReadable(kUserActivePath)) {
+    APP_LOG_WARN("InitramfsVerify: /user slot not readable by title — /data is SoT");
   }
   const std::string named = pathForId(r.requiredId);
   if (!named.empty() && !filesEqual(kActivePath, named.c_str())) {
@@ -720,8 +740,9 @@ bool EnsureForSelection(SouthbridgeKind sb, const char *kernelId, const char *di
     }
     return false;
   }
-  if (!src.empty() && (ActiveId() != r.requiredId || !filesEqual(kActivePath, src.c_str()) ||
-                       !filesEqual(kActivePath, kUserActivePath))) {
+  const bool userReadable = fileReadable(kUserActivePath);
+  const bool userMismatch = userReadable && !filesEqual(kActivePath, kUserActivePath);
+  if (!src.empty() && (ActiveId() != r.requiredId || !filesEqual(kActivePath, src.c_str()) || userMismatch)) {
     APP_LOG_INFO("InitramfsEnsure: build id=%s", r.requiredId.c_str());
     if (!Activate(src.c_str(), r.requiredId.c_str(), kernelId)) {
       r.reason = "could not build initramfs";

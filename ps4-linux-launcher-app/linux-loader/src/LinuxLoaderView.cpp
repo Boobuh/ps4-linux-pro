@@ -78,13 +78,6 @@ void LinuxLoaderView::TickUiIntro() {
   m_UiIntroT = 1.f;
 }
 
-static Color dimColor(Color c) {
-  c.r = static_cast<uint8_t>(c.r * 3 / 4);
-  c.g = static_cast<uint8_t>(c.g * 3 / 4);
-  c.b = static_cast<uint8_t>(c.b * 3 / 4);
-  return c;
-}
-
 static int textStartXInBox(int boxX, int boxW, int textW) {
   const int pad = PS4LINUX_MENU_PAD_X;
   if (textW <= boxW - pad * 2) {
@@ -226,9 +219,51 @@ void LinuxLoaderView::DrawMenuRowsWithSlidingSelect(int menuX, int menuW, int ro
   }
 }
 
-static void drawHintRow(Graphics *g, Resource *res, int x, int y, int w, const std::string &text, Color fg) {
-  g->DrawRectangle(x, y, w, PS4LINUX_HINT_ROW_H, PS4LINUX_HINT_ROW_BG);
-  drawTextCenteredInBox(g, res, x, y, w, PS4LINUX_HINT_ROW_H, DEFAULT_FONT_SIZE - 2, text, fg, PS4LINUX_HINT_ROW_BG);
+struct MenuGeom {
+  int brandX;
+  int brandW;
+  int menuX;
+  int menuW;
+};
+
+static MenuGeom menuGeom(int screenW) {
+  MenuGeom g {};
+  g.brandX = PS4LINUX_SAFE_X;
+  g.brandW = (screenW - g.brandX * 2 > PS4LINUX_CONTENT_MAX_W) ? PS4LINUX_CONTENT_MAX_W : (screenW - g.brandX * 2);
+  g.menuW = (g.brandW > PS4LINUX_HOME_MENU_MAX_W) ? PS4LINUX_HOME_MENU_MAX_W : g.brandW;
+  g.menuX = g.brandX + (g.brandW - g.menuW) / 2;
+  return g;
+}
+
+static void drawBrand(Graphics *gfx, Resource *res, const MenuGeom &geo, const char *subLine) {
+  drawTextCenteredInWidth(gfx, res, geo.brandX, geo.brandW, 56, HEADER_FONT_SIZE, "PS4 Linux",
+                          Color{0xFF, 0xFF, 0xFF, 0xFF});
+  drawTextCenteredInWidth(gfx, res, geo.brandX, geo.brandW, 92, DEFAULT_FONT_SIZE - 2, subLine, PS4LINUX_SUB);
+}
+
+static void drawNavFooter(Graphics *gfx, Resource *res, Controller *ctrl, const MenuGeom &geo, int screenH) {
+  const char *nav = PS4LINUX_PAD_LEGEND;
+  if (ctrl->HasDualShockPad()) {
+    nav = PS4LINUX_PAD_LEGEND;
+  } else if (ctrl->HasTvRemotePad()) {
+    nav = PS4LINUX_TV_LEGEND;
+  } else if (ctrl->HasUsbKeyboard()) {
+    nav = PS4LINUX_KB_LEGEND;
+  }
+  char footer[192];
+  std::snprintf(footer, sizeof(footer), "%s  ·  v%s APP %s", nav, PS4_LINUX_PKG_VERSION, PS4_LINUX_PKG_APP_VER);
+  drawTextCenteredInWidth(gfx, res, geo.brandX, geo.brandW, screenH - 40, DEFAULT_FONT_SIZE - 4, footer, PS4LINUX_DIM);
+}
+
+static void splitMenuLine(const std::string &line, std::string &label, std::string &value) {
+  const size_t cut = line.find(" — ");
+  if (cut == std::string::npos) {
+    label = line;
+    value.clear();
+    return;
+  }
+  label = line.substr(0, cut);
+  value = line.substr(cut + 5);
 }
 
 /// GoldHEN socket needs a real kexec `.bin` (not ELF/FSELF). `linux-1024mb.bin` from sync is often ELF bytes.
@@ -398,10 +433,10 @@ void LinuxLoaderView::SyncManualArchGbFromText() {
 }
 
 LinuxLoaderView::LinuxLoaderView(Application *p_App)
-    : m_App(p_App), m_Launching(false), m_BootInProgress(false), m_LaunchBlockUi(false), m_LaunchFailed(false),
-      m_LastLaunchTime(0), m_LaunchBlockStart(0), m_MenuIndex(0), m_SubScreen(SubScreen::None), m_PickerSelected(0),
-      m_ManualArchGb(LinuxBootConfig::kArchGbDefault), m_ManualArchGbFresh(true), m_UiIntroT(0.f),
-      m_SelectionHighlightY(-1.f) {
+    : m_App(p_App), m_FailChoice(0), m_BootAnyway(false), m_Launching(false), m_BootInProgress(false),
+      m_LaunchBlockUi(false), m_LaunchFailed(false), m_LastLaunchTime(0), m_LaunchBlockStart(0), m_MenuIndex(0),
+      m_SubScreen(SubScreen::None), m_PickerSelected(0), m_ManualArchGb(LinuxBootConfig::kArchGbDefault),
+      m_ManualArchGbFresh(true), m_UiIntroT(0.f), m_SelectionHighlightY(-1.f) {
   m_Config.Load();
   if (!pathReadable(LinuxBootConfig::kConfigPath)) {
     PlatformInfo info = DetectPlatform();
@@ -508,29 +543,72 @@ void LinuxLoaderView::RefreshPaths(bool forceDiskRefresh) {
 
   RefreshKernelOptions();
   RefreshInitramfsOptions();
-  {
-    const std::string activeId = InitramfsSelect::ActiveId();
-    char buf[128];
-    if (stack.initramfsPresent && stack.initramfsBytes > 0) {
-      if (!activeId.empty()) {
-        std::snprintf(buf, sizeof(buf), "%s (%lld B)", activeId.c_str(),
-                      static_cast<long long>(stack.initramfsBytes));
-      } else {
-        std::snprintf(buf, sizeof(buf), "active (%lld B)", static_cast<long long>(stack.initramfsBytes));
-      }
-      m_InitramfsLabel = buf;
-    } else if (!activeId.empty()) {
-      m_InitramfsLabel = activeId + " (file missing?)";
-    } else {
-      m_InitramfsLabel = "missing";
-    }
-  }
+  CacheInitramfsReport();
 }
 
 void LinuxLoaderView::RefreshKernelOptions() {
   m_KernelOptions = KernelDownload::ListOptions(m_Platform.southbridge);
   APP_LOG_INFO("Kernel options: %d (sb=%s)", static_cast<int>(m_KernelOptions.size()),
                m_Platform.southbridgeName.c_str());
+}
+
+void LinuxLoaderView::CacheInitramfsReport() {
+  const BootStackStatus stack = InspectBootStack();
+  const char *kern = stack.kernelId.empty() ? nullptr : stack.kernelId.c_str();
+  m_InitramfsReport = InitramfsSelect::VerifyActive(m_Platform.southbridge, kern);
+  char buf[160];
+  if (m_InitramfsReport.ok) {
+    std::snprintf(buf, sizeof(buf), "%s · %lld B · matches %s", m_InitramfsReport.activeId.c_str(),
+                  static_cast<long long>(m_InitramfsReport.bytes),
+                  stack.kernelId.empty() ? "kernel" : stack.kernelId.c_str());
+  } else {
+    std::snprintf(buf, sizeof(buf), "%s · need %s · %s",
+                  m_InitramfsReport.activeId.empty() ? "missing" : m_InitramfsReport.activeId.c_str(),
+                  m_InitramfsReport.requiredId.empty() ? "?" : m_InitramfsReport.requiredId.c_str(),
+                  m_InitramfsReport.reason.c_str());
+  }
+  m_InitramfsLabel = buf;
+}
+
+bool LinuxLoaderView::DownloadFreshInitramfs() {
+  const BootStackStatus stack = InspectBootStack();
+  const char *kern = stack.kernelId.empty() ? nullptr : stack.kernelId.c_str();
+  const std::string want = InitramfsSelect::RequiredIdFor(m_Platform.southbridge, kern);
+  RefreshInitramfsOptions();
+  const InitramfsOption *pick = nullptr;
+  for (const auto &o : m_InitramfsOptions) {
+    if (o.id == want) {
+      pick = &o;
+      break;
+    }
+  }
+  if (pick == nullptr) {
+    EndLaunchBlockUiFailed("No initramfs for this kernel");
+    return false;
+  }
+  if (pick->canDownload) {
+    m_LaunchPhaseLine = "Downloading fresh initramfs…";
+    const InitramfsSelect::DownloadResult r = InitramfsSelect::DownloadAndActivate(*pick, kern);
+    if (!r.ok) {
+      EndLaunchBlockUiFailed(r.error.empty() ? "Initramfs download failed" : r.error.c_str());
+      return false;
+    }
+  } else if (pick->onDisk) {
+    if (!InitramfsSelect::Activate(pick->path.c_str(), pick->id.c_str(), kern)) {
+      EndLaunchBlockUiFailed("Could not activate correct initramfs");
+      return false;
+    }
+  } else {
+    EndLaunchBlockUiFailed("No download URL — Mac sync the initramfs");
+    return false;
+  }
+  CacheInitramfsReport();
+  if (!m_InitramfsReport.ok) {
+    EndLaunchBlockUiFailed(m_InitramfsReport.reason.empty() ? "Initramfs still does not match"
+                                                            : m_InitramfsReport.reason.c_str());
+    return false;
+  }
+  return true;
 }
 
 void LinuxLoaderView::RefreshInitramfsOptions() {
@@ -1202,77 +1280,58 @@ int LinuxLoaderView::UpdateSubScreen() {
 }
 
 int LinuxLoaderView::RenderSubScreen() {
-  Color bg = PS4LINUX_UI_BG_PANEL;
-  Color titleC = {0xFF, 0xFF, 0xFF, 0xFF};
-  Color hi = {0x44, 0xFF, 0xAA, 0xFF};
-  Color dim = {0x66, 0x88, 0xAA, 0xFF};
+  Color hi = PS4LINUX_FOCUS;
+  Color dim = PS4LINUX_DIM;
+  Color sub = PS4LINUX_SUB;
+  const int screenH = m_App->Graph->GetScreenHeight();
+  const MenuGeom geo = menuGeom(m_App->Graph->GetScreenWidth());
+  const int menuX = geo.menuX;
+  const int menuW = geo.menuW;
 
-  m_App->Graph->FrameBufferFill(bg);
-  m_App->Graph->SetFontSize(m_App->Res->m_Typefaces, HEADER_FONT_SIZE);
-
-  const int menuW = m_App->Graph->GetScreenWidth() - (BORDER_X * 2);
+  m_App->Graph->FrameBufferFill(PS4LINUX_UI_BG);
+  char brandSub[128];
+  std::snprintf(brandSub, sizeof(brandSub), "Linux on PS4 Pro (%s) · internal HDD · no USB during boot",
+                m_Platform.southbridgeName.empty() ? "Baikal" : m_Platform.southbridgeName.c_str());
+  drawBrand(m_App->Graph, m_App->Res, geo, brandSub);
 
   if (m_SubScreen == SubScreen::ConfirmReinstall) {
     const bool newSlot = m_Config.installMode == InstallModeKind::NewSlot;
-    drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 80, HEADER_FONT_SIZE,
-                            newSlot ? "Allocate new slot?" : "Replace slot and reinstall?", titleC);
-    m_App->Graph->SetFontSize(m_App->Res->m_Typefaces, DEFAULT_FONT_SIZE);
-    if (newSlot) {
-      drawMenuRow(m_App->Graph, m_App->Res, BORDER_X, 160, menuW,
-                  "Creates Ubuntu.img / Arch.img at chosen GB — sibling image kept.", false, hi, dim);
-    } else {
-      drawMenuRow(m_App->Graph, m_App->Res, BORDER_X, 160, menuW,
-                  "Deletes only the target slot image (sibling slot preserved).", false, hi, dim);
-    }
-    drawMenuRow(m_App->Graph, m_App->Res, BORDER_X, 160 + PS4LINUX_MENU_ROW_H + PS4LINUX_MENU_ROW_GAP, menuW,
-                "Next boot runs a full install at your chosen GB size.", false, hi, dim);
-    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, 300, menuW, "OK/Cross: continue", hi);
-    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, 300 + PS4LINUX_HINT_ROW_H + PS4LINUX_MENU_ROW_GAP, menuW,
-                "Circle: cancel", dim);
+    drawSectionLabel(m_App->Graph, m_App->Res, menuX, 128, menuW, newSlot ? "NEW SLOT" : "REINSTALL");
+    drawMenuRowLabeled(m_App->Graph, m_App->Res, menuX, 168, menuW,
+                       newSlot ? "Allocate image" : "Replace slot",
+                       newSlot ? "sibling kept" : "sibling kept", false, hi, dim, sub);
+    drawMenuRowLabeled(m_App->Graph, m_App->Res, menuX, 168 + PS4LINUX_MENU_ROW_H + PS4LINUX_MENU_ROW_GAP, menuW,
+                       "Next boot", "full install", false, hi, dim, sub);
+    drawMenuRowLabeled(m_App->Graph, m_App->Res, menuX, 168 + 2 * (PS4LINUX_MENU_ROW_H + PS4LINUX_MENU_ROW_GAP), menuW,
+                       "Continue", "Cross", true, hi, dim, sub);
+    drawNavFooter(m_App->Graph, m_App->Res, m_App->Ctrl, geo, screenH);
     return 0;
   }
 
   if (m_SubScreen == SubScreen::AdvancedMenu) {
-    drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 80, HEADER_FONT_SIZE, "Advanced", titleC);
-    m_App->Graph->SetFontSize(m_App->Res->m_Typefaces, DEFAULT_FONT_SIZE - 2);
-    drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 120, DEFAULT_FONT_SIZE - 2,
-                            "Boot logs · Kernel · Initramfs · Refresh", dim);
-    m_App->Graph->SetFontSize(m_App->Res->m_Typefaces, DEFAULT_FONT_SIZE);
-    const int rowY0 = 170;
+    drawSectionLabel(m_App->Graph, m_App->Res, menuX, 128, menuW, "ADVANCED");
+    const int rowY0 = 160;
     const int rowStep = PS4LINUX_MENU_ROW_H + PS4LINUX_MENU_ROW_GAP;
-    std::vector<std::string> advLines;
-    advLines.reserve(static_cast<size_t>(AdvancedMenuCount()));
     for (int i = 0; i < AdvancedMenuCount(); i++) {
       std::string line;
+      std::string label;
+      std::string value;
       BuildAdvancedLine(i, line);
-      advLines.push_back(std::move(line));
+      splitMenuLine(line, label, value);
+      drawMenuRowLabeled(m_App->Graph, m_App->Res, menuX, rowY0 + i * rowStep, menuW, label, value,
+                         i == m_PickerSelected, hi, dim, sub);
     }
-    DrawMenuRowsWithSlidingSelect(BORDER_X, menuW, rowY0, rowStep, advLines, m_PickerSelected, hi, dim);
-    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, rowY0 + AdvancedMenuCount() * rowStep + PS4LINUX_MENU_ROW_GAP,
-                menuW, "Enter/OK: open · Esc/Backspace/Circle: back", dim);
+    drawNavFooter(m_App->Graph, m_App->Res, m_App->Ctrl, geo, screenH);
     return 0;
   }
 
   if (m_SubScreen == SubScreen::AdjustInstallGb) {
-    drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 80, HEADER_FONT_SIZE, "Custom install size",
-                            titleC);
-    char line[96];
+    drawSectionLabel(m_App->Graph, m_App->Res, menuX, 128, menuW, "CUSTOM SIZE");
+    char line[32];
     const char *shown = m_ManualArchGbText.empty() ? "_" : m_ManualArchGbText.c_str();
-    const int minGb = MinAllowedArchGb();
-    const int maxGb = MaxAllowedArchGb();
-    int willSave = LinuxBootConfig::ClampArchGb(m_ManualArchGb);
-    if (willSave < minGb) {
-      willSave = minGb;
-    }
-    if (willSave > maxGb) {
-      willSave = maxGb;
-    }
-    std::snprintf(line, sizeof(line), "Partition: %s GB  → save %d (%d–%d GB%s)", shown, willSave, minGb, maxGb,
-                  m_Install.IsReady() && ActiveSlotCurrentGb() > 0 ? ", grow only" : "");
-    drawMenuRow(m_App->Graph, m_App->Res, BORDER_X, 160, menuW, line, true, hi, dim);
-    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, 240, menuW, "USB KB: type digits · Backspace delete · Esc cancel", dim);
-    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, 240 + PS4LINUX_HINT_ROW_H + PS4LINUX_MENU_ROW_GAP, menuW,
-                "Pad Left/Right: ±10 GB   OK/Enter: save   Circle/Esc: cancel", dim);
+    std::snprintf(line, sizeof(line), "%s GB", shown);
+    drawMenuRowLabeled(m_App->Graph, m_App->Res, menuX, 168, menuW, "Partition", line, true, hi, dim, sub);
+    drawNavFooter(m_App->Graph, m_App->Res, m_App->Ctrl, geo, screenH);
     return 0;
   }
 
@@ -1290,7 +1349,7 @@ int LinuxLoaderView::RenderSubScreen() {
   } else if (m_SubScreen == SubScreen::PickBootSlot) {
     title = "Boot slot";
   }
-  drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 80, HEADER_FONT_SIZE, title, titleC);
+  drawSectionLabel(m_App->Graph, m_App->Res, menuX, 128, menuW, title);
   m_App->Graph->SetFontSize(m_App->Res->m_Typefaces, DEFAULT_FONT_SIZE - 2);
   char kernelSubtitle[128];
   const char *subtitle = "Used before Start Linux — saved to ps4-install-gb.txt / vram.txt";
@@ -1311,22 +1370,17 @@ int LinuxLoaderView::RenderSubScreen() {
   } else if (m_SubScreen == SubScreen::PickBootSlot) {
     subtitle = "Which installed image to mount next boot.";
   } else if (m_SubScreen == SubScreen::PickInitramfs) {
-    const BootStackStatus st = InspectBootStack();
-    static char initSub[160];
-    if (!st.kernelId.empty()) {
-      std::snprintf(initSub, sizeof(initSub), "For kernel %s — activate local or download if URL set.",
-                    st.kernelId.c_str());
-    } else {
-      std::snprintf(initSub, sizeof(initSub), "Detected initramfs files + catalog. Mapped per kernel when set.");
-    }
+    static char initSub[192];
+    std::snprintf(initSub, sizeof(initSub), "%s",
+                  m_InitramfsLabel.empty() ? "Detecting initramfs" : m_InitramfsLabel.c_str());
     subtitle = initSub;
   } else if (m_SubScreen == SubScreen::PickInstallGb) {
     subtitle = m_Install.diskLine.empty() ? "Used before Start Linux — saved to ps4-install-gb.txt"
                                           : m_Install.diskLine.c_str();
   }
-  drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 118, DEFAULT_FONT_SIZE - 2, subtitle, dim);
+  drawTextCenteredInWidth(m_App->Graph, m_App->Res, menuX, menuW, 154, DEFAULT_FONT_SIZE - 2, subtitle, dim);
 
-  const int rowY0 = 170;
+  const int rowY0 = 184;
   const int rowStep = PS4LINUX_MENU_ROW_H + PS4LINUX_MENU_ROW_GAP;
   int pickerCount = kVramOptionCount;
   if (m_SubScreen == SubScreen::PickInstallGb) {
@@ -1371,11 +1425,11 @@ int LinuxLoaderView::RenderSubScreen() {
         const InitramfsOption &o = m_InitramfsOptions[static_cast<size_t>(i)];
         const char *mark = o.isActive ? "* " : (o.recommended ? "→ " : "");
         if (o.onDisk) {
-          std::snprintf(label, sizeof(label), "%s%s", mark, o.title.c_str());
+          std::snprintf(label, sizeof(label), "%s%s — %s", mark, o.title.c_str(), o.isActive ? "active" : "on disk");
         } else if (o.canDownload) {
-          std::snprintf(label, sizeof(label), "%sDownload: %s", mark, o.title.c_str());
+          std::snprintf(label, sizeof(label), "%s%s — download", mark, o.title.c_str());
         } else {
-          std::snprintf(label, sizeof(label), "%s%s (need sync)", mark, o.title.c_str());
+          std::snprintf(label, sizeof(label), "%s%s — need sync", mark, o.title.c_str());
         }
       }
     } else if (m_SubScreen == SubScreen::PickDistro) {
@@ -1422,20 +1476,14 @@ int LinuxLoaderView::RenderSubScreen() {
     }
     pickerLines.emplace_back(label);
   }
-  DrawMenuRowsWithSlidingSelect(BORDER_X, menuW, rowY0, rowStep, pickerLines, m_PickerSelected, hi, dim);
-
-  const int hintsY = rowY0 + pickerCount * rowStep + PS4LINUX_MENU_ROW_GAP;
-  m_App->Graph->SetFontSize(m_App->Res->m_Typefaces, DEFAULT_FONT_SIZE - 2);
-  if (m_App->Ctrl->HasUsbKeyboard()) {
-    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, hintsY, menuW,
-                "USB KB: Arrows/WASD move · Enter/Space OK · Esc/Backspace Back · R refresh", dim);
-  } else if (m_App->Ctrl->HasTvRemotePad()) {
-    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, hintsY, menuW,
-                "Up/Down move   Right = OK   Left = Back   Options ignored", dim);
-  } else {
-    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, hintsY, menuW,
-                "Up/Down   Cross/Right OK   Circle/Left Back", dim);
+  for (int i = 0; i < pickerCount; i++) {
+    std::string label;
+    std::string value;
+    splitMenuLine(pickerLines[static_cast<size_t>(i)], label, value);
+    drawMenuRowLabeled(m_App->Graph, m_App->Res, menuX, rowY0 + i * rowStep, menuW, label, value,
+                       i == m_PickerSelected, hi, dim, sub);
   }
+  drawNavFooter(m_App->Graph, m_App->Res, m_App->Ctrl, geo, screenH);
   return 0;
 }
 
@@ -1450,6 +1498,8 @@ void LinuxLoaderView::BeginLaunchBlockUi(const char *phaseLine) {
 void LinuxLoaderView::EndLaunchBlockUiFailed(const char *detail) {
   m_LaunchFailed = true;
   m_BootInProgress = false;
+  m_LaunchBlockUi = true;
+  m_FailChoice = 0;
   m_LaunchPhaseLine = detail;
   APP_LOG_WARN("Launch blocked UI failure: %s", detail);
 }
@@ -1474,82 +1524,99 @@ float LinuxLoaderView::LaunchProgress01() const {
 
 int LinuxLoaderView::RenderLaunchBlockUi() {
   const int h = m_App->Graph->GetScreenHeight();
-  Color bg = PS4LINUX_UI_BG;
-  Color titleC = {0xFF, 0xFF, 0xFF, 0xFF};
-#if defined(PS4LINUX_PROSPERO_EDEN_UI) && PS4LINUX_PROSPERO_EDEN_UI
-  Color sub = {0xB0, 0xB0, 0xBC, 0xFF};
-  Color barBg = {0x28, 0x28, 0x30, 0xFF};
-#else
-  Color sub = {0xAA, 0xCC, 0xFF, 0xFF};
-  Color barBg = {0x10, 0x32, 0x72, 0xFF};
-#endif
+  const int w = m_App->Graph->GetScreenWidth();
+  const MenuGeom geo = menuGeom(w);
+  Color sub = PS4LINUX_SUB;
   Color warn = {0xFF, 0xAA, 0x44, 0xFF};
-  Color err = {0xFF, 0x66, 0x66, 0xFF};
-  Color barFill = m_LaunchFailed ? err : Color{0x44, 0xFF, 0xAA, 0xFF};
+  Color barBg = {0x10, 0x32, 0x72, 0xFF};
+  Color hi = PS4LINUX_FOCUS;
+  Color dim = PS4LINUX_DIM;
 
-  m_App->Graph->FrameBufferFill(bg);
-  const int menuW = m_App->Graph->GetScreenWidth() - (BORDER_X * 2);
-  {
-    const std::string launchTitle = m_LaunchFailed ? "Linux launch failed" : "Installing / booting Linux";
-    drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 80, HEADER_FONT_SIZE, launchTitle, titleC);
-    const Color phaseC = m_LaunchFailed ? warn : sub;
-    drawTextCenteredInWidth(m_App->Graph, m_App->Res, BORDER_X, menuW, 150, DEFAULT_FONT_SIZE, m_LaunchPhaseLine,
-                            phaseC);
+  m_App->Graph->FrameBufferFill(PS4LINUX_UI_BG);
+  char brandSub[128];
+  std::snprintf(brandSub, sizeof(brandSub), "Linux on PS4 Pro (%s) · internal HDD · no USB during boot",
+                m_Platform.southbridgeName.empty() ? "Baikal" : m_Platform.southbridgeName.c_str());
+  drawBrand(m_App->Graph, m_App->Res, geo, brandSub);
+
+  char chipA[96];
+  char chipB[96];
+  std::snprintf(chipA, sizeof(chipA), "Initramfs %s",
+                m_InitramfsReport.activeId.empty() ? "unknown" : m_InitramfsReport.activeId.c_str());
+  std::snprintf(chipB, sizeof(chipB), "Need %s",
+                m_InitramfsReport.requiredId.empty() ? "?" : m_InitramfsReport.requiredId.c_str());
+  const bool initOk = m_InitramfsReport.ok;
+  int chipTotal = chipWidth(m_App->Graph, m_App->Res, chipA) + PS4LINUX_CHIP_GAP +
+                  chipWidth(m_App->Graph, m_App->Res, chipB);
+  int cx = geo.menuX + (geo.menuW - chipTotal) / 2;
+  if (cx < geo.menuX) {
+    cx = geo.menuX;
   }
-  const int barX = BORDER_X + PS4LINUX_MENU_PAD_X / 2;
-  const int barY = 220;
-  const int barW = menuW - PS4LINUX_MENU_PAD_X;
-  const int barH = PS4LINUX_HINT_ROW_H;
-  const float progress = LaunchProgress01();
-  m_App->Graph->DrawRectangle(barX, barY, barW, barH, barBg);
-  const int fillInset = 4;
-  const int fillW = static_cast<int>((barW - fillInset * 2) * progress);
-  if (fillW > 0) {
-    m_App->Graph->DrawRectangle(barX + fillInset, barY + fillInset, fillW, barH - fillInset * 2, barFill);
-  }
+  drawChip(m_App->Graph, m_App->Res, cx, 122, chipA, initOk ? hi : warn, initOk);
+  cx += chipWidth(m_App->Graph, m_App->Res, chipA) + PS4LINUX_CHIP_GAP;
+  drawChip(m_App->Graph, m_App->Res, cx, 122, chipB, initOk ? hi : warn, initOk);
 
-  char pct[32];
-  std::snprintf(pct, sizeof(pct), "%d%%", static_cast<int>(progress * 100.0f + 0.5f));
-  drawTextCenteredInBox(m_App->Graph, m_App->Res, barX, barY, barW, barH, DEFAULT_FONT_SIZE - 2, pct, sub, barBg);
+  drawSectionLabel(m_App->Graph, m_App->Res, geo.menuX, 164, geo.menuW,
+                   m_LaunchFailed ? "LAUNCH FAILED" : "BOOT");
+  drawTextCenteredInWidth(m_App->Graph, m_App->Res, geo.menuX, geo.menuW, 196, DEFAULT_FONT_SIZE - 2,
+                          m_LaunchPhaseLine, m_LaunchFailed ? warn : sub);
 
-  const int hintStep = PS4LINUX_HINT_ROW_H + PS4LINUX_MENU_ROW_GAP;
-  int hintY = 280;
-
-  if (!m_LaunchFailed && m_BootInProgress) {
-    if (m_LastLaunchIntent == LaunchIntent::Boot) {
-      drawHintRow(m_App->Graph, m_App->Res, BORDER_X, hintY, menuW,
-                  "Booting installed Linux — HDMI may go blank 1–3 min, then desktop.", sub);
-      hintY += hintStep;
-      drawHintRow(m_App->Graph, m_App->Res, BORDER_X, hintY, menuW, "No reinstall — Arch.img on internal HDD is used as-is.",
-                  sub);
-      hintY += hintStep;
-    } else {
-      drawHintRow(m_App->Graph, m_App->Res, BORDER_X, hintY, menuW,
-                  "HDMI may go blank 3–5 min, then Step 1/2/3 on internal HDD.", sub);
-      hintY += hintStep;
-      drawHintRow(m_App->Graph, m_App->Res, BORDER_X, hintY, menuW,
-                  "Full HDD install often 30–90+ min. Do not power off during steps.", warn);
-      hintY += hintStep;
+  int y = 220;
+  if (!m_LaunchFailed) {
+    const int barH = PS4LINUX_HINT_ROW_H;
+    const float progress = LaunchProgress01();
+    m_App->Graph->DrawRectangle(geo.menuX, y, geo.menuW, barH, barBg);
+    const int fillW = static_cast<int>((geo.menuW - 8) * progress);
+    if (fillW > 0) {
+      m_App->Graph->DrawRectangle(geo.menuX + 4, y + 4, fillW, barH - 8, PS4LINUX_FOCUS);
     }
-    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, hintY, menuW,
-                "If you are still in this app, kexec did not run — Circle to dismiss and fix BinLoader.",
-                dimColor(sub));
+    char pct[32];
+    std::snprintf(pct, sizeof(pct), "%d%%", static_cast<int>(progress * 100.0f + 0.5f));
+    drawTextCenteredInBox(m_App->Graph, m_App->Res, geo.menuX, y, geo.menuW, barH, DEFAULT_FONT_SIZE - 2, pct, sub,
+                          barBg);
+    y += barH + PS4LINUX_MENU_ROW_GAP;
   }
 
+  const int rowStep = PS4LINUX_MENU_ROW_H + PS4LINUX_MENU_ROW_GAP;
   if (m_LaunchFailed) {
-    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, hintY, menuW,
-                "Fix on PS4: GoldHEN → Servers → BinLoader ON (port 9090), then retry.", warn);
-    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, h - PS4LINUX_HINT_ROW_H - 24, menuW, "Circle / Back: return to menu",
-                sub);
+    char detected[96];
+    std::snprintf(detected, sizeof(detected), "%lld B", static_cast<long long>(m_InitramfsReport.bytes));
+    drawMenuRowLabeled(m_App->Graph, m_App->Res, geo.menuX, y, geo.menuW, "Detected initramfs", detected, false, hi,
+                       dim, sub);
+    y += rowStep;
+    drawSectionLabel(m_App->Graph, m_App->Res, geo.menuX, y, geo.menuW, "RECOVERY");
+    y += PS4LINUX_SECTION_H;
+    drawMenuRowLabeled(m_App->Graph, m_App->Res, geo.menuX, y, geo.menuW, "Boot anyway", "use detected image",
+                       m_FailChoice == 0, hi, dim, sub);
+    y += rowStep;
+    const char *freshVal = "correct image";
+    for (const auto &o : m_InitramfsOptions) {
+      if (o.id == m_InitramfsReport.requiredId) {
+        freshVal = o.canDownload ? "HTTPS download" : (o.onDisk ? "disk copy" : "Mac sync");
+        break;
+      }
+    }
+    drawMenuRowLabeled(m_App->Graph, m_App->Res, geo.menuX, y, geo.menuW, "Download fresh correct one", freshVal,
+                       m_FailChoice == 1, hi, dim, sub);
+  } else if (m_BootInProgress) {
+    drawMenuRowLabeled(m_App->Graph, m_App->Res, geo.menuX, y, geo.menuW,
+                       m_LastLaunchIntent == LaunchIntent::Boot ? "Booting installed Linux" : "Installing on HDD",
+                       "HDMI may blank", false, hi, dim, sub);
+    y += rowStep;
+    drawMenuRowLabeled(m_App->Graph, m_App->Res, geo.menuX, y, geo.menuW, "Do not power off",
+                       m_LastLaunchIntent == LaunchIntent::Boot ? "desktop in 1–3 min" : "install 30–90 min", false,
+                       hi, dim, warn);
   } else if (m_Launching) {
-    drawHintRow(m_App->Graph, m_App->Res, BORDER_X, hintY, menuW,
-                "Please wait — menu is locked while boot files are prepared.", sub);
+    drawMenuRowLabeled(m_App->Graph, m_App->Res, geo.menuX, y, geo.menuW, "Preparing boot files", "menu locked", false,
+                       hi, dim, sub);
   }
 
+  drawNavFooter(m_App->Graph, m_App->Res, m_App->Ctrl, geo, h);
   return 0;
 }
 
 bool LinuxLoaderView::LaunchLinuxPayload(LaunchIntent intent) {
+  const bool bootAnyway = m_BootAnyway;
+  m_BootAnyway = false;
   m_LastLaunchIntent = intent;
   const char *intentTok = "install";
   switch (intent) {
@@ -1627,11 +1694,28 @@ bool LinuxLoaderView::LaunchLinuxPayload(LaunchIntent intent) {
     const char *distro = LinuxBootConfig::DistroId(m_Config.distro);
     InitramfsSelect::SovereigntyReport sov;
     if (!InitramfsSelect::EnsureForSelection(m_Platform.southbridge, kern, disp, distro, &sov)) {
-      APP_LOG_ERROR("LaunchLinux: initramfs sovereignty failed: %s", sov.reason.c_str());
-      EndLaunchBlockUiFailed(sov.reason.empty() ? "Initramfs does not match selection" : sov.reason.c_str());
-      return false;
+      const int64_t liveBytes = Utility::FileSizeBytes(InitramfsSelect::kActivePath);
+      unsigned char mag[2] = {0, 0};
+      FILE *gf = std::fopen(InitramfsSelect::kActivePath, "rb");
+      if (gf) {
+        (void)std::fread(mag, 1, 2, gf);
+        std::fclose(gf);
+      }
+      const bool liveGzip = liveBytes >= 3000000 && mag[0] == 0x1f && mag[1] == 0x8b;
+      if (bootAnyway && liveGzip) {
+        APP_LOG_WARN("LaunchLinux: boot anyway — initramfs %s (%lld B)", sov.reason.c_str(),
+                     static_cast<long long>(liveBytes));
+      } else {
+        APP_LOG_ERROR("LaunchLinux: initramfs sovereignty failed: %s", sov.reason.c_str());
+        m_InitramfsReport = sov;
+        EndLaunchBlockUiFailed(sov.reason.empty() ? "Initramfs does not match selection" : sov.reason.c_str());
+        return false;
+      }
+    } else {
+      m_InitramfsReport = sov;
     }
   }
+  m_BootAnyway = false;
 
   const BootStackStatus stack = InspectBootStack();
   if (!stack.ReadyForLaunch()) {
@@ -1700,13 +1784,41 @@ int LinuxLoaderView::Update() {
   }
 
   if (m_LaunchBlockUi) {
-    if (m_LaunchFailed &&
-        (m_App->Ctrl->GetMenuBackPressed() || m_App->Ctrl->GetMenuConfirmPressed())) {
-      m_LaunchBlockUi = false;
-      m_LaunchFailed = false;
-      m_BootInProgress = false;
-      m_App->Ctrl->ConsumeMenuConfirm();
-      APP_LOG_INFO("User dismissed launch failure screen");
+    if (m_LaunchFailed) {
+      if (m_App->Ctrl->GetMenuBackPressed()) {
+        m_LaunchBlockUi = false;
+        m_LaunchFailed = false;
+        m_BootInProgress = false;
+        APP_LOG_INFO("User dismissed launch failure screen");
+        return 0;
+      }
+      if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_UP) && m_FailChoice > 0) {
+        m_FailChoice--;
+      }
+      if (m_App->Ctrl->GetButtonPressed(ORBIS_PAD_BUTTON_DOWN) && m_FailChoice < 1) {
+        m_FailChoice++;
+      }
+      if (m_App->Ctrl->GetMenuConfirmPressed()) {
+        m_App->Ctrl->ConsumeMenuConfirm();
+        if (m_FailChoice == 0) {
+          APP_LOG_INFO("User chose boot anyway");
+          m_BootAnyway = true;
+          m_LaunchFailed = false;
+          BeginLaunchBlockUi("Booting anyway with detected initramfs…");
+          m_Launching = true;
+          LaunchLinuxPayload(m_LastLaunchIntent);
+          m_Launching = false;
+        } else {
+          APP_LOG_INFO("User chose download fresh initramfs");
+          m_LaunchFailed = false;
+          BeginLaunchBlockUi("Getting the correct initramfs…");
+          m_Launching = true;
+          if (DownloadFreshInitramfs()) {
+            LaunchLinuxPayload(m_LastLaunchIntent);
+          }
+          m_Launching = false;
+        }
+      }
       return 0;
     }
     if (m_BootInProgress && m_App->Ctrl->GetMenuBackPressed()) {
@@ -1901,8 +2013,17 @@ int LinuxLoaderView::Render() {
         chips.emplace_back(buf);
         chipOk.push_back(false);
       }
-      chips.emplace_back(stackOk ? "Boot stack OK" : "Boot stack check");
-      chipOk.push_back(stackOk);
+      if (!stackOk) {
+        chips.emplace_back("Boot stack check");
+        chipOk.push_back(false);
+      } else if (m_InitramfsReport.ok) {
+        std::snprintf(buf, sizeof(buf), "Initramfs %s", m_InitramfsReport.activeId.c_str());
+        chips.emplace_back(buf);
+        chipOk.push_back(true);
+      } else {
+        chips.emplace_back("Initramfs check");
+        chipOk.push_back(false);
+      }
     } else if (m_Install.IsPartial()) {
       chips.emplace_back("Partial install — fix required");
       chipOk.push_back(false);

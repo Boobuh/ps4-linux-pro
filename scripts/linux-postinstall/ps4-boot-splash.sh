@@ -5,7 +5,8 @@
 # amdgpudrmfb tears if we rewrite /dev/fb0 mid-scan; so:
 #   - exact-size frames only
 #   - one atomic dd per frame
-#   - unblank, never clear between frames
+#   - unblank only if the FB is blanked — never rewrite blank/bind every frame
+#   - never clear between frames
 #   - ≤1 fps spinner (not 0.15s)
 set -euo pipefail
 
@@ -52,6 +53,9 @@ fb_size() {
 }
 
 unblank_fb() {
+  # Redundant blank=0 writes flash HDMI black on Baikal (same as hush sysw).
+  [ -e /sys/class/graphics/fb0/blank ] || return 0
+  [ "$(cat /sys/class/graphics/fb0/blank 2>/dev/null)" = "0" ] && return 0
   echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
 }
 
@@ -227,7 +231,9 @@ start)
   printf '0 0 0 0\n' >/proc/sys/kernel/printk 2>/dev/null || true
   dmesg -n 0 2>/dev/null || true
   for v in /sys/class/vtconsole/vtcon*; do
-    [[ -e "$v/bind" ]] && echo 0 >"$v/bind" 2>/dev/null || true
+    [[ -e "$v/bind" ]] || continue
+    [[ "$(cat "$v/bind" 2>/dev/null)" == "0" ]] && continue
+    echo 0 >"$v/bind" 2>/dev/null || true
   done
   unblank_fb
   umask 000
