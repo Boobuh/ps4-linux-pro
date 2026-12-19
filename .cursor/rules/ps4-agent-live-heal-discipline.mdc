@@ -9,7 +9,7 @@ alwaysApply: true
 
 **That was agent recklessness, not “the box healing itself.”** Admit it; don’t blame the scripts alone.
 
-Also obey: `ps4-never-freeze-linux.mdc`, `ps4-never-reboot-without-allow.mdc`, `ps4-net-failsafe.mdc`, `ps4-ui-screenshot-validate.mdc` (screenshot is **not** permission to thrash X under load).
+Also obey: `ps4-agent-connectivity.mdc` (FTP = Orbis only; SSH = Arch only — no FTP health spam mid-Boot), `ps4-never-freeze-linux.mdc`, `ps4-never-reboot-without-allow.mdc`, `ps4-net-failsafe.mdc`, `ps4-ui-screenshot-validate.mdc` (screenshot is **not** permission to thrash X under load).
 
 ## Default (no explicit user allow that turn)
 

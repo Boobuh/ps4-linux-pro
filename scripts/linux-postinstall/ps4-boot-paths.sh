@@ -337,6 +337,33 @@ ps4_splash_is_closed() {
 	return 1
 }
 
+# True while ps4-desktop-polish.sh runs (async boot). ensure/watchdog must not reset X.
+ps4_desktop_polish_active() {
+	[ -f /run/ps4-desktop-polish-active ] || return 1
+	_now=0 _t=0
+	_now=$(date +%s 2>/dev/null || echo 0)
+	_t=$(cat /run/ps4-desktop-polish-active 2>/dev/null || echo 0)
+	[ "$_t" -gt 0 ] 2>/dev/null || return 1
+	[ $((_now - _t)) -le 900 ] 2>/dev/null || {
+		rm -f /run/ps4-desktop-polish-active 2>/dev/null || true
+		return 1
+	}
+	if command -v systemctl >/dev/null 2>&1; then
+		systemctl is-active --quiet ps4-desktop-polish.service 2>/dev/null && return 0
+	fi
+	pgrep -f 'ps4-desktop-polish\.sh' >/dev/null 2>&1 && return 0
+	return 1
+}
+
+ps4_desktop_polish_stamp_begin() {
+	date +%s >/run/ps4-desktop-polish-active 2>/dev/null || true
+	chmod 644 /run/ps4-desktop-polish-active 2>/dev/null || true
+}
+
+ps4_desktop_polish_stamp_end() {
+	rm -f /run/ps4-desktop-polish-active 2>/dev/null || true
+}
+
 # Call once at early boot BEFORE first animate — drop last boot's durable close flags.
 ps4_splash_clear_for_new_boot() {
 	rm -f /run/ps4-splash-frozen /run/ps4-splash-closed /run/ps4-splash-closed-armed \

@@ -48,6 +48,12 @@ for c in /usr/lib/Xorg /usr/lib/xorg/Xorg /usr/libexec/Xorg; do
   esac
 done
 step "begin $(date -Is 2>/dev/null || date)"
+if command -v ps4_desktop_polish_stamp_begin >/dev/null 2>&1; then
+  ps4_desktop_polish_stamp_begin
+else
+  date +%s >/run/ps4-desktop-polish-active 2>/dev/null || true
+fi
+trap 'command -v ps4_desktop_polish_stamp_end >/dev/null 2>&1 && ps4_desktop_polish_stamp_end || rm -f /run/ps4-desktop-polish-active' EXIT
 
 # Shutdown splash: Start Exit → anim ~2s then reboot/poweroff (install binary + wire jwmrc)
 step "shutdown splash Exit wiring"
@@ -509,8 +515,8 @@ sctl daemon-reload
 sctl enable ps4-desktop-prep.service
 sctl enable ps4-desktop-ensure.service
 sctl enable ps4-desktop-ensure.timer
-sctl start ps4-desktop-ensure.timer
-step "desktop-prep+ensure enabled"
+# Defer timer start until polish finishes — avoid ensure/watchdog dogpile on live X (2026-12-19).
+step "desktop-prep+ensure enabled (timer starts after polish)"
 
 # Relaunch only if early launch missed X/jwm
 step "launch desktop (retry if needed)"
@@ -538,10 +544,8 @@ if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
   fi
 fi
 
-# Immediate ensure pass (covers launch failure in this same boot)
-if [ -x /usr/local/sbin/ps4-desktop-ensure.sh ]; then
-  /usr/local/sbin/ps4-desktop-ensure.sh >/dev/null 2>&1 || true
-fi
+sctl start ps4-desktop-ensure.timer
+step "desktop-ensure timer armed (post-polish)"
 
 step "done mono=$(ps4_boot_mono 2>/dev/null || echo '?')"
 sync 2>/dev/null || true

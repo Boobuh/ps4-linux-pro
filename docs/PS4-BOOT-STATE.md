@@ -23,8 +23,8 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Ignore Consumer Control / System Control as extra pointers | `MatchProduct` `Option Ignore` in `40-ps4-hid-combo.conf` |
 | Seat0 for X | Recovery `getty@tty2`/`tty3` **stopped + disabled** before desktop |
 | Bluetooth daemon + white tray button | `bluetooth.service` + `ps4-blueman-backend.sh` + JWM `TrayButton` → `ps4-bluetooth-gui` |
-| GoldHEN FTP on Orbis | `10.0.1.7:2121` (IP can move); push scripts to `/data/linux/boot/` |
-| Arch SSH after Boot | Wi‑Fi `psxita@10.0.1.11` and/or LAN `psxita@10.0.1.7` (`eth0`) when up |
+| GoldHEN FTP on Orbis only | `10.0.1.7:2121` (IP can move); push/read `/data/linux/boot/` **while on GoldHEN** — **FTP is unavailable during Arch boot/desktop** (2026-12-19) |
+| Arch SSH on Linux only | Wi‑Fi `psxita@10.0.1.11` and/or LAN `psxita@10.0.1.7` (`eth0`) after NM is up — **no SSH on Orbis**; use FTP there instead (2026-12-19) |
 | Built-in Baikal LAN (`ps4_gbe`) | Kernel **`5.4.247-neocine-1.1-mts`** (and `-mts-cec`) binds `104d:90d8` → `eth0`; NM `ps4-ethernet`; proven 2026-12-17 |
 | HDMI-CEC adapter (`ps4_cec`) | Kernel **`5.4.247-neocine-1.1-mts-cec`** + modules → **`/dev/cec0`** @ ICC `0x3d` (2026-12-18). **`tx_mode=1` fill-only OK**; **any kick/`tx_mode=2` wedges ICC** — default soft; see `docs/PS4-HDMI-CEC.md` |
 | MN864729 CQ RO via `/dev/icc` | 2026-12-18: userspace CQ READ proves IRQ page `0x10` (f0f match); CQ `0x80` ≠ SMBus `@0x3d` CEC map; **no kick**; dumps `tmp/ps4-cec-cq-ro-probe.txt` + clean-boot reconfirm |
@@ -64,6 +64,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | No post-desktop HDMI bounce | 2026-12-18: `ps4-hdmi-bounce-once.service` disabled (it caused the 1s blink/white-noise ~8s after desktop; picture was already fine). `ps4-hdmi-bravia-heal` (only on bad picture) + Space+Enter recovery stay. `heal-boot-warnings-ps4.sh` keeps it disabled |
 | Cursor SQLite self-heal | 2026-12-18: `ps4-cursor.sh` runs pre-launch `PRAGMA quick_check` on `globalStorage/state.vscdb`; on WAL/B-tree corruption after hard/sysrq reboots, quarantines corrupt DB, runs `sqlite3 .recover` (or restores rolling `.ps4-good` backup), and launches cleanly without `Storage Error`. Verified via Lightshot (239 rows recovered) |
 | Input watchdog no boot-reboot deadlock | 2026-12-18: Fixed self-deadlock (`ps4-desktop-ensure` held lock → called `ps4-x-input-watchdog check` → called `desktop-ensure` recursively → flock skip → `systemctl reboot` mid-boot at 12:25:25). `x_responsive()` now tries `env -u XAUTHORITY` first + 4s timeout; `desktop-ensure` kills Wine inline (no recursive watchdog call); watchdog only reboots after boot (`uptime>=300`, prep/polish finished, real `rc=124` hang or `amdgpu_job_timedout`); `stop_getty`/`loginctl` bounded with `timeout 2` |
+| Boot polish vs ensure grace (deployed) | 2026-12-19 FTP sync: `/run/ps4-desktop-polish-active` + `ps4_desktop_polish_active()` — `desktop-ensure` timer starts **after** polish; ensure/watchdog defer X probe/kill while polish runs (fixes 01:21 boot freeze: ensure timer + sync ensure + xset under load). **Await Boot proof on TV/SSH.** |
 | Clock font customizable | Default **SF Pro Text Regular 17** (Apple SFNS); `~/.config/ps4/tray-clock.conf` + `ps4-tray-clock-font.sh set/list` — live poll ~2s (2026-12-18 Lightshot) |
 | Fast desktop-prep (stamp-skip) | `ps4-boot-opt.sh` + `run_once` enables; early X/jwm launch; `ntpdate` **masked**, `NetworkManager-wait-online` **disabled**; stamps under `/ps4hdd/system/boot/ps4-enable-stamps/` (2026-12-16) |
 | Wine runners on disk | `~/Games/runners/wine-11.23-staging-amd64` + Wine-GE tree present (install path for Windows apps) |

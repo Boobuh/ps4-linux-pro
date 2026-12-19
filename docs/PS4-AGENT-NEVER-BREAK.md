@@ -107,6 +107,14 @@ If initramfs reaches `switch_root` and HDMI dies after:
 3. `Xorg=y jwm=n` → rescue_wm / fix .xinitrc — not more ACPI flags.
 4. Dual bootargs diverged? Re-sync; install matching PKG.
 
+## Mac agent connectivity (2026-12-19)
+
+**GoldHEN FTP** works on **Orbis only** (sync, read `ps4-boot.log`, health stamps under `/data/linux/boot/`). It does **not** answer during **Arch boot** or while the Linux session is running — empty FTP during Boot is expected, not a failed boot.
+
+**Arch SSH** works on **Linux only** (`psxita@10.0.1.11` Wi‑Fi / `10.0.1.7` LAN when `eth0` is up). There is no SSH on Orbis; deploy via FTP before Boot, diagnose a live desktop via SSH after the network is up.
+
+Rule: **`.cursor/rules/ps4-agent-connectivity.mdc`**.
+
 ## Agent live SSH (2026-12-19)
 
 Stacked SSH heals, `pkill` jwm/X/pcmanfm, and screenshot grabs under high load **wedged the console** (SSH dead, load ~30). That was **agent recklessness**.

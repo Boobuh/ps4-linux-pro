@@ -1,0 +1,21 @@
+---
+description: When FTP vs SSH work — do not poll the wrong path mid-boot
+alwaysApply: true
+---
+
+# Mac agent — FTP vs SSH (NEVER-AGAIN 2026-12-19)
+
+User-confirmed on Baikal Pro:
+
+| Path | Works when | Does not work when |
+|------|------------|-------------------|
+| **GoldHEN FTP** `10.0.1.7:2121` | **Orbis** (GoldHEN up) — push `/data/linux/boot/`, read `ps4-boot.log` / health stamps | **Arch Linux boot / desktop session** — FTP is down; empty health / timeout is normal |
+| **Arch SSH** `psxita@10.0.1.11` (Wi‑Fi) / `10.0.1.7` (LAN `eth0`) | **Arch** after NetworkManager has an address | **Orbis** — there is no Linux sshd; use FTP instead |
+
+## Required agent discipline
+
+1. **During Linux Boot** (user watching HDMI anim → desktop): do **not** treat FTP poll failure as boot failure; do **not** spam FTP health every 15s.
+2. **After Boot** when the user needs live checks: wait for **SSH** (one probe, `ConnectTimeout` ≤ 10s); use FTP only after **soft-reboot to Orbis** (with user allow) or when console is known on GoldHEN.
+3. **Deploy / sync** = FTP on Orbis **before** Boot; **diagnose running desktop** = SSH on Arch when up.
+
+Docs: `docs/PS4-BOOT-STATE.md`, `docs/PS4-AGENT-NEVER-BREAK.md` → Mac agent connectivity.

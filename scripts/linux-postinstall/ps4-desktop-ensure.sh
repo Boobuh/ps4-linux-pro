@@ -106,6 +106,12 @@ fi
 
 ensure_getty_guardrail
 
+for _bp in /usr/local/lib/ps4-boot-paths.sh /bin/ps4-boot-paths.sh "$HDD/ps4-boot-paths.sh"; do
+  [ -f "$_bp" ] && # shellcheck source=/dev/null
+    . "$_bp" 2>/dev/null && break
+done
+unset _bp
+
 x_responsive() {
   # NEVER-AGAIN (2026-12-18): Xorg+jwm can exist while xset hangs (GPU hang) → KB/mouse dead.
   # Root Xorg is launched without -auth (-nolisten tcp): probe without XAUTHORITY first
@@ -205,6 +211,13 @@ gfx_hang_now() {
 # hold /run/ps4-desktop-ensure.lock — watchdog recursively invoked ps4-desktop-ensure.sh,
 # hit flock deadlock ("another ensure in progress — skip"), and triggered `systemctl reboot`
 # right in the middle of boot! Kill Wine inline and let THIS script reset X/WM below.
+if command -v ps4_desktop_polish_active >/dev/null 2>&1 && ps4_desktop_polish_active; then
+  hold_gettys
+  ensure_language_tray
+  step "async polish running — defer X probe/heal (avoid boot freeze)"
+  exit 0
+fi
+
 _X_PROBED_OK=0
 if pgrep -x Xorg >/dev/null 2>&1 && [ -S /tmp/.X11-unix/X0 ]; then
   if x_responsive; then

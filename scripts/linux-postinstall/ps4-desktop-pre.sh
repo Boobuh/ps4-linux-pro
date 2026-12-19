@@ -500,6 +500,11 @@ rm -f /etc/systemd/system/multi-user.target.wants/ps4-jwmrc-failsafe-after-prep.
 
 if pgrep -x Xorg >/dev/null 2>&1 && pgrep -x jwm >/dev/null 2>&1; then
   step "WM up — start polish async + exit prep (boot-speed)"
+  if command -v ps4_desktop_polish_stamp_begin >/dev/null 2>&1; then
+    ps4_desktop_polish_stamp_begin
+  else
+    date +%s >/run/ps4-desktop-polish-active 2>/dev/null || true
+  fi
   systemctl start --no-block ps4-desktop-polish.service 2>/dev/null \
     || nohup /usr/local/sbin/ps4-desktop-polish.sh >/dev/null 2>&1 &
   if [ -f "$HDD/ps4-desktop-ensure.sh" ]; then
@@ -513,7 +518,7 @@ if pgrep -x Xorg >/dev/null 2>&1 && pgrep -x jwm >/dev/null 2>&1; then
     cp -f "$HDD/ps4-desktop-ensure.timer" /etc/systemd/system/ps4-desktop-ensure.timer 2>/dev/null || true
   fi
   systemctl enable ps4-desktop-ensure.timer 2>/dev/null || true
-  systemctl start --no-block ps4-desktop-ensure.timer 2>/dev/null || true
+  # Timer starts when polish finishes (ps4-desktop-polish.sh) — not during async polish.
   # NEVER-AGAIN: language EN/UA StatusIcon + order-lock watch must stay up forever
   for _kf in ps4-kb-tray-keepalive.sh ps4-kb-tray-keepalive.service ps4-kb-tray-keepalive.timer; do
     if [ -f "$HDD/$_kf" ]; then

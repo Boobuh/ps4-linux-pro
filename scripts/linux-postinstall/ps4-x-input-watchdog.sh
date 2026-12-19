@@ -193,6 +193,10 @@ if [[ "${1:-}" == "check" ]]; then
   flock -n 8 || exit 0
   python3 -c 'import fcntl; fcntl.fcntl(8, fcntl.F_SETFD, fcntl.FD_CLOEXEC)' 2>/dev/null || true
   if xorg_present && ! x_responsive; then
+    if command -v ps4_desktop_polish_active >/dev/null 2>&1 && ps4_desktop_polish_active; then
+      log "check: polish active — skip xset recovery"
+      exit 0
+    fi
     if machine_overloaded && ! gfx_hang_seen; then
       log "check: xset slow under load — fail-safe: leave X up"
       exit 0
@@ -219,6 +223,11 @@ while true; do
   if ! xorg_present; then
     FAIL=0
     sleep 8
+    continue
+  fi
+  if command -v ps4_desktop_polish_active >/dev/null 2>&1 && ps4_desktop_polish_active; then
+    FAIL=0
+    sleep 10
     continue
   fi
   if x_responsive; then
