@@ -63,6 +63,8 @@ bash scripts/macos-ps4-hdmi-mode-bounce.sh -v       # + SSH error detail
 bash scripts/macos-ps4-hdmi-mode-bounce.sh --host 10.0.1.11
 ```
 
+Uses **`~/.ssh/ps4_linux_ed25519`** when the console has your pubkey; otherwise **`expect`** + default **`psxita` / `changeit`** (`PS4_SSH_PASS`). No interactive password prompt.
+
 ## Live desktop stream (x11vnc → macOS Screen Sharing)
 
 Watch + control Arch `:0` from the Mac. **Enabled on every boot** (`ps4-x11vnc.service`, waits for X). Stream uses `-noshm` (Baikal X rejects MIT-SHM). If the HDD stamp says OK but the package/unit is missing after a root refresh, polish clears the stamp and reinstalls.

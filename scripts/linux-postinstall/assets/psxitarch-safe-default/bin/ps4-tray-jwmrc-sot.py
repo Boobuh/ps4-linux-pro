@@ -49,6 +49,8 @@ DROP_STARTUP = re.compile(
 
 BUTTONS_BEGIN = "<!-- PS4-TRAY-SHORTCUTS-BEGIN -->"
 BUTTONS_END = "<!-- PS4-TRAY-SHORTCUTS-END -->"
+BT_MENU_BEGIN = "<!-- PS4-BT-TRAY-MENU-BEGIN -->"
+BT_MENU_END = "<!-- PS4-BT-TRAY-MENU-END -->"
 LOCK_LINE = "       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;\n"
 KB_TRAY_LINE = "       /usr/local/bin/ps4-kb-tray &amp;\n"
 CLOCK_LINE = "       /usr/local/bin/ps4-tray-clock &amp;\n"
@@ -91,16 +93,56 @@ def buttons_xml(items: list[tuple[str, str, str]]) -> str:
         if tid in DOCK_LIVE:
             continue
         # Fixed 48×48 so a fat mid-tray clock Spacer cannot squeeze glyphs
-        lines.append(
-            f'        <TrayButton width="48" height="48" icon="{icon}">'
-            f"exec:/usr/local/bin/ps4-tray-shortcut.sh {sid}</TrayButton>"
-        )
+        if tid == "bluetooth":
+            lines.append(
+                f'        <TrayButton width="48" height="48" icon="{icon}" '
+                f'popup="ps4-bluetooth-tray">'
+                f"exec:/usr/local/bin/ps4-tray-shortcut.sh {sid}</TrayButton>"
+            )
+        else:
+            lines.append(
+                f'        <TrayButton width="48" height="48" icon="{icon}">'
+                f"exec:/usr/local/bin/ps4-tray-shortcut.sh {sid}</TrayButton>"
+            )
     lines.append("        " + BUTTONS_END)
     return "\n".join(lines) + "\n"
 
 
 def language_enabled(items: list[tuple[str, str, str]]) -> bool:
     return any(tid == "language" for tid, _, _ in items)
+
+
+def bt_tray_rootmenu_xml() -> str:
+    return f"""    {BT_MENU_BEGIN}
+    <RootMenu name="ps4-bluetooth-tray" height="24">
+        <Include>exec:/usr/local/bin/ps4-bluetooth-tray-jwm-menu</Include>
+        <Separator/>
+        <Program icon="blueman.svg" label="Bluetooth settings">exec:/usr/local/bin/ps4-bluetooth-gui</Program>
+        <Program label="Pair DualShock 4 / DualSense">exec:/usr/local/sbin/ps4-dualshock-fix.sh</Program>
+        <Program label="Add a device (discoverable)">exec:/usr/local/bin/ps4-bt-adapter.sh discoverable</Program>
+        <Program label="Turn Bluetooth on">exec:/usr/local/bin/ps4-bt-adapter.sh on</Program>
+        <Program label="Turn Bluetooth off">exec:/usr/local/bin/ps4-bt-adapter.sh off</Program>
+    </RootMenu>
+    {BT_MENU_END}
+
+"""
+
+
+def ensure_bt_tray_menu(text: str) -> str:
+    block = bt_tray_rootmenu_xml()
+    t = re.sub(
+        re.escape(BT_MENU_BEGIN) + r".*?" + re.escape(BT_MENU_END) + r"\s*",
+        "",
+        text,
+        flags=re.S,
+    )
+    t = re.sub(
+        r'<RootMenu\s+name="ps4-bluetooth-tray"[^>]*>.*?</RootMenu>\s*',
+        "",
+        t,
+        flags=re.S,
+    )
+    return t.replace("</JWM>", block + "</JWM>", 1)
 
 
 def patch(text: str) -> str:
@@ -222,6 +264,7 @@ def patch(text: str) -> str:
         t = t.replace("</StartupCommand>", START_EASTER_LINE + "    </StartupCommand>", 1)
 
     t = normalize_startup_tray_order(t)
+    t = ensure_bt_tray_menu(t)
     return t
 
 

@@ -4,7 +4,7 @@
 
 | Control | What it is | Action |
 |---------|------------|--------|
-| **JWM white `TrayButton` → `/usr/local/bin/ps4-bluetooth-gui`** | `bluetooth-tray-white.svg` next to the clock (not Start) | Ensures applet DBus is up, **kills `blueman-tray`**, opens **blueman-manager** |
+| **JWM white `TrayButton` → `ps4-bluetooth-tray-menu.py --quick`** | `bluetooth-tray-white.png` next to the clock (not Start) | **LMB:** GTK flyout under the icon (paired devices, connect/disconnect). **RMB:** JWM menu `ps4-bluetooth-tray` (dynamic device rows + settings). Applet DBus via `ps4-blueman-backend.sh`; **no `blueman-tray` Dock**. |
 | **Start menu → “Bluetooth devices”** | Same wrapper | Same |
 | **`ps4-blueman-backend.sh` on JWM startup** | Runs `blueman-applet` then reaps `blueman-tray` | Needed because **manager refuses to start without the applet** (`Blueman applet needs to be running`) |
 | **`bluetooth.service` + `bluetoothctl power on`** | BlueZ daemon | Autostart on boot |

@@ -48,6 +48,9 @@ lan)
   ;;
 bluetooth|bt)
   _bg /usr/local/sbin/ps4-blueman-backend.sh 2>/dev/null || _bg blueman-applet
+  if [[ -x /usr/local/bin/ps4-bluetooth-tray-menu.py ]]; then
+    exec /usr/local/bin/ps4-bluetooth-tray-menu.py --quick
+  fi
   if [[ -x /usr/local/bin/ps4-bluetooth-gui ]]; then
     exec /usr/local/bin/ps4-bluetooth-gui
   fi

@@ -8,14 +8,17 @@
 #   PS4_SSH_SCAN=1 bash scripts/macos-ps4-hdmi-mode-bounce.sh   # scan LAN for sshd
 #
 # Env: PS4_HOST, PS4_SSH_HOST, PS4_SSH_HOSTS (comma-separated), PS4_SSH_USER, PS4_SSH_KEY
+#      PS4_SSH_PASS (default changeit), PS4_SSH_PASSWORD_AUTH=0 to disable password fallback
 #      PS4_HDMI_BOUNCE_QUIET=1  minimal output
-# Requires: Arch desktop up, passwordless sudo (enable-mac-control bootstrap), key ~/.ssh/ps4_linux_ed25519
+# Auth: ~/.ssh/ps4_linux_ed25519 if installed on console, else psxitarch psxita/changeit via expect.
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib/repo-path.sh
 source "$REPO/scripts/lib/repo-path.sh"
+# shellcheck source=scripts/lib/ps4-mac-ssh.sh
+source "$REPO/scripts/lib/ps4-mac-ssh.sh"
 
-KEY="${PS4_SSH_KEY:-$HOME/.ssh/ps4_linux_ed25519}"
+KEY="$PS4_SSH_KEY"
 PREFERRED_HOST="${PS4_HOST:-${PS4_SSH_HOST:-}}"
 SCAN_LAN="${PS4_SSH_SCAN:-0}"
 DISCOVER_ONLY=0
@@ -70,40 +73,37 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ ! -f "$KEY" ]]; then
-  echo "Missing SSH key $KEY — run: swift tools/ps4-linux-remote.swift setup" >&2
+if [[ ! -f "$KEY" && "$PS4_SSH_PASSWORD_AUTH" != "1" ]]; then
+  echo "Missing SSH key $KEY — set PS4_SSH_PASS or run: swift tools/ps4-linux-remote.swift setup" >&2
+  exit 1
+fi
+if [[ "$PS4_SSH_PASSWORD_AUTH" == "1" ]] && ! command -v expect >/dev/null 2>&1; then
+  echo "expect(1) required for password SSH (default psxita/changeit)" >&2
   exit 1
 fi
 
-log "repo=$REPO key=$KEY scan_lan=$SCAN_LAN"
+log "repo=$REPO key=$KEY scan_lan=$SCAN_LAN auth_password=${PS4_SSH_PASSWORD_AUTH}"
 
-SSH_BASE=(
-  -i "$KEY"
-  -o IdentitiesOnly=yes
-  -o BatchMode=yes
-  -o StrictHostKeyChecking=no
-  -o ConnectTimeout=4
-)
+host_role() {
+  case "$1" in
+    10.0.1.7) echo "LAN (Ethernet)" ;;
+    10.0.1.11) echo "Wi‑Fi" ;;
+    *) echo "host" ;;
+  esac
+}
 
 ssh_probe() {
   local user=$1 host=$2
-  local errf rc
-  errf=$(mktemp)
-  if ssh "${SSH_BASE[@]}" "${user}@${host}" \
-    'grep -qi linux /proc/version 2>/dev/null && test -r /proc/uptime && cat /proc/uptime' \
-    >"${errf}.out" 2>"${errf}.err"; then
-    vlog "SSH OK ${user}@${host}: $(tr '\n' ' ' <"${errf}.out" | head -c 80)"
-    rm -f "${errf}.out" "${errf}.err"
+  if ps4_ssh_probe_target "$user" "$host"; then
+    log "SSH OK ${user}@${host} ($(host_role "$host"), auth=$PS4_SSH_AUTH_MODE)"
     return 0
   fi
-  rc=$?
-  if [[ "$VERBOSE" == "1" ]]; then
-    log "SSH fail ${user}@${host} (exit $rc): $(tail -1 "${errf}.err" 2>/dev/null || echo '?')"
-  else
-    log "SSH fail ${user}@${host} (exit $rc)"
+  local why=${PS4_SSH_LAST_FAIL:-key_and_password_failed}
+  if [[ "$user" == "root" && "$why" == key_and_password_failed ]]; then
+    why=root_key_only_or_disabled
   fi
-  rm -f "${errf}.out" "${errf}.err"
-  return "$rc"
+  log "SSH fail ${user}@${host} ($(host_role "$host")): $why"
+  return 1
 }
 
 port_open() {
@@ -151,7 +151,8 @@ collect_hosts() {
       [[ -n "$h" ]] && list+=("$h")
     done
   fi
-  list+=(10.0.1.11 10.0.1.7)
+  # LAN (eth) first, then Wi‑Fi — both are always tried when ports are open.
+  list+=(10.0.1.7 10.0.1.11)
   if [[ "$SCAN_LAN" == "1" ]]; then
     local local_ip base i
     for iface in en0 en1 bridge0; do
@@ -178,7 +179,9 @@ discover_ssh_target() {
   hosts_file=$(mktemp)
   collect_hosts >"$hosts_file"
   n_hosts=$(wc -l <"$hosts_file" | tr -d ' ')
-  log "discovery: $n_hosts host(s) to try"
+  local mac_ip=""
+  mac_ip=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)
+  log "discovery: $n_hosts host(s) (Mac LAN IP: ${mac_ip:-unknown}; try LAN 10.0.1.7 + Wi‑Fi 10.0.1.11)"
   vlog "host list: $(tr '\n' ' ' <"$hosts_file" | head -c 200)"
 
   [[ -n "${PS4_SSH_USER:-}" ]] && users+=("$PS4_SSH_USER")
@@ -197,9 +200,9 @@ discover_ssh_target() {
     for user in "${users[@]}"; do
       log "try ${user}@${host} ..."
       if ssh_probe "$user" "$host"; then
-        log "found Arch: ${user}@${host}"
+        log "found Arch: ${user}@${host} (auth=$PS4_SSH_AUTH_MODE)"
         rm -f "$hosts_file"
-        echo "${user}@${host}"
+        PS4_SSH_TARGET="${user}@${host}"
         return 0
       fi
     done
@@ -208,15 +211,18 @@ discover_ssh_target() {
   return 1
 }
 
-TARGET=""
-if ! TARGET=$(discover_ssh_target); then
-  echo "No Arch SSH found (tried Wi-Fi/LAN hosts; FTP-only Orbis does not have sshd)." >&2
-  echo "Boot Linux first, or: $0 --host IP  |  PS4_SSH_SCAN=1 $0" >&2
+PS4_SSH_TARGET=""
+if ! discover_ssh_target; then
+  echo "No Arch SSH found on LAN 10.0.1.7 or Wi‑Fi 10.0.1.11 (need Linux boot + sshd; Orbis has no SSH)." >&2
+  echo "Hints: PS4 on Wi‑Fi only → .11 must answer :22; on cable → .7. Wrong password? PS4_SSH_PASS=…" >&2
+  echo "Retry: $0 --host 10.0.1.7  |  $0 --host 10.0.1.11  |  PS4_SSH_SCAN=1 $0" >&2
   exit 1
 fi
+TARGET=$PS4_SSH_TARGET
 
 log "SSH target: $TARGET"
 if [[ "$DISCOVER_ONLY" == "1" ]]; then
+  log "auth mode: $PS4_SSH_AUTH_MODE"
   exit 0
 fi
 
@@ -243,8 +249,10 @@ run_bounce() {
   echo "=== running $b ==="
   if [[ "$(id -u)" -eq 0 ]]; then
     "$b"
-  else
+  elif sudo -n true 2>/dev/null; then
     sudo -n "$b"
+  else
+    echo changeit | sudo -S "$b"
   fi
 }
 BOUNCE_RC=1
@@ -274,19 +282,18 @@ REMOTE
 
 # Ensure bounce script exists (push from repo if missing)
 log "checking bounce script on console..."
-if ssh "${SSH_BASE[@]}" "$TARGET" 'test -x /usr/local/sbin/ps4-hdmi-mode-bounce.sh || test -x /ps4hdd/system/boot/ps4-hdmi-mode-bounce.sh'; then
+if ps4_ssh_run "$TARGET" 'test -x /usr/local/sbin/ps4-hdmi-mode-bounce.sh || test -x /ps4hdd/system/boot/ps4-hdmi-mode-bounce.sh'; then
   log "bounce script present on console"
 else
   log "installing bounce script to /tmp on console (from repo)..."
-  scp -i "$KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no \
-    "$BOUNCE_SRC" "$TARGET:/tmp/ps4-hdmi-mode-bounce.sh"
-  ssh "${SSH_BASE[@]}" "$TARGET" 'chmod 755 /tmp/ps4-hdmi-mode-bounce.sh'
+  ps4_scp_to "$BOUNCE_SRC" "$TARGET" "/tmp/ps4-hdmi-mode-bounce.sh"
+  ps4_ssh_run "$TARGET" 'chmod 755 /tmp/ps4-hdmi-mode-bounce.sh'
   log "installed /tmp/ps4-hdmi-mode-bounce.sh"
 fi
 
-log "Running 720p → 1080p mode bounce on $TARGET ..."
+log "Running 720p → 1080p mode bounce on $TARGET (auth=$PS4_SSH_AUTH_MODE) ..."
 echo "---------- console output ----------"
-if ! ssh "${SSH_BASE[@]}" "$TARGET" "bash -s" <<<"$REMOTE_INLINE"; then
+if ! ps4_ssh_bash_stdin "$TARGET" <<<"$REMOTE_INLINE"; then
   echo "---------- end console output ----------" >&2
   echo "Bounce failed (is X up? try again after desktop is visible on TV)." >&2
   exit 1

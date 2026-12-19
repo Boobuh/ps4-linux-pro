@@ -77,6 +77,17 @@ pcmanfm --desktop &amp;
 
     </RootMenu>
 
+    <!-- PS4-BT-TRAY-MENU-BEGIN -->
+    <RootMenu name="ps4-bluetooth-tray" height="24">
+        <Include>exec:/usr/local/bin/ps4-bluetooth-tray-jwm-menu</Include>
+        <Separator/>
+        <Program icon="blueman.svg" label="Bluetooth settings">exec:/usr/local/bin/ps4-bluetooth-gui</Program>
+        <Program label="Pair DualShock 4 / DualSense">exec:/usr/local/sbin/ps4-dualshock-fix.sh</Program>
+        <Program label="Add a device (discoverable)">exec:/usr/local/bin/ps4-bt-adapter.sh discoverable</Program>
+        <Program label="Turn Bluetooth on">exec:/usr/local/bin/ps4-bt-adapter.sh on</Program>
+        <Program label="Turn Bluetooth off">exec:/usr/local/bin/ps4-bt-adapter.sh off</Program>
+    </RootMenu>
+    <!-- PS4-BT-TRAY-MENU-END -->
 
     <!-- Tray at the bottom. -->
     <Tray height="48" x="0" y="0" autohide="off">
@@ -98,7 +109,7 @@ pcmanfm --desktop &amp;
         <TrayButton width="48" height="48" icon="ps4-lightshot.png">exec:/usr/local/bin/ps4-tray-shortcut.sh lightshot</TrayButton>
         <TrayButton width="48" height="48" icon="ps4-wifi-tray.png">exec:/usr/local/bin/ps4-tray-shortcut.sh wifi</TrayButton>
         <TrayButton width="48" height="48" icon="ps4-lan-tray.png">exec:/usr/local/bin/ps4-tray-shortcut.sh lan</TrayButton>
-        <TrayButton width="48" height="48" icon="bluetooth-tray-white.png">exec:/usr/local/bin/ps4-tray-shortcut.sh bluetooth</TrayButton>
+        <TrayButton width="48" height="48" icon="bluetooth-tray-white.png" popup="ps4-bluetooth-tray">exec:/usr/local/bin/ps4-tray-shortcut.sh bluetooth</TrayButton>
         <TrayButton width="48" height="48" icon="ps4-sound-tray.png">exec:/usr/local/bin/ps4-tray-shortcut.sh sound</TrayButton>
         <!-- PS4-TRAY-SHORTCUTS-END -->
         <Dock/>

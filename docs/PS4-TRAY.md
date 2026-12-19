@@ -8,7 +8,8 @@ Locked tray icons are **JWM `<TrayButton>` shortcuts**, except **language**:
 
 | Slot | How | Click |
 |------|-----|-------|
-| lightshot, wifi, lan, bluetooth, sound | TrayButton (instant with bar); **Segoe Fluent** PNGs | `ps4-tray-shortcut.sh <id>` |
+| lightshot, wifi, lan, sound | TrayButton (instant with bar); **Segoe Fluent** PNGs | `ps4-tray-shortcut.sh <id>` |
+| **bluetooth** | TrayButton + JWM `popup="ps4-bluetooth-tray"` | **LMB** → `ps4-bluetooth-tray-menu.py --quick` (device flyout); **RMB** → device rows + settings |
 | **language** | `ps4-kb-tray` StatusIcon in `<Dock/>` | toggles layout; glyph updates in place |
 
 Mid-tray clock (`ps4-tray-clock`): Yeseva One 21; weekday/month follow **system language** (`/etc/locale.conf`), not a forced `uk_UA`.

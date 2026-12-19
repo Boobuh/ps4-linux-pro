@@ -41,6 +41,11 @@ install_if_src() {
 if [[ -f "$SCRIPT_DIR/ps4-bluetooth-gui.sh" ]]; then
   install_if_src "$SCRIPT_DIR/ps4-bluetooth-gui.sh" /usr/local/bin/ps4-bluetooth-gui
 fi
+install_if_src "$SCRIPT_DIR/ps4-bluetooth-tray-menu.py" /usr/local/bin/ps4-bluetooth-tray-menu.py
+install_if_src "$SCRIPT_DIR/ps4-bluetooth-tray-jwm-menu" /usr/local/bin/ps4-bluetooth-tray-jwm-menu
+install_if_src "$SCRIPT_DIR/ps4-bt-device.sh" /usr/local/bin/ps4-bt-device.sh
+install_if_src "$SCRIPT_DIR/ps4-bt-adapter.sh" /usr/local/bin/ps4-bt-adapter.sh
+install_if_src "$SCRIPT_DIR/ps4-tray-shortcut.sh" /usr/local/bin/ps4-tray-shortcut.sh
 install_if_src "$SCRIPT_DIR/ps4-blueman-backend.sh" /usr/local/sbin/ps4-blueman-backend.sh
 # Ensure wrappers exist even if siblings missing (already deployed on console)
 [[ -x /usr/local/bin/ps4-bluetooth-gui ]] || { echo "missing ps4-bluetooth-gui" >&2; exit 1; }
