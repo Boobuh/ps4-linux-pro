@@ -81,19 +81,88 @@ def ensure_applet() -> None:
         GLib.usleep(200_000)
 
 
-def adapter_status() -> tuple[bool, str]:
-    r = _run(["bluetoothctl", "show"], timeout=4)
+def _bt_field(line: str) -> tuple[str, str] | None:
+    """Parse bluetoothctl lines (tab-indented: '\\tPowered: yes')."""
+    s = line.strip()
+    if ":" not in s:
+        return None
+    key, val = s.split(":", 1)
+    return key.strip(), val.strip()
+
+
+def _adapter_powered_dbus() -> bool | None:
+    r = _run(
+        [
+            "busctl",
+            "get-property",
+            "org.bluez",
+            "/org/bluez/hci0",
+            "org.bluez.Adapter1",
+            "Powered",
+        ],
+        timeout=3,
+    )
     if not r or r.returncode != 0:
-        return False, "Bluetooth unavailable"
-    powered = False
+        return None
+    # busctl returns e.g. "b true"
+    low = r.stdout.strip().lower()
+    if "true" in low:
+        return True
+    if "false" in low:
+        return False
+    return None
+
+
+def adapter_status() -> tuple[bool, str]:
+    powered = _adapter_powered_dbus()
     name = "Adapter"
-    for line in r.stdout.splitlines():
-        if line.startswith("Powered:"):
-            powered = "yes" in line.lower()
-        if line.startswith("Alias:"):
-            name = line.split(":", 1)[1].strip() or name
+    r = _run(["bluetoothctl", "show"], timeout=4)
+    if r and r.returncode == 0:
+        for line in r.stdout.splitlines():
+            parsed = _bt_field(line)
+            if not parsed:
+                continue
+            key, val = parsed
+            if key == "Powered" and powered is None:
+                powered = val.lower() == "yes"
+            elif key == "Alias" and val:
+                name = val
+    elif powered is None:
+        _log(
+            "adapter_status: bluetoothctl show failed "
+            f"rc={getattr(r, 'returncode', None)} err={getattr(r, 'stderr', '')}"
+        )
+        return False, "Bluetooth unavailable"
+    if powered is None:
+        powered = False
     label = f"{name} — {'On' if powered else 'Off'}"
     return powered, label
+
+
+def playstation_friendly_name(name: str, alias: str, modalias: str) -> str:
+    """Sony pads advertise as Wireless Controller — map from Modalias when Alias unset."""
+    blob = " ".join((alias or "", name or "", modalias or "")).lower()
+    if (
+        "dualsense" in blob
+        or "0ce6" in blob
+        or "0df2" in blob
+        or "p0ce6" in blob
+        or "p0df2" in blob
+    ):
+        return "DualSense"
+    if (
+        "dualshock" in blob
+        or "09cc" in blob
+        or "05c4" in blob
+        or "0ba0" in blob
+        or "p09cc" in blob
+        or "p05c4" in blob
+        or "p0ba0" in blob
+    ):
+        return "DualShock 4"
+    if alias and alias not in ("", name):
+        return alias
+    return name or alias or "Wireless Controller"
 
 
 def list_devices():
@@ -108,17 +177,26 @@ def list_devices():
             continue
         mac = parts[1]
         fallback = " ".join(parts[2:]) if len(parts) > 2 else mac
-        name = fallback
+        bt_name = fallback
+        bt_alias = ""
+        modalias = ""
         connected = False
         info = _run(["bluetoothctl", "info", mac], timeout=5)
         if info and info.returncode == 0:
             for ln in info.stdout.splitlines():
-                if ln.startswith("Name:"):
-                    name = ln.split(":", 1)[1].strip() or name
-                if ln.startswith("Alias:"):
-                    name = ln.split(":", 1)[1].strip() or name
-                if ln.strip() == "Connected: yes":
-                    connected = True
+                parsed = _bt_field(ln)
+                if not parsed:
+                    continue
+                key, val = parsed
+                if key == "Name" and val:
+                    bt_name = val
+                elif key == "Alias":
+                    bt_alias = val
+                elif key == "Modalias":
+                    modalias = val
+                elif key == "Connected":
+                    connected = val.lower() == "yes"
+        name = playstation_friendly_name(bt_name, bt_alias, modalias)
         out.append((mac, name, connected))
     return out
 
@@ -159,6 +237,18 @@ def device_action(mac: str, connect: bool):
     threading.Thread(target=job, daemon=True).start()
 
 
+def adapter_power(on: bool) -> None:
+    def job():
+        verb = "on" if on else "off"
+        r = _run(["/usr/local/bin/ps4-bt-adapter.sh", verb], timeout=10)
+        if r and r.returncode != 0:
+            _log(f"adapter {verb} err: {r.stderr or r.stdout}")
+        else:
+            _log(f"adapter {verb} ok")
+
+    threading.Thread(target=job, daemon=True).start()
+
+
 def build_menu(full: bool) -> Gtk.Menu:
     _run(["bluetoothctl", "power", "on"], timeout=4)
     powered, adapter_label = adapter_status()
@@ -167,6 +257,14 @@ def build_menu(full: bool) -> Gtk.Menu:
     head = Gtk.MenuItem(label=adapter_label)
     head.set_sensitive(False)
     menu.append(head)
+    if not powered:
+        turn = Gtk.MenuItem(label="Turn Bluetooth on")
+        turn.connect("activate", lambda *_: adapter_power(True))
+        menu.append(turn)
+    else:
+        turn = Gtk.MenuItem(label="Turn Bluetooth off")
+        turn.connect("activate", lambda *_: adapter_power(False))
+        menu.append(turn)
     menu.append(Gtk.SeparatorMenuItem())
 
     devices = list_devices()
@@ -195,20 +293,6 @@ def build_menu(full: bool) -> Gtk.Menu:
 
     if full:
         menu.append(Gtk.SeparatorMenuItem())
-        if not powered:
-            on = Gtk.MenuItem(label="Turn Bluetooth on")
-            on.connect(
-                "activate",
-                lambda *_: _run(["/usr/local/bin/ps4-bt-adapter.sh", "on"], timeout=6),
-            )
-            menu.append(on)
-        else:
-            off = Gtk.MenuItem(label="Turn Bluetooth off")
-            off.connect(
-                "activate",
-                lambda *_: _run(["/usr/local/bin/ps4-bt-adapter.sh", "off"], timeout=6),
-            )
-            menu.append(off)
         pair_ds = Gtk.MenuItem(label="Pair DualShock 4 / DualSense…")
         fix = "/usr/local/sbin/ps4-dualshock-fix.sh"
         if os.path.isfile(fix):

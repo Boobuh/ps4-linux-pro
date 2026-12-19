@@ -7,7 +7,8 @@ set -euo pipefail
 U="${1:-${SUDO_USER:-psxita}}"
 HOME_DIR="$(getent passwd "$U" | cut -d: -f6)"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-ICON_DIR="$SCRIPT_DIR/icons"
+ICON_DIR="${PS4_BT_ICON_DIR:-${PS4_BT_GOLDEN_ICONS:-$SCRIPT_DIR/icons}}"
+[[ -d "$ICON_DIR" ]] || ICON_DIR="$SCRIPT_DIR/../icons"
 [[ -d "$ICON_DIR" ]] || ICON_DIR=/usr/local/share/ps4-linux/icons
 
 echo "=== ps4-playstation-bt-icons $(date) ==="

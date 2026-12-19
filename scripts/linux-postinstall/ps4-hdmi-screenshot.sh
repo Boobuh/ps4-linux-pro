@@ -10,37 +10,17 @@ PNG=/tmp/ps4-hdmi.png
 X11=/tmp/ps4-x11.png
 LIGHT=/tmp/lightshot-now.png
 
-AUTH=$(ls -t /tmp/serverauth.* 2>/dev/null | head -1 || true)
-export DISPLAY=:0
-[[ -n "${AUTH:-}" ]] && export XAUTHORITY="$AUTH"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+_USER_HELPER="/usr/local/bin/ps4-hdmi-screenshot-user.sh"
+[[ -x "$_USER_HELPER" ]] || _USER_HELPER="$SCRIPT_DIR/ps4-hdmi-screenshot-user.sh"
 
-capture_x11() {
-  local dest="$1"
-  if command -v lightshot >/dev/null 2>&1; then
-    lightshot "$dest" >/dev/null
-    return 0
-  fi
-  # ImageMagick import — reliable on psxitarch when Lightshot binary is missing.
-  if command -v import >/dev/null 2>&1; then
-    runuser -u psxita -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} HOME=/home/psxita \
-      timeout 20 import -window root "$dest" >/dev/null 2>&1 && return 0
-  fi
-  if command -v scrot >/dev/null 2>&1; then
-    runuser -u psxita -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} HOME=/home/psxita \
-      scrot -z -o "$dest"
-    return 0
-  fi
-  return 1
-}
-
-if capture_x11 "$LIGHT"; then
-  cp -f "$LIGHT" "$X11"
-  cp -f "$LIGHT" "$PNG"
-  chmod a+r "$LIGHT" "$X11" "$PNG"
-  echo "lightshot/scrot -> $LIGHT ($(wc -c <"$LIGHT") bytes)"
-  echo "also $X11 $PNG"
+if [[ -x "$_USER_HELPER" ]] && "$_USER_HELPER" "$LIGHT"; then
+  :
+elif [[ -x "$_USER_HELPER" ]]; then
+  echo "ps4-hdmi-screenshot-user failed — falling back to fb0" >&2
+  echo "  install: sudo /usr/local/sbin/install-hdmi-screenshot-deps-ps4.sh" >&2
 else
-  echo "lightshot/scrot unavailable — falling back to fb0" >&2
+  echo "missing ps4-hdmi-screenshot-user.sh — falling back to fb0" >&2
 fi
 
 # Always dump fb0 too (debug / plane compare)

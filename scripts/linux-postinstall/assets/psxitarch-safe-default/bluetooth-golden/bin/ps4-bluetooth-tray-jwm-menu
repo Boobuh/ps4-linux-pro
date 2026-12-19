@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# JWM <Include exec:…> — dynamic Bluetooth device rows (RMB tray menu).
+# Prints JWM XML on stdout. Must be fast (<1s).
+set -euo pipefail
+
+xml_esc() {
+  python3 - "$1" <<'PY'
+import sys, xml.sax.saxutils as x
+print(x.escape(sys.argv[1]))
+PY
+}
+
+bluetoothctl power on >/dev/null 2>&1 || true
+
+shopt -s lastpipe
+while read -r _ mac; do
+  [[ -n "$mac" ]] || continue
+  name=$mac
+  connected=0
+  while IFS= read -r line; do
+    case "$line" in
+      "Name:"*) name="${line#Name: }" ;;
+      "Alias:"*) name="${line#Alias: }" ;;
+      "Connected: yes") connected=1 ;;
+    esac
+  done < <(bluetoothctl info "$mac" 2>/dev/null || true)
+  label="$name"
+  if [[ "$connected" -eq 1 ]]; then
+    label="$name  ✓"
+    action="disconnect"
+  else
+    action="connect"
+  fi
+  el=$(xml_esc "$label")
+  printf '        <Program label="%s">exec:/usr/local/bin/ps4-bt-device.sh %s %s</Program>\n' \
+    "$el" "$mac" "$action"
+done < <(bluetoothctl devices 2>/dev/null || true)
+
+if ! bluetoothctl devices 2>/dev/null | grep -q .; then
+  el=$(xml_esc "(No paired devices — Add in settings)")
+  printf '        <Program label="%s">exec:/usr/local/bin/ps4-bluetooth-gui</Program>\n' "$el"
+fi

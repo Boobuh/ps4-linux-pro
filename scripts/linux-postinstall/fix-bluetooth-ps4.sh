@@ -47,6 +47,10 @@ install_if_src "$SCRIPT_DIR/ps4-bt-device.sh" /usr/local/bin/ps4-bt-device.sh
 install_if_src "$SCRIPT_DIR/ps4-bt-adapter.sh" /usr/local/bin/ps4-bt-adapter.sh
 install_if_src "$SCRIPT_DIR/ps4-tray-shortcut.sh" /usr/local/bin/ps4-tray-shortcut.sh
 install_if_src "$SCRIPT_DIR/ps4-blueman-backend.sh" /usr/local/sbin/ps4-blueman-backend.sh
+if [[ -f "$SCRIPT_DIR/ps4-playstation-bt-icons.sh" ]]; then
+  install_if_src "$SCRIPT_DIR/ps4-playstation-bt-icons.sh" /usr/local/sbin/ps4-playstation-bt-icons.sh
+  bash "$SCRIPT_DIR/ps4-playstation-bt-icons.sh" "$U" || true
+fi
 # Ensure wrappers exist even if siblings missing (already deployed on console)
 [[ -x /usr/local/bin/ps4-bluetooth-gui ]] || { echo "missing ps4-bluetooth-gui" >&2; exit 1; }
 [[ -x /usr/local/sbin/ps4-blueman-backend.sh ]] || { echo "missing ps4-blueman-backend.sh" >&2; exit 1; }

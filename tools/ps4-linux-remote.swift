@@ -14,7 +14,7 @@ struct Cfg {
     var host = ProcessInfo.processInfo.environment["PS4_HOST"] ?? "10.0.1.7"
     var ftpPort = 2121
     var httpPort = 8766
-    var sshUser = ProcessInfo.processInfo.environment["PS4_SSH_USER"] ?? "root"
+    var sshUser = ProcessInfo.processInfo.environment["PS4_SSH_USER"] ?? "psxita"
     var repoRoot: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     }
@@ -70,11 +70,13 @@ enum OsMode { case goldhenFTP, archSSH, offline }
 
 func probe(_ host: String, ftpPort: Int, key: URL) -> OsMode {
     if FileManager.default.fileExists(atPath: key.path) {
-        if let (_, st) = try? sh("/usr/bin/ssh", [
-            "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", "-o", "StrictHostKeyChecking=no",
-            "-i", key.path, "root@\(host)", "true",
-        ], timeout: 8), st == 0 {
-            return .archSSH
+        for user in ["psxita", "root"] {
+            if let (_, st) = try? sh("/usr/bin/ssh", [
+                "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", "-o", "StrictHostKeyChecking=no",
+                "-i", key.path, "\(user)@\(host)", "true",
+            ], timeout: 8), st == 0 {
+                return .archSSH
+            }
         }
     }
     if let (_, st) = try? sh("/usr/bin/curl", ["--connect-timeout", "3", "-m", "5", "ftp://\(host):\(ftpPort)/"], timeout: 8),
@@ -294,19 +296,33 @@ func captureScreenshot(_ cfg: Cfg, output: String) throws {
     let inline = #"""
     set +e
     OUT=/tmp/lightshot-now.png
-    AUTH=$(ls -t /tmp/serverauth.* 2>/dev/null | head -1 || true)
     export DISPLAY=:0
-    [[ -n "${AUTH:-}" ]] && export XAUTHORITY="$AUTH"
+    export HOME="${HOME:-/home/psxita}"
+    if [[ -z "${XAUTHORITY:-}" ]]; then
+      for a in /home/psxita/.Xauthority "$HOME/.Xauthority"; do
+        [[ -f "$a" ]] && export XAUTHORITY="$a" && break
+      done
+    fi
+    if [[ -z "${XAUTHORITY:-}" ]]; then
+      AUTH=$(ls -t /tmp/serverauth.* 2>/dev/null | head -1 || true)
+      [[ -n "${AUTH:-}" ]] && export XAUTHORITY="$AUTH"
+    fi
+    if [[ -x /usr/local/bin/ps4-hdmi-screenshot-user.sh ]]; then
+      if /usr/local/bin/ps4-hdmi-screenshot-user.sh "$OUT"; then
+        echo "inline-ok $(wc -c <"$OUT")"
+        exit 0
+      fi
+    fi
     run_x() {
       if [[ "$(id -u)" -eq 0 ]]; then
-        runuser -u psxita -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} HOME=/home/psxita "$@"
+        runuser -u psxita -- env DISPLAY=:0 ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} HOME=/home/psxita "$@"
       else
-        env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} HOME="${HOME:-/home/psxita}" "$@"
+        env DISPLAY=:0 ${XAUTHORITY:+XAUTHORITY="$XAUTHORITY"} HOME="${HOME:-/home/psxita}" "$@"
       fi
     }
     ok=0
     if command -v lightshot >/dev/null 2>&1; then
-      lightshot "$OUT" >/dev/null 2>&1 && ok=1
+      run_x lightshot "$OUT" >/dev/null 2>&1 && ok=1
     fi
     if [[ "$ok" -eq 0 ]] && command -v import >/dev/null 2>&1; then
       run_x timeout 20 import -window root "$OUT" >/dev/null 2>&1 && ok=1
@@ -320,7 +336,7 @@ func captureScreenshot(_ cfg: Cfg, output: String) throws {
       echo "inline-ok $(wc -c <"$OUT")"
       exit 0
     fi
-    echo "inline-miss" >&2
+    echo "inline-miss (install: sudo /usr/local/sbin/install-hdmi-screenshot-deps-ps4.sh)" >&2
     exit 1
     """#
 
@@ -334,7 +350,7 @@ func captureScreenshot(_ cfg: Cfg, output: String) throws {
     // 2) Pipe repo helper on stdin (still no scp of the .sh onto the console).
     let script = cfg.scriptsDir.appendingPathComponent("ps4-hdmi-screenshot.sh")
     if FileManager.default.fileExists(atPath: script.path) {
-        let remoteRun = cfg.sshUser == "root" ? "bash -s" : "sudo -n bash -s"
+        let remoteRun = cfg.sshUser == "root" ? "bash -s" : "sudo bash -s"
         _ = try? sshBashStdin(cfg, localScript: script, remoteCmd: remoteRun, timeout: 60)
         if try pullScreenshotPNG(cfg, to: outURL) {
             print(outURL.path)
@@ -422,7 +438,7 @@ do {
           swift tools/ps4-linux-remote.swift serve [--port 8766]
           swift tools/ps4-linux-remote.swift upload-bootstrap [--host 10.0.1.7]
           swift tools/ps4-linux-remote.swift probe | exec | push | pull
-        Env: PS4_HOST, PS4_SSH_USER (default root)
+        Env: PS4_HOST, PS4_SSH_USER (default psxita)
         """)
     }
 } catch {

@@ -1,0 +1,170 @@
+#!/bin/bash
+# Make "Bluetooth devices" open Blueman and bring the adapter up. Root on psxitarch.
+set -euo pipefail
+[[ "$(id -u)" -eq 0 ]] || { echo "Run as root (sudo -i)" >&2; exit 1; }
+
+U="${1:-psxita}"
+HOME_DIR="$(getent passwd "$U" | cut -d: -f6)"
+[[ -n "$HOME_DIR" && -d "$HOME_DIR" ]] || { echo "no home for $U" >&2; exit 1; }
+
+echo "=== fix-bluetooth-ps4 $(date) ==="
+
+# --- Stack: daemon + rfkill ---
+pacman -Qi bluez bluez-utils blueman >/dev/null 2>&1 || \
+  pacman -S --noconfirm --needed bluez bluez-utils blueman 2>/dev/null || true
+
+systemctl unmask bluetooth.service 2>/dev/null || true
+systemctl enable bluetooth.service 2>/dev/null || true
+systemctl restart bluetooth.service 2>/dev/null || systemctl start bluetooth.service 2>/dev/null || true
+rfkill unblock bluetooth 2>/dev/null || true
+sleep 1
+
+if command -v bluetoothctl >/dev/null 2>&1; then
+  bluetoothctl power on 2>/dev/null || true
+  bluetoothctl pairable on 2>/dev/null || true
+  bluetoothctl discoverable on 2>/dev/null || true
+  bluetoothctl show 2>/dev/null | head -20 || true
+fi
+
+# --- GUI: applet DBus backend (no Dock tray) + manager wrapper ---
+# See docs/PS4-BLUETOOTH-TRAY.md — manager needs applet; StatusIcon tray is broken on JWM.
+install -d -m 755 /usr/local/bin /usr/local/sbin
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+install_if_src() {
+  local src=$1 dest=$2
+  [[ -f "$src" ]] || return 0
+  # Same path when script lives in /usr/local/sbin — do not abort under set -e
+  [[ "$(readlink -f "$src" 2>/dev/null || echo "$src")" = "$(readlink -f "$dest" 2>/dev/null || echo "$dest")" ]] && return 0
+  install -m755 "$src" "$dest" 2>/dev/null || cp -f "$src" "$dest"
+  chmod 755 "$dest" 2>/dev/null || true
+}
+if [[ -f "$SCRIPT_DIR/ps4-bluetooth-gui.sh" ]]; then
+  install_if_src "$SCRIPT_DIR/ps4-bluetooth-gui.sh" /usr/local/bin/ps4-bluetooth-gui
+fi
+install_if_src "$SCRIPT_DIR/ps4-bluetooth-tray-menu.py" /usr/local/bin/ps4-bluetooth-tray-menu.py
+install_if_src "$SCRIPT_DIR/ps4-bluetooth-tray-jwm-menu" /usr/local/bin/ps4-bluetooth-tray-jwm-menu
+install_if_src "$SCRIPT_DIR/ps4-bt-device.sh" /usr/local/bin/ps4-bt-device.sh
+install_if_src "$SCRIPT_DIR/ps4-bt-adapter.sh" /usr/local/bin/ps4-bt-adapter.sh
+install_if_src "$SCRIPT_DIR/ps4-tray-shortcut.sh" /usr/local/bin/ps4-tray-shortcut.sh
+install_if_src "$SCRIPT_DIR/ps4-blueman-backend.sh" /usr/local/sbin/ps4-blueman-backend.sh
+if [[ -f "$SCRIPT_DIR/ps4-playstation-bt-icons.sh" ]]; then
+  install_if_src "$SCRIPT_DIR/ps4-playstation-bt-icons.sh" /usr/local/sbin/ps4-playstation-bt-icons.sh
+  bash "$SCRIPT_DIR/ps4-playstation-bt-icons.sh" "$U" || true
+fi
+# Ensure wrappers exist even if siblings missing (already deployed on console)
+[[ -x /usr/local/bin/ps4-bluetooth-gui ]] || { echo "missing ps4-bluetooth-gui" >&2; exit 1; }
+[[ -x /usr/local/sbin/ps4-blueman-backend.sh ]] || { echo "missing ps4-blueman-backend.sh" >&2; exit 1; }
+
+# Desktop entry used by xdgmenumaker / JWM Applications menu
+install -d -m 755 -o "$U" -g "$U" "$HOME_DIR/.local/share/applications"
+cat >"$HOME_DIR/.local/share/applications/blueman-manager.desktop" <<'EOF'
+[Desktop Entry]
+Name=Bluetooth devices
+Comment=Manage Bluetooth pairings
+Exec=/usr/local/bin/ps4-bluetooth-gui
+Icon=blueman
+Terminal=false
+Type=Application
+Categories=Settings;HardwareSettings;
+StartupNotify=true
+EOF
+chown "$U:$U" "$HOME_DIR/.local/share/applications/blueman-manager.desktop"
+
+# Also system-wide so menu rebuilds pick it up
+install -d /usr/share/applications
+cp -a "$HOME_DIR/.local/share/applications/blueman-manager.desktop" \
+  /usr/share/applications/ps4-bluetooth-devices.desktop
+
+# --- Policy: applet DBus yes; blueman-tray Dock icon no; white TrayButton yes ---
+# docs/PS4-BLUETOOTH-TRAY.md
+pkill -9 -u "$U" -f 'blueman-tray|blueman-manager' 2>/dev/null || true
+install -d /etc/xdg/autostart "$HOME_DIR/.config/autostart"
+cat >/etc/xdg/autostart/blueman.desktop <<'EOF'
+[Desktop Entry]
+Name=Blueman backend (no Dock tray)
+Comment=Starts via ps4-blueman-backend.sh from JWM — do not use stock applet tray
+Exec=/usr/local/sbin/ps4-blueman-backend.sh
+Hidden=true
+X-GNOME-Autostart-enabled=false
+Type=Application
+EOF
+cat >"$HOME_DIR/.config/autostart/blueman.desktop" <<'EOF'
+[Desktop Entry]
+Name=Blueman
+Hidden=true
+X-GNOME-Autostart-enabled=false
+Type=Application
+EOF
+chown -R "$U:$U" "$HOME_DIR/.config/autostart"
+
+install -d "$HOME_DIR/.icons/jwm" /usr/share/jwm
+if [[ -f /usr/share/icons/Papirus-Dark/24x24/panel/bluetooth-active.svg ]]; then
+  cp -f /usr/share/icons/Papirus-Dark/24x24/panel/bluetooth-active.svg \
+    "$HOME_DIR/.icons/jwm/bluetooth-tray-white.svg"
+  cp -f /usr/share/icons/Papirus-Dark/24x24/panel/bluetooth-active.svg \
+    /usr/share/jwm/bluetooth-tray-white.svg
+  chown -R "$U:$U" "$HOME_DIR/.icons" 2>/dev/null || true
+fi
+
+for jwm in "$HOME_DIR"/.jwmrc "$HOME_DIR"/.jwmrc-*; do
+  [[ -f "$jwm" ]] || continue
+  # Stock StartupCommand uses XML &amp; — match both encodings
+  sed -i '/blueman-applet/d' "$jwm" 2>/dev/null || true
+  if ! grep -q 'ps4-blueman-backend.sh' "$jwm" 2>/dev/null; then
+    if grep -q 'nm-applet &amp;' "$jwm" 2>/dev/null; then
+      sed -i '/nm-applet &amp;/a\       /usr/local/sbin/ps4-blueman-backend.sh \&amp;' "$jwm" 2>/dev/null || true
+    else
+      sed -i '/nm-applet \&/a\       /usr/local/sbin/ps4-blueman-backend.sh \&' "$jwm" 2>/dev/null || true
+    fi
+  fi
+  if ! grep -q 'bluetoothctl power on' "$jwm" 2>/dev/null; then
+    if grep -q 'nm-applet &amp;' "$jwm" 2>/dev/null; then
+      sed -i '/nm-applet &amp;/a\       ( sleep 2; bluetoothctl power on; bluetoothctl pairable on ) \&amp;' "$jwm" 2>/dev/null || true
+    else
+      sed -i '/nm-applet \&/a\       ( sleep 2; bluetoothctl power on; bluetoothctl pairable on ) \&' "$jwm" 2>/dev/null || true
+    fi
+  fi
+  if ! grep -q 'ps4-bluetooth-gui' "$jwm" 2>/dev/null; then
+    sed -i '/<Program icon="leafpad.svg" label="Text Editor">leafpad<\/Program>/a\        <Program icon="blueman.svg" label="Bluetooth devices">/usr/local/bin/ps4-bluetooth-gui</Program>' "$jwm" 2>/dev/null || \
+    sed -i '/<\/RootMenu>/i\        <Program label="Bluetooth devices">/usr/local/bin/ps4-bluetooth-gui</Program>' "$jwm" 2>/dev/null || true
+  fi
+  # Clock may be bare or wrap <Button> — insert TrayButton before either form
+  if ! grep -q 'ps4-bluetooth-gui</TrayButton>' "$jwm" 2>/dev/null; then
+    if grep -q '<Clock format="%H:%M">' "$jwm" 2>/dev/null; then
+      sed -i 's|<Clock format="%H:%M">|        <TrayButton icon="bluetooth-tray-white.svg" popup="Bluetooth devices">exec:/usr/local/bin/ps4-bluetooth-gui</TrayButton>\n        <Clock format="%H:%M">|' "$jwm" 2>/dev/null || true
+    fi
+  else
+    sed -i 's|TrayButton icon="blueman.svg" popup="Bluetooth devices"|TrayButton icon="bluetooth-tray-white.svg" popup="Bluetooth devices"|' "$jwm" 2>/dev/null || true
+  fi
+done
+chown "$U:$U" "$HOME_DIR"/.jwmrc-* 2>/dev/null || true
+chown -h "$U:$U" "$HOME_DIR/.jwmrc" 2>/dev/null || true
+
+install -d /etc/polkit-1/rules.d
+cat >/etc/polkit-1/rules.d/51-ps4-bluetooth.rules <<EOF
+polkit.addRule(function(action, subject) {
+  if ((action.id.indexOf("org.bluez") === 0 ||
+       action.id.indexOf("org.freedesktop.NetworkManager") === 0) &&
+      subject.user == "$U") {
+    return polkit.Result.YES;
+  }
+});
+EOF
+
+UID_U="$(id -u "$U")"
+if pgrep -u "$U" -x jwm >/dev/null 2>&1; then
+  runuser -u "$U" -- env DISPLAY=:0 HOME="$HOME_DIR" \
+    XDG_RUNTIME_DIR=/run/user/"$UID_U" \
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/"$UID_U"/bus \
+    /usr/local/sbin/ps4-blueman-backend.sh 2>/dev/null || true
+  runuser -u "$U" -- env DISPLAY=:0 HOME="$HOME_DIR" \
+    XDG_RUNTIME_DIR=/run/user/"$UID_U" \
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/"$UID_U"/bus \
+    jwm -restart 2>/dev/null || true
+fi
+
+echo
+echo "OK — click white BT by clock (or menu → Bluetooth devices)"
+echo "Backend: blueman-applet without blueman-tray Dock icon"
+echo "Docs: docs/PS4-BLUETOOTH-TRAY.md"
+echo "Daemon: systemctl status bluetooth"

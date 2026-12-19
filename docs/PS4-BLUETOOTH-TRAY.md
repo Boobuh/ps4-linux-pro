@@ -4,7 +4,7 @@
 
 | Control | What it is | Action |
 |---------|------------|--------|
-| **JWM white `TrayButton` → `ps4-bluetooth-tray-menu.py --quick`** | `bluetooth-tray-white.png` next to the clock (not Start) | **LMB:** GTK flyout under the icon (paired devices, connect/disconnect). **RMB:** JWM menu `ps4-bluetooth-tray` (dynamic device rows + settings). Applet DBus via `ps4-blueman-backend.sh`; **no `blueman-tray` Dock**. |
+| **JWM white `TrayButton` → `ps4-bluetooth-tray-menu.py --quick`** | `bluetooth-tray-white.png` next to the clock (not Start) | **LMB:** GTK flyout (adapter status + **clickable** Turn on/off, devices, Add a device). **RMB:** JWM menu `ps4-bluetooth-tray` (full rows + Pair DS + settings). Applet DBus via `ps4-blueman-backend.sh`; **no `blueman-tray` Dock**. |
 | **Start menu → “Bluetooth devices”** | Same wrapper | Same |
 | **`ps4-blueman-backend.sh` on JWM startup** | Runs `blueman-applet` then reaps `blueman-tray` | Needed because **manager refuses to start without the applet** (`Blueman applet needs to be running`) |
 | **`bluetooth.service` + `bluetoothctl power on`** | BlueZ daemon | Autostart on boot |
@@ -19,12 +19,42 @@
 
 `StatusIcon` has `__unloadable__ = False` in Blueman 2.2, so gsettings cannot hide the Dock icon. **Durable fix:** divert `/usr/bin/blueman-tray` → `ps4-blueman-tray-noop.sh` (`ps4-blueman-divert-tray.sh`) so `launch('/usr/bin/blueman-tray')` from the applet is a no-op. Order-lock / backend still `pkill` stray tray procs after pacman restores the binary.
 
+## Golden restore (known-good stack)
+
+**2026-12-20 Baikal:** tray adapter status correct, LMB flyout, DualShock 4 Alias/icons, blueman backend without Dock tray.
+
+```bash
+# on console as root (from repo or after sync to HDD)
+sudo bash scripts/linux-postinstall/restore-bluetooth-golden-ps4.sh psxita
+# or when only /usr/local + HDD copies exist:
+sudo /usr/local/sbin/restore-bluetooth-golden-ps4.sh psxita
+```
+
+Snapshot: `scripts/linux-postinstall/assets/psxitarch-safe-default/bluetooth-golden/`  
+(`BLUETOOTH-GOLDEN-MANIFEST.txt`, mirrored under `/ps4hdd/system/boot/bluetooth-golden/`).  
+Agent memory: `graphify-out/memory/bluetooth-golden-restore-2026-12-20.md` — graph seeds `restore-bluetooth-golden-ps4.sh`, `adapter_status`, `ps4-playstation-bt-icons.sh`.  
+Gate: `bash scripts/check-bluetooth-golden.sh`.
+
 ## Apply / repair
 
 ```bash
 # on console as root
 bash scripts/linux-postinstall/fix-bluetooth-ps4.sh psxita
+# names + PlayStation icons in Blueman (Modalias → Alias DualShock 4 / DualSense):
+sudo bash /usr/local/sbin/ps4-playstation-bt-icons.sh psxita
 ```
+
+### Linux / upstream (names + “full” pad support)
+
+Sony always advertises BT **Name: Wireless Controller**. For menus use BlueZ **Alias** (`bluetoothctl set-alias` or our `ps4-bt-alias-playstation.sh` from **Modalias** `054c:09cc` → DualShock 4, `0ce6` → DualSense). evdev `NAME=` stays “Wireless Controller” on older kernels — games use `/dev/input/js*` or Steam Input; udev cannot rename that sysfs string ([Ask Ubuntu](https://askubuntu.com/questions/1468481/udev-rule-to-change-bluetooth-controller-name)).
+
+| Layer | What works on psxitarch |
+|-------|-------------------------|
+| **HID + input** | Kernel **5.4** + `hid-sony` / generic HID — DS4 connects with gamepad + touchpad + motion nodes when bond is good |
+| **hid-playstation** | Mainline **≥ 5.12** (DualSense LED/FF extras); not on stock psxitarch 5.4 |
+| **BlueZ** | **5.60** here; DualSense on desktop Arch sometimes needs `UserspaceHID=true` in `/etc/bluetooth/input.conf` + newer kernel — see [Gentoo DualShock wiki](https://wiki.gentoo.org/wiki/Sony_DualShock), [BlueZ #614](https://github.com/bluez/bluez/issues/614) |
+| **Re-pair / broken bond** | Empty UUIDs → I/O error — `ps4-dualshock-fix.sh` (SHARE+PS) |
+| **BT mic / headset** | Open — `docs/PS4-DUALSHOCK-BT-MIC.md` |
 
 That script now enforces: daemon on, applet DBus backend **without** Dock tray, **one** working clock-side TrayButton + menu entry.
 

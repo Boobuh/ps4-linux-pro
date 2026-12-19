@@ -1,0 +1,10 @@
+golden=2026-12-20T00:17:00+02:00
+label=golden-bluetooth-tray-dualshock4
+hardware=Baikal Pro psxitarch
+evidence=tray adapter On (D-Bus+tab parse); DualShock 4 Alias from Modalias 054c:09cc; LMB flyout Turn on/off; Blueman patched icons
+restore=sudo /usr/local/sbin/restore-bluetooth-golden-ps4.sh psxita
+restore_repo=sudo bash /home/psxita/dev/ps4-linux-pro/scripts/linux-postinstall/restore-bluetooth-golden-ps4.sh psxita
+docs=docs/PS4-BLUETOOTH-TRAY.md
+memory=graphify-out/memory/bluetooth-golden-restore-2026-12-20.md
+bin=ps4-bluetooth-tray-menu.py ps4-bluetooth-gui.sh ps4-blueman-backend.sh ps4-bt-adapter.sh ps4-bt-device.sh ps4-bluetooth-tray-jwm-menu ps4-playstation-bt-icons.sh ps4-bt-autoreconnect.sh ps4-tray-shortcut.sh fix-bluetooth-ps4.sh
+pair_repair=sudo /usr/local/sbin/ps4-dualshock-fix.sh

@@ -26,7 +26,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Keyboard layout US + UA | `setxkbmap us,ua` / `40-ps4-hid-combo.conf`; Alt+Shift toggles |
 | Ignore Consumer Control / System Control as extra pointers | `MatchProduct` `Option Ignore` in `40-ps4-hid-combo.conf` |
 | Seat0 for X | Recovery `getty@tty2`/`tty3` **stopped + disabled** before desktop |
-| Bluetooth daemon + white tray button | `bluetooth.service` + `ps4-blueman-backend.sh` + JWM `TrayButton` → `ps4-bluetooth-gui` |
+| Bluetooth daemon + white tray button | `bluetooth.service` + `ps4-blueman-backend.sh` + tray LMB `ps4-bluetooth-tray-menu.py --quick`; **golden:** `restore-bluetooth-golden-ps4.sh` (2026-12-20 adapter On + DualShock 4 Alias) |
 | GoldHEN FTP on Orbis only | `10.0.1.7:2121` (IP can move); push/read `/data/linux/boot/` **while on GoldHEN** — **FTP is unavailable during Arch boot/desktop** (2026-12-19) |
 | Arch SSH on Linux only | Wi‑Fi `psxita@10.0.1.11` and/or LAN `psxita@10.0.1.7` (`eth0`) after NM is up — **no SSH on Orbis**; use FTP there instead (2026-12-19) |
 | Built-in Baikal LAN (`ps4_gbe`) | Kernel **`5.4.247-neocine-1.1-mts`** (and `-mts-cec`) binds `104d:90d8` → `eth0`; NM `ps4-ethernet`; proven 2026-12-17 |
