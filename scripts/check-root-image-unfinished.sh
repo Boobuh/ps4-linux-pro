@@ -31,7 +31,7 @@ need "$SNIP" 'resume installer' "confirmed unfinished root must resume installer
 need "$SNIP" 'ps4_boot_catch' "init errors must go through the unified boot handler"
 need "$SNIP" 'cannot read root image' "init must not mkfs on unreadable superblock"
 need "$SNIP" 'ps4_watchdog_start_postufs 7200' "installer path must re-arm a long watchdog"
-need "$INST" 'INSTALL_HDD_SCRIPT_REV=16' "install-HDD rev must be 16"
+need "$INST" 'INSTALL_HDD_SCRIPT_REV=17' "install-HDD rev must be 17"
 if ! grep -qF 'Boot intent — resume unfinished root (confirmed no ext superblock)' "$INST"; then
   echo "FAIL: install-HDD Boot may resume only confirmed zeros"
   fail=1
@@ -74,7 +74,7 @@ fi
 SYNC="$REPO/tools/ps4-linux-sync.swift"
 need "$SYNC" 'installGBExplicit' "sync must not stomp console size unless --install-gb"
 need "$SYNC" 'ps4-arch-size-gb' "sync must mirror size SoT with install-gb"
-need "$SYNC" 'try "16' "sync initramfs stamp must be rev 16"
+need "$SYNC" 'try "17' "sync initramfs stamp must be rev 17"
 need "$SYNC" 'ps4-boot-handler.sh' "sync must pack unified boot handler"
 need "$SLOT" 'stat -c %s' "slot image size must use stat, not a full-file read"
 need "$SLOT_SOT" 'stat -c %s' "SoT slot helper must size images with stat"

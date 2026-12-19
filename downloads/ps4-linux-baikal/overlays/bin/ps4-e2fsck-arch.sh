@@ -237,11 +237,40 @@ grow_hdmi() {
 	unset PS4_BLOG_HDMI_ONLY
 }
 
+# One tool line → SoT via ps4_boot_log (grow) + HDMI via grow_hdmi (LOGGER-ONLY).
+grow_stream_emit() {
+	_lbl=$1
+	_ln=$2
+	[ -n "$_ln" ] || return 0
+	case "$_ln" in
+	Pass*|Running\ additional*|Multiply*|Inode\ *|Fix\?*|e2fsck\ *|Error\ *)
+		_pass_hint=$_ln
+		;;
+	esac
+	if command -v ps4_boot_log >/dev/null 2>&1; then
+		ps4_boot_log grow "${_lbl}: $_ln"
+	else
+		echo "[$(grow_stamp)] [grow] ${_lbl}: $_ln" >>"$LOG" 2>/dev/null || true
+	fi
+	case "$_ln" in
+	*[0-9]'%'*)
+		if [ "$_ln" != "$_last_hdmi" ]; then
+			grow_hdmi "${_lbl}: $_ln"
+			_last_hdmi=$_ln
+		fi
+		;;
+	*)
+		grow_hdmi "${_lbl}: $_ln"
+		_last_hdmi=$_ln
+		;;
+	esac
+	_last_line_t=${_t:-0}
+}
+
 # Run e2fsck/resize2fs with verbose + progress on HDMI (logs mode).
 # - e2fsck: -v -C 0 (pass detail + % progress; CR→NL)
 # - resize2fs: -p when supported
 # Sets STREAM_RC. Args: LABEL MAX_SEC cmd [args…]
-# No "still running (Ns)" spam — each tool line is date-stamped; duration = stamp delta.
 grow_stream_cmd() {
 	_lbl=$1
 	_max=$2
@@ -252,12 +281,14 @@ grow_stream_cmd() {
 	: >"$_outf" 2>/dev/null || { _outf=/tmp/ps4-e2-stream.out; _norm=/tmp/ps4-e2-stream.norm; }
 	: >"$_outf"
 	: >"$_norm"
-	grow_log "${_lbl}: starting ($*)"
+	_last_hdmi=
+	_pass_hint=
+	_last_line_t=0
+	grow_log "${_lbl}: starting ($*) — stream lines → ps4_boot_log [grow]"
 	"$@" >"$_outf" 2>&1 &
 	_spid=$!
 	_t=0
 	_seen=0
-	_last_hdmi=
 	while kill -0 "$_spid" 2>/dev/null; do
 		_t=$((_t + 1))
 		# Emit new lines (e2fsck -C 0 uses \r — normalize once per tick)
@@ -268,32 +299,22 @@ grow_stream_cmd() {
 			while [ "$_seen" -lt "$_cur" ] 2>/dev/null; do
 				_seen=$((_seen + 1))
 				_ln=$(sed -n "${_seen}p" "$_norm" 2>/dev/null)
-				[ -n "$_ln" ] || continue
-				echo "${_lbl}: $_ln" >>"$LOG" 2>/dev/null || true
-				case "$_ln" in
-				*[0-9]'%'*)
-					if [ "$_ln" != "$_last_hdmi" ]; then
-						grow_hdmi "${_lbl}: $_ln"
-						_last_hdmi=$_ln
-					fi
-					;;
-				*)
-					grow_hdmi "${_lbl}: $_ln"
-					_last_hdmi=$_ln
-					;;
-				esac
+				grow_stream_emit "$_lbl" "$_ln"
 			done
 		fi
-		# Heartbeat when progress stalls (animation + logs) — avoids "frozen boot" during long e2fsck
-		if [ $((_t % 60)) -eq 0 ] && [ "$_t" -gt 0 ] 2>/dev/null; then
-			_hb="${_lbl}: still running (${_t}s / max ${_max}s)"
-			echo "$_hb" >>"$LOG" 2>/dev/null || true
+		# Heartbeat when output stalls (Pass 1B / multiply-claimed has no % bar)
+		_idle=$((_t - _last_line_t))
+		_hb_every=15
+		[ "$_idle" -lt 5 ] 2>/dev/null && _hb_every=30
+		if [ $((_t % _hb_every)) -eq 0 ] && [ "$_t" -gt 0 ] 2>/dev/null; then
+			_hb="${_lbl}: still running (${_t}s / max ${_max}s; idle ${_idle}s)"
+			[ -n "$_pass_hint" ] && _hb="$_hb — $_pass_hint"
+			grow_log "$_hb"
 			e2fsck_splash "$_hb"
-			grow_hdmi "$_hb"
 		fi
 		# Soft timeout only (no periodic timer lines on HDMI)
 		if [ "$_t" -ge "$_max" ] 2>/dev/null; then
-			grow_err "TIMEOUT ${_lbl} (limit ${_max}s) — see stamps above for duration"
+			grow_err "TIMEOUT ${_lbl} (limit ${_max}s) — see [grow] stamps in ps4-boot.log"
 			kill "$_spid" 2>/dev/null || true
 			$SLEEP 1
 			kill -9 "$_spid" 2>/dev/null || true
@@ -303,7 +324,16 @@ grow_stream_cmd() {
 	done
 	wait "$_spid" 2>/dev/null
 	STREAM_RC=$?
-	grow_log "${_lbl}: finished rc=$STREAM_RC"
+	if [ -f "$_norm" ]; then
+		_cur=$(wc -l <"$_norm" 2>/dev/null | tr -cd '0-9')
+		[ -n "$_cur" ] || _cur=0
+		while [ "$_seen" -lt "$_cur" ] 2>/dev/null; do
+			_seen=$((_seen + 1))
+			_ln=$(sed -n "${_seen}p" "$_norm" 2>/dev/null)
+			grow_stream_emit "$_lbl" "$_ln"
+		done
+	fi
+	grow_log "${_lbl}: finished rc=$STREAM_RC (${_t}s elapsed)"
 	return 0
 }
 
@@ -906,8 +936,16 @@ fi
 # Smoke-test linkage (missing libcom_err caused rc=127 and EXT4 errors forever)
 if ! "$E2FSCK" -V >/dev/null 2>&1; then
 	grow_err "FATAL: e2fsck will not run (missing libs?) — dump follows"
-	"$E2FSCK" -V 2>&1 | head -20 >>"$LOG" 2>/dev/null || true
-	ls -la /lib/ld-musl* /lib/libcom_err* /lib/libblkid* /lib/libuuid* /lib/libext2fs* /lib/libe2p* 2>&1 | head -40 >>"$LOG" 2>/dev/null || true
+	_dump=/run/ps4-e2fsck-libdump.$$
+	"$E2FSCK" -V 2>&1 | head -20 >"$_dump" 2>/dev/null || true
+	while IFS= read -r _dl; do
+		grow_log "e2fsck -V: $_dl"
+	done <"$_dump"
+	ls -la /lib/ld-musl* /lib/libcom_err* /lib/libblkid* /lib/libuuid* /lib/libext2fs* /lib/libe2p* 2>&1 | head -40 >"$_dump" 2>/dev/null || true
+	while IFS= read -r _dl; do
+		grow_log "libs: $_dl"
+	done <"$_dump"
+	rm -f "$_dump" 2>/dev/null || true
 	# Do NOT touch DONE — next boot with fixed libs must retry
 	exit 0
 fi

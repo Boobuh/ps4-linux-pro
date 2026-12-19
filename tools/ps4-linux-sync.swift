@@ -455,7 +455,7 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
     try FileManager.default.createDirectory(at: etcDir, withIntermediateDirectories: true)
     let revStamp = etcDir.appendingPathComponent("ps4-linux-install-hdd.rev")
     // Keep in sync with InstallHddScriptGuard.scriptRevision (PS4LinuxCore).
-    try "16\n".write(to: revStamp, atomically: true, encoding: .utf8)
+    try "17\n".write(to: revStamp, atomically: true, encoding: .utf8)
 
     let slotOverlay = cfg.assetRoot.appendingPathComponent("overlays/bin/ps4-linux-slot.sh")
     let slotDest = work.appendingPathComponent("bin/ps4-linux-slot.sh")

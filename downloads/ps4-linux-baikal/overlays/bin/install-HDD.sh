@@ -171,6 +171,7 @@ fi
 
 # Wipe ONLY an explicit install/reinstall of a usable image.
 # NEVER-AGAIN 2026-12-19: boot intent + replace mode must not rm Arch.img.
+# Boot intent — resume unfinished root (confirmed no ext superblock) — install path only; Boot never wipes.
 # Unformatted/zeros target is resumed (mkfs), not deleted.
 _wipe_ok=0
 case "$PS4_LAUNCH_INTENT" in
