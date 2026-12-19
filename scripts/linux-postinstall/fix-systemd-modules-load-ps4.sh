@@ -4,6 +4,9 @@
 set -euo pipefail
 [[ "$(id -u)" -eq 0 ]] || { echo "Run as root" >&2; exit 1; }
 
+install -m755 "$0" /usr/local/sbin/ps4-fix-systemd-modules-load.sh 2>/dev/null || \
+  cp -f "$0" /usr/local/sbin/ps4-fix-systemd-modules-load.sh 2>/dev/null || true
+
 echo "=== fix-systemd-modules-load-ps4 $(date) ==="
 
 mkdir -p /etc/modules-load.d /var/lib/ps4-linux-pro

@@ -57,7 +57,7 @@ swift tools/ps4-linux-remote.swift screenshot --host 10.0.1.7 tmp/ps4-hdmi-scree
 
 ## Live desktop stream (x11vnc → macOS Screen Sharing)
 
-Watch + control Arch `:0` from the Mac. **Enabled on every boot** (`ps4-x11vnc.service`, waits for X).
+Watch + control Arch `:0` from the Mac. **Enabled on every boot** (`ps4-x11vnc.service`, waits for X). Stream uses `-noshm` (Baikal X rejects MIT-SHM). If the HDD stamp says OK but the package/unit is missing after a root refresh, polish clears the stamp and reinstalls.
 
 ```bash
 # Install / re-enable on console (also run from desktop-pre once):

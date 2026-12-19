@@ -43,6 +43,8 @@ build_args() {
     -rfbauth "$PASSFILE"
     -ncache 0
     -threads
+    # Baikal X :0 rejects MIT-SHM attach (BadAccess) — x11vnc then exits.
+    -noshm
     -o "$LOG"
   )
   if [[ "$LOCALHOST" == "1" || "$LOCALHOST" == "true" ]]; then

@@ -104,9 +104,13 @@ else
 fi
 
 if [[ -n "$CURSOR_BIN" ]]; then
-  # AppImage needs --no-sandbox on many PS4 images
-  if [[ "$CURSOR_BIN" == *.AppImage ]]; then
-    CURSOR_EXEC="$CURSOR_BIN --no-sandbox %F"
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+  [[ -f "$SCRIPT_DIR/ps4-cursor.sh" ]] && install -m755 "$SCRIPT_DIR/ps4-cursor.sh" /usr/local/bin/ps4-cursor
+  # Always prefer wrapper: single-instance + --classic IDE + SQLite heal
+  if [[ -x /usr/local/bin/ps4-cursor ]]; then
+    CURSOR_EXEC="/usr/local/bin/ps4-cursor %F"
+  elif [[ "$CURSOR_BIN" == *.AppImage ]]; then
+    CURSOR_EXEC="$CURSOR_BIN --no-sandbox --classic %F"
   else
     CURSOR_EXEC="$CURSOR_BIN %F"
   fi
@@ -132,7 +136,7 @@ if [[ -n "$CURSOR_BIN" ]]; then
   if [[ ! -x "$BIN_LOCAL/cursor" ]]; then
     cat >"$BIN_LOCAL/cursor" <<EOF
 #!/bin/bash
-exec "$CURSOR_BIN" --no-sandbox "\$@" >/dev/null 2>&1 &
+exec /usr/local/bin/ps4-cursor "\$@"
 EOF
     chmod +x "$BIN_LOCAL/cursor"
     chown "$U:$U" "$BIN_LOCAL/cursor"

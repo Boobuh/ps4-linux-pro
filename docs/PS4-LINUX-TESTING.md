@@ -19,6 +19,16 @@ Stages:
 
 Skip E2E automatically if FTP is down (CI-friendly).
 
+## Shell lint and tests (Mac)
+
+```bash
+bash scripts/macos-install-shell-linters.sh   # ShellCheck, shfmt, bats → tools/
+bash scripts/run-shell-tests.sh               # bats test/shell + scripts/test-*.sh
+bash scripts/lint-all.sh --quick              # ash + never-again checks + shell gate
+```
+
+**2026-12-19 result:** `lint-all.sh --quick` **PASSED**. ShellCheck 0.10.0 `-S error` and shfmt 3.10.0 parse covered 296 scripts. bats 1.14.0 ran 10 tests. These checks read the repo working tree. They do not prove HDMI or a console Boot.
+
 ## Unit tests only
 
 ```bash

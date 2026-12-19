@@ -150,6 +150,10 @@ EXTRA=(
 if [[ "${CURSOR_CLASSIC:-1}" == 1 ]]; then
   EXTRA+=(--classic)
 fi
+# Match Mac→Linux auth sync (peanuts / basic password store on headless PS4).
+if [[ "${CURSOR_PASSWORD_STORE:-basic}" == basic ]]; then
+  EXTRA+=(--password-store=basic)
+fi
 # PS4 amdgpu often blacks out Electron GPU compositing — default to software GL.
 # Override with CURSOR_SW_RENDER=0 for hardware GL experiments.
 if [[ "${CURSOR_SW_RENDER:-1}" == 1 ]]; then

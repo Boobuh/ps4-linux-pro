@@ -24,3 +24,5 @@ Two **HDMI products**, one **file log** stack.
 - **Launcher:** `ps4_bootdisp=logs|anim` + `ps4-boot-display.txt`
 
 Gate: `bash scripts/check-boot-display-two-products.sh`
+
+Initramfs packing and the logs-mode first-paint sequence: [`PS4-INITRAMFS.md`](PS4-INITRAMFS.md), [`PS4-BOOT-LOGS.md`](PS4-BOOT-LOGS.md).

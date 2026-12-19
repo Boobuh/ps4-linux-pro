@@ -1,0 +1,38 @@
+---
+description: Always query the local knowledge base before exploring docs or code
+alwaysApply: true
+---
+
+# Knowledge base — use it every turn
+
+Graphify covers **code**. Docs, rules, and scoreboards are in the local KB.
+
+## Required first step
+
+Before wide Grep/Glob, boot debug, or “what did we decide”:
+
+```bash
+export PATH="/Users/Shared/dev/ps4-linux-pro/tools/bin:$HOME/.local/bin:$PATH"
+bash scripts/kb-query.sh "words from the task"
+```
+
+Then, for a known heading:
+
+```bash
+graphify section "WORKS (keep forever)"
+```
+
+Code symbols still follow `.cursor/rules/graphify.mdc` (`def` / `callers` / `outline`).
+
+## Refresh
+
+- After editing `docs/`, `.cursor/rules/`, `AGENTS.md`, or code: `bash scripts/kb-refresh.sh`
+- `kb-query` rebuilds itself when docs are newer than `graphify-out/kb.sqlite`
+
+## Do not
+
+- Treat FTS/graph hits as HDMI, desktop, or Boot proof
+- Skip `kb-query` because the scoreboard path is already known — still cite the hit
+- Index or search `docs/cursor-chats/raw/*.jsonl` unless the user asks for exact transcript wording
+
+Router: `AGENTS.md`.

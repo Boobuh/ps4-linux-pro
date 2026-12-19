@@ -99,6 +99,38 @@ sleep_frame() {
   fi
 }
 
+fbstatus_bin() {
+  for _b in \
+    /bin/ps4-fbstatus.sh \
+    /usr/local/sbin/ps4-fbstatus.sh \
+    /ps4hdd/system/boot/ps4-fbstatus.sh \
+    /data/linux/boot/ps4-fbstatus.sh
+  do
+    [[ -x "$_b" ]] && { echo "$_b"; return 0; }
+  done
+  return 1
+}
+
+status_line_setup() {
+  local msg="$1"
+  local fb
+  fb=$(fbstatus_bin) || return 0
+  mkdir -p /run /etc/ps4-splash 2>/dev/null || true
+  printf '%s\n' "$msg" >/run/ps4-boot-status 2>/dev/null || true
+  # Durable hint if we return to Linux boot anim on same power cycle (Orbis→Boot).
+  for _d in /ps4hdd/system/boot /data/linux/boot; do
+    [[ -d "$_d" ]] && printf '%s\n' "$msg" >"$_d/ps4-boot-status-pending.txt" 2>/dev/null || true
+  done
+  "$fb" set "$msg" 2>/dev/null || true
+  "$fb" 2>/dev/null || true
+}
+
+status_line_blit() {
+  local fb
+  fb=$(fbstatus_bin) || return 0
+  "$fb" blit 2>/dev/null || true
+}
+
 # Mark intentional shutdown so boot splash refuse logic stays coherent next boot.
 mkdir -p /run/ps4-linux-splash /ps4hdd/system/boot /data/linux/boot 2>/dev/null || true
 echo shutdown >"/run/ps4-linux-splash/mode" 2>/dev/null || true
@@ -123,11 +155,19 @@ done
 chvt 1 2>/dev/null || true
 unblank_fb
 
+case "$ACTION" in
+reboot) _STATUS_MSG="Rebooting PS4" ;;
+poweroff) _STATUS_MSG="Shutting Down PS4" ;;
+*) _STATUS_MSG="Shutting Down PS4" ;;
+esac
+status_line_setup "$_STATUS_MSG"
+
 fr=0
 painted=0
 while [[ "$fr" -lt "$FRAMES" ]]; do
   if paint_frame "$fr"; then
     painted=1
+    status_line_blit
   fi
   fr=$((fr + 1))
   sleep_frame

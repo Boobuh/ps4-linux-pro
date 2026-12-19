@@ -1,0 +1,27 @@
+---
+description: Initramfs HDMI logs + logger first-paint (how it should work)
+alwaysApply: true
+---
+
+# Initramfs / HDMI logger — remember
+
+Canonical docs: **`docs/PS4-INITRAMFS.md`**, **`docs/PS4-BOOT-LOGS.md`**, **`docs/PS4-BOOT-DISPLAY.md`**.  
+Memory: `graphify-out/memory/hdmi-logger-initramfs-2026-12-19.md`.
+
+## Logs product (TV text)
+
+1. `ps4_bootdisp=logs` on **both** bootarg slots. No `quiet` / `fbcon=defer`.
+2. Initramfs binds **real** fbcon, quiet raw printk `1 4 1 7`, `start-logs-bg`.
+3. First HDMI line after clear: **`Welcome To Linux!`**, then unified `>>>` lines.
+4. After `switch_root`: **`continue-logs` only**. Never a second Welcome/clear.
+5. Pack helpers from **`scripts/linux-postinstall/`** into `initramfs.cpio.gz`.
+
+## Do not
+
+- Foreground-wait `start-logs` during UFS unlock
+- Raise printk 8 after the logger owns HDMI
+- Unbind vtcon in logs mode
+- Treat `T+uptime` stamps as a dead console (clock not set yet)
+- Confuse animation splash with logs console
+
+TV proof 2026-12-19: user photo showed install-HDD `>>>` logs on HDMI.

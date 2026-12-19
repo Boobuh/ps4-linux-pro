@@ -33,6 +33,7 @@ export PATH="/Users/Shared/dev/ps4-linux-pro/tools/bin:$HOME/.local/bin:$PATH"
 | Domain | Seeds |
 |--------|--------|
 | Boot logs / printk / hush / splash | `hush`, `ps4-init-splash`, `ps4-boot-log`, `printk`, `ps4-boot-display` |
+| **Initramfs file / HDMI logger init (2026-12-19)** | Read `docs/PS4-INITRAMFS.md`; seeds: `buildAutoInitramfs`, `ps4_blog_start_logs_bg`, `ps4_blog_emit`, `apply_logs` — memory: `graphify-out/memory/hdmi-logger-initramfs-2026-12-19.md` |
 | **Anim boot WORKS/BREAKS (2026-12-19)** | Read `docs/PS4-BOOT-ANIM-SNAPSHOT-2026-12-19.md`; seeds: `ps4_boot_splash_t0_ensure`, `ps4-fbstatus`, `paint_status`, `ps4_blog_emit`, `e2fsck_probe_fs` — memory: `graphify-out/memory/boot-anim-2026-12-19.md` |
 | Arch.img grow / e2fsck | `grow_log`, `ps4-e2fsck-arch`, `ps4-arch-grow`, `e2fsck_decide`, `ps4-arch-e2fsck-force` |
 | Desktop boot polish / ensure race | `ps4_desktop_polish_active`, `ps4-desktop-polish`, `desktop-ensure`, `x-input-watchdog` |
@@ -51,6 +52,8 @@ In the same turn, **cite the graph hits** (file:line or node names) before you e
 - `graphify chain FROM TO` / `graphify path "A" "B"`
 - `graphify query "words from symbols/files"` — match **labels**, not long prose
 - `graphify explain "symbol()"` / `graphify outline FILE`
+- `graphify section "WORKS (keep forever)"` — markdown section text after `kb-refresh`
+- `bash scripts/kb-query.sh "prose words"` — docs/rules FTS + graphify query
 - `graphify god-nodes --top 10` — architecture overview only
 
 `graphify callers` already cross-checks with rg when available — do **not** re-grep to “confirm.”
@@ -71,9 +74,9 @@ In the same turn, **cite the graph hits** (file:line or node names) before you e
 
 ## Keep the graph fresh
 
-- After editing tracked code under `scripts/`, `tools/`, `ps4-linux-launcher-app/`, or overlays: run `graphify update .` (AST-only, no API).
-- If `query`/`callers` looks empty for a symbol you just added → `graphify update .` then retry.
+- After editing tracked code under `scripts/`, `tools/`, `ps4-linux-launcher-app/`, or overlays: run `bash scripts/kb-refresh.sh` (code graph + local markdown headings + FTS).
+- If `query`/`callers` looks empty for a symbol you just added → `bash scripts/kb-refresh.sh` then retry.
 
 ## What Graphify does **not** replace
 
-Policy and hardware truth stay in `.cursor/rules/*`, `docs/PS4-BOOT-STATE.md`, `docs/PS4-AGENT-NEVER-BREAK.md`, and Lightshot/SSH proof. Docs are not in the `--code-only` graph unless you rebuild with wiki/docs later.
+Policy and hardware truth stay in `.cursor/rules/*`, `docs/PS4-BOOT-STATE.md`, `docs/PS4-AGENT-NEVER-BREAK.md`, and Lightshot/SSH proof. Prose search is `bash scripts/kb-query.sh`. Full Graphify semantic doc extract still needs an LLM API key; this repo merges local markdown headings without one.

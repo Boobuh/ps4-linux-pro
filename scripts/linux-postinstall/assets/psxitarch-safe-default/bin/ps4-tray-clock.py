@@ -35,8 +35,9 @@ PAD_X = 16
 MAX_W = 640
 MIN_W = 280
 # Re-read locale + font config periodically (manual switch without restart).
-LOCALE_POLL_S = 5
-FONT_POLL_S = 2
+LOCALE_POLL_S = 30
+FONT_POLL_S = 30
+ENSURE_MAPPED_S = 20
 
 # Default: Apple system UI look. Fallbacks if SF not installed yet.
 DEFAULT_FAMILY = "SF Pro Text"
@@ -194,6 +195,40 @@ def resolve_font_description(cfg: dict[str, str] | None = None) -> tuple[str, st
     return f"{chosen} {size}", f"family={chosen} size={size}"
 
 
+def _max_clock_width_px(label: Gtk.Label, fmt: str) -> int:
+    """Worst-case string width so we never resize/re-center on tick (NEVER-AGAIN flicker)."""
+    samples: list[str] = []
+    for day in range(1, 32):
+        for hour in (0, 9, 12, 23):
+            for minute in (0, 59):
+                for sec in (0, 8, 59):
+                    t = time.struct_time((2024, 9, day, hour, minute, sec, 0, 0, -1))
+                    try:
+                        samples.append(time.strftime(fmt, t))
+                    except Exception:
+                        pass
+    for month in range(1, 13):
+        for wd in range(7):
+            t = time.struct_time((2024, month, 15, 23, 59, 58, wd, 0, -1))
+            try:
+                samples.append(time.strftime(fmt, t))
+            except Exception:
+                pass
+    # Long weekday/month names in current locale
+    try:
+        samples.append(time.strftime(fmt))
+    except Exception:
+        samples.append("Wednesday  31 December 2024   23:59:59")
+    w_max = MIN_W
+    for s in samples:
+        label.set_text(s)
+        label.get_preferred_size()
+        req = label.get_preferred_width()
+        natural = req[1] if req and len(req) > 1 else MIN_W
+        w_max = max(w_max, int(natural) + PAD_X * 2)
+    return max(MIN_W, min(MAX_W, w_max))
+
+
 class TrayClock(Gtk.Window):
     def __init__(self) -> None:
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
@@ -229,7 +264,12 @@ class TrayClock(Gtk.Window):
 
         self._label = Gtk.Label(label="")
         self._label.set_single_line_mode(True)
+        self._label.set_xalign(0.5)
         self._font_key = ""
+        self._fixed_w = MIN_W
+        self._placed = False
+        self._conf_mtime: dict[str, float] = {}
+        self._ensure_miss = 0
         self._apply_font(force=True)
         self.add(self._label)
 
@@ -237,11 +277,12 @@ class TrayClock(Gtk.Window):
         self.connect("destroy", Gtk.main_quit)
 
         self._screen_w = Gdk.Screen.get_default().get_width()
-        self.set_default_size(420, TRAY_H)
-        self.set_size_request(MIN_W, TRAY_H)
+        self.set_default_size(self._fixed_w, TRAY_H)
+        self.set_size_request(self._fixed_w, TRAY_H)
         self.connect("map-event", self._on_map)
 
         self._locale_name = apply_system_time_locale()
+        self._recompute_fixed_geometry()
         self._tick()
         # Align to next wall-clock second, then every 1000ms
         delay = max(50, 1000 - (int(time.time() * 1000) % 1000))
@@ -250,7 +291,28 @@ class TrayClock(Gtk.Window):
         GLib.timeout_add_seconds(FONT_POLL_S, self._poll_font)
         # NEVER-AGAIN 2026-12-18: after reboot GTK can leave us IsUnmapped while
         # the process still holds the flock — datetime vanishes from the tray.
-        GLib.timeout_add_seconds(3, self._ensure_mapped)
+        GLib.timeout_add_seconds(ENSURE_MAPPED_S, self._ensure_mapped)
+
+    def _conf_mtimes_changed(self) -> bool:
+        changed = False
+        for p in _conf_paths():
+            if not p.is_file():
+                continue
+            key = str(p)
+            try:
+                mt = p.stat().st_mtime
+            except OSError:
+                continue
+            if self._conf_mtime.get(key) != mt:
+                self._conf_mtime[key] = mt
+                changed = True
+        return changed
+
+    def _recompute_fixed_geometry(self) -> None:
+        self._fixed_w = _max_clock_width_px(self._label, FMT)
+        self.resize(self._fixed_w, TRAY_H)
+        self.set_size_request(self._fixed_w, TRAY_H)
+        self._placed = False
 
     def _apply_font(self, force: bool = False) -> None:
         pango, note = resolve_font_description()
@@ -259,18 +321,20 @@ class TrayClock(Gtk.Window):
         self._font_key = pango
         self._label.override_font(Pango.FontDescription(pango))
         print(f"ps4-tray-clock: font → {pango} ({note})", file=sys.stderr)
-        # Force width recompute on next tick
-        self._label.set_text("")
+        self._recompute_fixed_geometry()
 
     def _poll_font(self) -> bool:
         try:
-            self._apply_font(force=False)
+            if self._conf_mtimes_changed():
+                self._apply_font(force=True)
+            elif self._font_key:
+                self._apply_font(force=False)
         except Exception as e:
             print(f"ps4-tray-clock: font poll: {e}", file=sys.stderr)
         return True
 
     def _on_map(self, *_args):
-        self._place(max(self.get_allocated_width(), 420))
+        self._place_fixed()
         return False
 
     def _x_viewable(self) -> bool:
@@ -298,31 +362,42 @@ class TrayClock(Gtk.Window):
 
     def _ensure_mapped(self) -> bool:
         try:
-            if not self._x_viewable():
-                gw = self.get_window()
-                print(
-                    "ps4-tray-clock: window not viewable "
-                    f"(state={int(gw.get_state()) if gw else None} "
-                    f"viewable={gw.is_viewable() if gw else None}) — remap",
-                    file=sys.stderr,
-                )
-                self.deiconify()
-                self.hide()
-                self.show_all()
-                self.present()
-                self.stick()
+            if self._x_viewable():
+                self._ensure_miss = 0
                 self.set_keep_above(True)
-                self._place(max(self.get_allocated_width(), 420))
-            else:
-                self.set_keep_above(True)
+                return True
+            self._ensure_miss += 1
+            # Debounce: JWM reload can unmap for a few hundred ms — do not flash hide/show.
+            if self._ensure_miss < 2:
+                return True
+            gw = self.get_window()
+            print(
+                "ps4-tray-clock: window not viewable "
+                f"(state={int(gw.get_state()) if gw else None} "
+                f"viewable={gw.is_viewable() if gw else None}) — gentle remap",
+                file=sys.stderr,
+            )
+            self.deiconify()
+            self.show_all()
+            self.present()
+            self.stick()
+            self.set_keep_above(True)
+            self._place_fixed()
+            self._ensure_miss = 0
         except Exception as e:
             print(f"ps4-tray-clock: ensure_mapped: {e}", file=sys.stderr)
         return True  # keep polling
 
-    def _place(self, w: int) -> None:
-        w = max(MIN_W, min(MAX_W, int(w)))
-        self.resize(w, TRAY_H)
+    def _place_fixed(self) -> None:
+        w = self._fixed_w
+        self._screen_w = Gdk.Screen.get_default().get_width()
         self.move(max(0, (self._screen_w // 2) - (w // 2)), 0)
+        self._placed = True
+
+    def _place(self, w: int) -> None:
+        # Legacy callers — keep fixed geometry only.
+        if not self._placed:
+            self._place_fixed()
 
     def _arm_second(self) -> bool:
         self._tick()
@@ -333,7 +408,7 @@ class TrayClock(Gtk.Window):
         name = apply_system_time_locale()
         if name != self._locale_name:
             self._locale_name = name
-            self._label.set_text("")
+            self._recompute_fixed_geometry()
             self._tick()
         return True
 
@@ -344,11 +419,6 @@ class TrayClock(Gtk.Window):
             text = time.strftime("%Y-%m-%d %H:%M:%S")
         if self._label.get_text() != text:
             self._label.set_text(text)
-            self._label.get_preferred_size()
-            req = self._label.get_preferred_width()
-            natural = req[1] if req and len(req) > 1 else MAX_W
-            w = max(MIN_W, min(MAX_W, int(natural) + PAD_X * 2))
-            self._place(w)
         return True
 
     def _on_click(self, _w, event) -> bool:

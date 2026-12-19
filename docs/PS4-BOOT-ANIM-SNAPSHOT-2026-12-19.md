@@ -4,7 +4,8 @@ Baikal Pro, **`ps4_bootdisp=anim`**, PKG **`PS4-Linux-v0.7.216-b279-APP02210`**,
 
 This is the honest state after your **2026-12-19** sessions: anim mostly good on HDMI, but **full Linux boot to desktop is not proven stable** yet.
 
-Canonical living lists: [`PS4-BOOT-STATE.md`](PS4-BOOT-STATE.md). Agent connectivity: [`.cursor/rules/ps4-agent-connectivity.mdc`](../.cursor/rules/ps4-agent-connectivity.mdc).
+Canonical living lists: [`PS4-BOOT-STATE.md`](PS4-BOOT-STATE.md). Agent connectivity: [`.cursor/rules/ps4-agent-connectivity.mdc`](../.cursor/rules/ps4-agent-connectivity.mdc).  
+Later same-day FTP result (Orbis, zeros `Arch.img`, rev 14 uploaded / rev 15 repo-only): [`PS4-SESSION-STATUS-2026-12-19.md`](PS4-SESSION-STATUS-2026-12-19.md).
 
 ---
 

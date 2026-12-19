@@ -33,7 +33,7 @@ pcmanfm --desktop &amp;
         <Program icon="applets-screenshooter.svg" label="Lightshot">/usr/local/bin/lightshot</Program>
         <Program icon="steam.svg" label="Steam">/usr/bin/steam-runtime</Program>
         <Program icon="lutris.svg" label="Lutris">lutris</Program>
-                <Program icon="system-software-install" label="Software (Arch apps)">gnome-software</Program>
+                <Program icon="system-software-install" label="Software (Arch apps)">ps4-arch-software</Program>
         <Program icon="drive-harddisk.svg" label="Disk space">/usr/local/bin/ps4-disk-space</Program>
     <!-- PS4-START-FAVORITES-END -->
 

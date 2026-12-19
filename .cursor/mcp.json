@@ -2,6 +2,9 @@
   "mcpServers": {
     "github": {
       "command": "/home/psxita/.cursor/mcp-wrappers/ps4-github-mcp.sh"
+    },
+    "graphify": {
+      "command": "/Users/Shared/dev/ps4-linux-pro/scripts/ps4-graphify-mcp.sh"
     }
   }
 }

@@ -300,6 +300,11 @@ ensure_tray_clock() {
     if tray_clock_viewable; then
       return 0
     fi
+    # JWM tray refresh can unmap the overlay for <1s — never kill on a single miss.
+    sleep 0.5
+    if tray_clock_viewable; then
+      return 0
+    fi
     log "ensure_tray_clock: process up but window unmapped — restart"
     pkill -u "$uid" -f 'python.*ps4-tray-clock\.py' 2>/dev/null || true
     rm -f "/run/user/$uid/ps4-tray-clock.lock" 2>/dev/null || true

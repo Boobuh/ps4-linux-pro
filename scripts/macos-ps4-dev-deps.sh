@@ -38,7 +38,7 @@ else
   echo "  (Docker Desktop app must be installed under /Applications/Docker.app)" >&2
 fi
 
-echo "Installing shellcheck + shfmt (ash/if-fi panic guards)…"
+echo "Installing shellcheck + shfmt + bats (shell lint and tests)…"
 bash "$ROOT/scripts/macos-install-shell-linters.sh" || true
 if [[ -x "$ROOT/tools/bin/shellcheck" ]]; then
   echo "OK: shellcheck ($("$ROOT/tools/bin/shellcheck" --version | awk '/version:/{print $2}'))"
@@ -49,6 +49,11 @@ if [[ -x "$ROOT/tools/bin/shfmt" ]]; then
   echo "OK: shfmt ($("$ROOT/tools/bin/shfmt" -version))"
 else
   echo "shfmt: missing — run: bash scripts/macos-install-shell-linters.sh" >&2
+fi
+if [[ -x "$ROOT/tools/bin/bats" ]]; then
+  echo "OK: bats ($("$ROOT/tools/bin/bats" --version))"
+else
+  echo "bats: missing — run: bash scripts/macos-install-shell-linters.sh" >&2
 fi
 
 echo "Installing SwiftLint + clang-tidy + cppcheck + clang-format…"

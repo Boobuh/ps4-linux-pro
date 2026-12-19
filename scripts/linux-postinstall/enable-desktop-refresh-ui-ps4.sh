@@ -39,6 +39,11 @@ install_action() {
   }
   mkdir -p "$dest"
   install -m 0644 "$ACTIONS_SRC/ps4-refresh-ui.desktop" "$dest/ps4-refresh-ui.desktop"
+  # pcmanfm DES-EMA often launches without XAUTHORITY — breaks Xlib mapped checks.
+  if ! grep -q 'XAUTHORITY=' "$dest/ps4-refresh-ui.desktop"; then
+    sed -i 's|^Exec=.*|Exec=env DISPLAY=:0 XAUTHORITY='"$H"'/.Xauthority /usr/local/sbin/ps4-desktop-refresh-ui.sh|' \
+      "$dest/ps4-refresh-ui.desktop"
+  fi
   local desk_pat="$H/Desktop*"
   if grep -q '^Folders=' "$dest/ps4-refresh-ui.desktop"; then
     sed -i "s|^Folders=.*|Folders=$desk_pat;|" "$dest/ps4-refresh-ui.desktop"

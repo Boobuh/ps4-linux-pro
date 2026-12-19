@@ -1,6 +1,7 @@
 # PS4 Boot logs (HDMI console) — how it works
 
-**Proven 2026-12-17** by comparing our initramfs to **stock Nazky** (`initramfs.nazky.cpio.gz`).
+**Proven 2026-12-17** by comparing our initramfs to **stock Nazky** (`initramfs.nazky.cpio.gz`).  
+**HDMI logs on TV 2026-12-19 ~05:33 UTC+2:** user photo during internal install — readable console, `>>>` steps, `mkfs.ext2` heartbeat. Initramfs file: [`PS4-INITRAMFS.md`](PS4-INITRAMFS.md).
 
 Authority for mode selection: `BootDisplayMode.cpp` + `ps4-boot-display.sh`.  
 Never-again table: `docs/PS4-AGENT-NEVER-BREAK.md`. Live scoreboard: `docs/PS4-BOOT-STATE.md`.
@@ -68,6 +69,33 @@ Contract: `bash scripts/check-logger-only.sh`.
 ### First paint
 
 Baikal still needs **amdgpu → fbcon** (~10–12s) before pixels exist. We cannot invent earlier text; we **buffer + replay from t≈0** so the top of the screen is Welcome, then early kernel lines (datetime stamps), not live `[11.x]`.
+
+## How HDMI + logger should initialize (logs product)
+
+This is the working path. Graphify memory: `graphify-out/memory/hdmi-logger-initramfs-2026-12-19.md`.
+
+```
+bootargs ps4_bootdisp=logs  (no quiet / fbcon=defer)
+    → P1 hush logs: printk 1 4 1 7, vtcon stays bound
+    → P2 apply-logs: /run/ps4-console-live, unblank fb0, real fbcon
+    → start-logs-bg  (do not join during cryptsetup)
+         await fbcon+fb0
+         geom 240×67
+         clear
+         Welcome To Linux!
+         dmesg replay (strip [uptime])
+         stamp /run/ps4-logger-only
+    → later lines: ps4_blog_emit only  → HDMI >>>  +  ps4-boot.log
+    → switch_root: continue-logs only
+```
+
+**HDMI line shape:** `[stamp] >>> message`  
+- Wall clock when Orbis UTC is applied.  
+- Else `T+<uptime>` (2026-12-19 TV: `[8:05+0008]` while `install-HDD: clock not set`).
+
+**2026-12-19 TV output (user photo):** internal-install banner, `install-HDD` resume unfinished `Arch.img` **171798691840** B (160 GiB), Step 1/3 skip allocate, Step 2/3 `mkfs.ext2 in progress`. That is logger HDMI, not a black screen.
+
+Do **not** call this path in animation mode. Initramfs packing of these helpers: [`PS4-INITRAMFS.md`](PS4-INITRAMFS.md).
 
 ---
 
@@ -173,7 +201,8 @@ Contract: `bash scripts/check-boot-log-sot.sh`. Never truncate the SoT mid-boot 
 | `ps4-linux-launcher-app/.../BootTrace.c` | Orbis bootTrace → SoT |
 | `scripts/linux-postinstall/ps4-boot-paths.sh` | SoT paths + `ps4_boot_log*` |
 | `scripts/linux-postinstall/ps4-boot-handler.sh` | Unified error/health wrapper (FAILED + fail-reason + STOPPED) |
-| `scripts/linux-postinstall/ps4-hush-console.sh` | Mode-aware console (logs → printk 8) |
+| `scripts/linux-postinstall/ps4-hush-console.sh` | Mode-aware console (logs → quiet raw `1 4 1 7`; logger owns HDMI) |
+| `docs/PS4-INITRAMFS.md` | What `initramfs.cpio.gz` is, how it is packed, HDMI/logger inside it |
 | `scripts/linux-postinstall/ps4-boot-log.sh` | Geom, colors, await, dmesg replay → SoT |
 | `scripts/linux-postinstall/ps4-boot-display.sh` | resolve / apply / handoff |
 | `tools/ps4-linux-sync.swift` | Packs overlays; mode-aware Nazky printk line; einfo inject |

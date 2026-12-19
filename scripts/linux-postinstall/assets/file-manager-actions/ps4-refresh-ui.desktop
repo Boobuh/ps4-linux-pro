@@ -7,7 +7,7 @@ Name[uk]=Оновити інтерфейс
 Tooltip=Refresh UI
 Tooltip[en]=Refresh UI
 Tooltip[uk]=Оновити інтерфейс
-Description=Refresh desktop view like Windows (F5 / IShellView::Refresh) — re-read Desktop and redraw; does not rearrange icons or restart the window manager
+Description=Refresh desktop in-place (sort/F5/config) — does not restart pcmanfm or repaint wallpaper
 Icon=view-refresh
 TargetLocation=true
 Folders=/home/psxita/Desktop*;
@@ -16,4 +16,4 @@ Profiles=profile-refresh-ui;
 
 [X-Action-Profile profile-refresh-ui]
 Name=Refresh UI
-Exec=/usr/local/sbin/ps4-desktop-refresh-ui.sh
+Exec=env DISPLAY=:0 XAUTHORITY=/home/psxita/.Xauthority /usr/local/sbin/ps4-desktop-refresh-ui.sh

@@ -159,6 +159,10 @@ if [[ -n "$HELPER_DIR" ]]; then
   [[ -f "$HELPER_DIR/ps4-ui-boot-heal.sh" ]] && install -m755 "$HELPER_DIR/ps4-ui-boot-heal.sh" /usr/local/sbin/ps4-ui-boot-heal.sh
   # Start mushroom → PS logo while root menu open (overlay; no jwm reload)
   if [[ -f "$HELPER_DIR/ps4-start-easter-egg.py" ]]; then
+    if ! pacman -Q python-xlib &>/dev/null 2>&1; then
+      pacman -S --needed --noconfirm python-xlib 2>/dev/null || \
+        echo "warn: python-xlib missing — Start PS easter egg needs it" >&2
+    fi
     install -m755 "$HELPER_DIR/ps4-start-easter-egg.py" /usr/local/bin/ps4-start-easter-egg.py
     rm -f /usr/local/bin/ps4-start-easter-egg
     if [[ -f "$HELPER_DIR/ps4-start-easter-egg" && ! -L "$HELPER_DIR/ps4-start-easter-egg" ]]; then

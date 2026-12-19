@@ -107,8 +107,8 @@ fi
 ensure_getty_guardrail
 
 for _bp in /usr/local/lib/ps4-boot-paths.sh /bin/ps4-boot-paths.sh "$HDD/ps4-boot-paths.sh"; do
-  [ -f "$_bp" ] && # shellcheck source=/dev/null
-    . "$_bp" 2>/dev/null && break
+  # shellcheck source=/dev/null
+  [ -f "$_bp" ] && . "$_bp" 2>/dev/null && break
 done
 unset _bp
 

@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Paste entire block into Arch terminal on PS4 (Konsole), with sudo/root.
 sudo bash -eux <<'EOS'
 pacman -Syu --noconfirm || true

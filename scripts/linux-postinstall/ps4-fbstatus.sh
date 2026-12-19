@@ -140,6 +140,20 @@ _pick_from_logs() {
 }
 
 _pick_latest_msg() {
+	# One-shot message from Exit→reboot/poweroff (ps4-shutdown-with-splash.sh).
+	for _pf in /ps4hdd/system/boot/ps4-boot-status-pending.txt \
+		/data/linux/boot/ps4-boot-status-pending.txt; do
+		[ -s "$_pf" ] || continue
+		_s=$(tr -d '\r\n' <"$_pf" 2>/dev/null | tr -s '[:space:]' ' ')
+		rm -f "$_pf" 2>/dev/null || true
+		case "$_s" in
+		''|booting|booting...|booting…) continue ;;
+		*)
+			printf '%s' "$_s"
+			return 0
+			;;
+		esac
+	done
 	# Prefer live STATUS from ps4_blog/ps4_status (drives HDMI immediately).
 	if [ -s "$STATUS" ]; then
 		_s=$(tr -d '\r\n' <"$STATUS" 2>/dev/null)

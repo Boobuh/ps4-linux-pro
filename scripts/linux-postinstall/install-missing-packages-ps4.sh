@@ -41,7 +41,7 @@ PKGS=(
   xorg-xsetroot xorg-xrefresh xorg-xlsclients
   noto-fonts ttf-liberation
   vim rsync jq tree strace traceroute nmap
-  python-pip dunst neofetch bash-completion
+  python-pip python-xlib python-pillow dunst neofetch bash-completion
   scrot giblib
 )
 

@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Source before docker calls (macOS: Docker Desktop + repo tools on PATH).
 _docker_env_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck source=repo-path.sh

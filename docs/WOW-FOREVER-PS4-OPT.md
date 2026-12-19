@@ -115,7 +115,7 @@ Tune after first successful world entry with **Ctrl+R** FPS (or MangoHud / `DXVK
 | Experiment | Why | Risk |
 |------------|-----|------|
 | Newer **GE-Proton 10/11** in prefix | Forever Linux players standardize on this | Disk + time; may need winetricks refresh |
-| Sidecar **patched Mesa** (`LD_LIBRARY_PATH=/opt/mesa-ps4-patched`) | Gladius RADV correctness ([rtyker graphics notes](https://deepwiki.com/rtyker/ps4-linux-baikal/6-graphics-stack-mesa-patching-for-gladiusliverpool-gpu)) | Wrong Mesa can blank HDMI — next-boot only, never thrash live DRM |
+| Sidecar **patched Mesa** (`/opt/mesa-ps4-patched`, Vulkan-only ICD) | Gladius RADV correctness ([rtyker graphics notes](https://deepwiki.com/rtyker/ps4-linux-baikal/6-graphics-stack-mesa-patching-for-gladiusliverpool-gpu)); launcher already prefers sidecar when present | Wrong Mesa can blank HDMI — next-boot only, never thrash live DRM. **Never** sidecar GL/EGL on `LD_LIBRARY_PATH` (breaks winex11). **No TV proof** yet that sidecar paints the black Forever client. |
 | `DXVK_FRAME_RATE=30`, `mesa_glthread`, ACO vs LLVM | Frame pace / compile | Measure with HUD |
 | Reduce Wine virtual desktop / exclusive fullscreen | Less compositor cost | JWM mapping quirks (BN needed virtual desktop) |
 | Addons: **none** until FPS proven | Lua cost on Jaguar | — |
@@ -165,6 +165,8 @@ Success criterion: **outdoor open world ≥30 FPS average**, city best-effort �
 
 ## Black client → hard freeze (2026-12-18, proven)
 
+**Closest achieved (keep this wording):** proper Forever **window**, **WoW / in-game cursor**, **black screen in the window**, then freeze. That is farther than “no window”, and still not playable.
+
 **Symptom (classic):** Forever window opens, cursor becomes in-game, **client area stays black**, then **whole session freezes** (SSH dies / `xset` hangs / KB-mouse dead).
 
 **Symptom (hardened-launcher try, worse UI):** Wine **virtual desktop** (`explorer /desktop=WoWForever,960x540`) — JWM taskbar shows **wine**/explorer instead of Wow, cursor stays desktop, then same freeze. **Do not use vdesk for Forever** (BN still needs it).
@@ -196,6 +198,6 @@ Wow can stick in `DN` (unkillable). On Gladius, GPU reset often **does not** rec
 2. `RADV_DEBUG=nodcc,nohiz,nongg,llvm,zerovram`  
 3. **`dxvk.conf` in Forever cwd** (`numCompilerThreads=1`, `maxFrameRate=30`, `dxgi.syncInterval=1`) — not env-only  
 4. **No Wine virtual desktop by default** (`PS4_WOW_VDESK=1` only if needed)  
-5. **Patched Mesa sidecar** `/opt/mesa-ps4-patched` (Gladius IDs + F-C1 compute-IB off + ACO GFX7 **MUBUF-addr64** instead of FLAT) — build off-box with `scripts/linux-postinstall/build-mesa-ps4-sidecar.sh` / Docker; next-boot extract via `ps4-mesa-sidecar-install.sh`. **Do not** put sidecar in `/etc/environment` (Xorg/HDMI) and **do not** compile Mesa on a sick rootfs. When the sidecar ICD is active the launcher defaults to ACO (`PS4_WOW_LLVM=1` restores LLVM). Neo Mesa 26 patches need kernel 7.0; this is the Mesa 21.1 backport for neocine 5.4.
+5. **Patched Mesa sidecar** `/opt/mesa-ps4-patched` (Gladius IDs + F-C1 compute-IB off + ACO GFX7 **MUBUF-addr64** instead of FLAT) — build off-box with `scripts/linux-postinstall/build-mesa-ps4-sidecar.sh` / Docker; next-boot extract via `ps4-mesa-sidecar-install.sh`. **Do not** put sidecar in `/etc/environment` (Xorg/HDMI) and **do not** compile Mesa on a sick rootfs. Launcher uses the sidecar **Vulkan-only** (no sidecar GL/EGL on `LD_LIBRARY_PATH`). When the sidecar ICD is active the launcher defaults to ACO (`PS4_WOW_LLVM=1` restores LLVM). Neo Mesa 26 patches need kernel 7.0; this is the Mesa 21.1 backport for neocine 5.4. **Closest proven UI remains window + WoW cursor + black client** — sidecar has not yet been shown on TV to paint Forever.
 
 **Do not** keep relaunching Forever while SSH is refused after a black client — GPU is already wedged.

@@ -29,7 +29,8 @@ If only loader files were wrong (ELF disguised as `.bin`):
 swift tools/ps4-linux-sync.swift payloads
 ```
 
-See **`downloads/ps4-linux-baikal/README.md`** for file layout.
+See **`downloads/ps4-linux-baikal/README.md`** for file layout.  
+Initramfs internals (pack, HDMI, logger): **`docs/PS4-INITRAMFS.md`**.
 
 ## Console paths (after sync)
 

@@ -169,6 +169,17 @@ step "my ps4 pro desktop shortcut"
 run_once my-ps4-pro enable-my-ps4-pro-desktop-ps4.sh
 
 step "x11vnc screen sharing (boot)"
+# Stamp lives on HDD. A fresh/small root can lose the x11vnc package while the
+# stamp still says OK — then Screen Sharing stays down. Re-run if missing.
+if ! command -v x11vnc >/dev/null 2>&1 \
+  || [[ ! -f /etc/systemd/system/ps4-x11vnc.service ]] \
+  || [[ ! -x /usr/local/sbin/ps4-x11vnc-stream.sh ]]; then
+  if declare -F ps4_stamp_clear >/dev/null 2>&1; then
+    ps4_stamp_clear x11vnc
+  else
+    rm -f /ps4hdd/system/boot/ps4-enable-stamps/x11vnc 2>/dev/null || true
+  fi
+fi
 run_once x11vnc enable-x11vnc-ps4.sh
 # Boot-speed NEVER-AGAIN 2026-12-18: blocking `systemctl start` waited on
 # After=network-online + ExecStartPre X-wait → ~90s hole in polish (WM already up).

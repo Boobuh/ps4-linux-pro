@@ -11,9 +11,15 @@ echo "=== enable-x11vnc-ps4 $(date -Is 2>/dev/null || date) ==="
 
 if ! command -v x11vnc >/dev/null 2>&1; then
   echo "Installing x11vnc…"
-  pacman -S --noconfirm --needed x11vnc 2>/dev/null || {
-    echo "WARN: pacman install failed — install x11vnc manually" >&2
+  # Do not -Sy here (live net / lock risk). Local db is enough when mirrors were synced.
+  pacman -S --noconfirm --needed x11vnc || {
+    echo "FAIL: pacman install x11vnc failed" >&2
+    exit 1
   }
+fi
+if ! command -v x11vnc >/dev/null 2>&1; then
+  echo "FAIL: x11vnc still missing after install" >&2
+  exit 1
 fi
 
 install -d /usr/local/sbin "$HDD" /etc/systemd/system

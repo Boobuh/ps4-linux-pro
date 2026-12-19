@@ -427,6 +427,33 @@ schedule_e2fsck_if_needed() {
   fi
 }
 
+fix_benign_systemd_red_failed() {
+  # NEVER-AGAIN 2026-12-19: anim boot gap shows raw PID1 [FAILED] for harmless units:
+  #   systemd-remount-fs (stale LABEL=ps4linux fstab) + systemd-modules-load (crypto_user).
+  echo "-- benign systemd red-fail heal (fstab remount + modules-load)"
+  local dir
+  dir="$(cd "$(dirname "$0")" 2>/dev/null && pwd || echo /usr/local/sbin)"
+  # shellcheck source=/dev/null
+  for lib in /usr/local/lib/ps4-boot-paths.sh /ps4hdd/system/boot/ps4-boot-paths.sh \
+             "$dir/../lib/ps4-boot-paths.sh"; do
+    [[ -f "$lib" ]] && . "$lib" && break
+  done
+  if [[ -x "$dir/fix-fstab-remount-ps4.sh" ]]; then
+    bash "$dir/fix-fstab-remount-ps4.sh" || true
+  elif [[ -x /usr/local/sbin/ps4-fix-fstab-remount.sh ]]; then
+    /usr/local/sbin/ps4-fix-fstab-remount.sh || true
+  fi
+  if [[ -x "$dir/fix-systemd-modules-load-ps4.sh" ]]; then
+    bash "$dir/fix-systemd-modules-load-ps4.sh" || true
+  elif [[ -x /usr/local/sbin/ps4-fix-systemd-modules-load.sh ]]; then
+    /usr/local/sbin/ps4-fix-systemd-modules-load.sh || true
+  fi
+  systemctl reset-failed systemd-remount-fs.service systemd-modules-load.service 2>/dev/null || true
+  if declare -F ps4_boot_log >/dev/null 2>&1; then
+    ps4_boot_log systemd-skip "benign units healed (remount-fs fstab; modules-load cleaned/masked)"
+  fi
+}
+
 fix_journal_soft() {
   # NEVER-AGAIN 2026-12-18: vacuum on every boot cost ~55s.
   # Cap size so systemd-journal-flush stays small (~28s with 433M → target <64M).
@@ -472,6 +499,7 @@ fix_systemd_unit_modes
 fix_hdmi_unit_no_cycle
 fix_logger_sot_from_data
 fix_systemd_logger_only_conf
+fix_benign_systemd_red_failed
 fix_regulatory_link_only
 schedule_e2fsck_if_needed
 fix_journal_soft

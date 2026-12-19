@@ -2,7 +2,7 @@
 . /bin/ps4-linux-ui.sh
 
 # Bumped when install logic changes; must match InstallHddScriptGuard.scriptRevision (Mac guard).
-INSTALL_HDD_SCRIPT_REV=16
+INSTALL_HDD_SCRIPT_REV=17
 
 # FULL permissions for every install/boot filesystem op.
 umask 000
@@ -112,6 +112,24 @@ if command -v ps4_watchdog_start_postufs >/dev/null 2>&1; then
 	ps4_watchdog_start_postufs 7200
 fi
 
+# NEVER-AGAIN 2026-12-19: Boot picked on the launcher must never allocate,
+# mkfs, or extract. Only explicit Install / Reinstall may start a fresh Linux.
+case "${PS4_LAUNCH_INTENT:-boot}" in
+install|reinstall) ;;
+*)
+	if [ "$target_usable" = "1" ]; then
+		ui_log "install-HDD: finished install on target — preserving files/settings (reboot-safe; intent=${PS4_LAUNCH_INTENT:-boot})"
+		ui_log "install-HDD: preserving target image (${target_bytes} B) ${IMG_BASENAME}"
+		ps4_slot_write_active "$PS4_ACTIVE_SLOT"
+		rm -f /run/ps4-install-active /ps4hdd/system/boot/ps4-install-active /data/linux/boot/ps4-install-active 2>/dev/null || true
+		exit 0
+	fi
+	ui_log "install-HDD: Boot does not install — refusing installer (intent=${PS4_LAUNCH_INTENT:-boot} usable=${target_usable})"
+	install_hdd_fail boot_no_install "Boot does not install — pick Install in the launcher"
+	exit 1
+	;;
+esac
+
 should_rebuild=0
 case "$PS4_LAUNCH_INTENT" in
 reinstall)
@@ -142,23 +160,7 @@ if [ "$should_rebuild" = "0" ]; then
 		ui_log "install-HDD: install_complete meta present — preserving existing Linux (no auto-wipe)"
 		exit 0
 	fi
-	# Boot intent + confirmed unfinished (no ext): resume mkfs+extract, keep file.
-	# NEVER-AGAIN 2026-12-19: Boot must not wipe a usable ext root. Size uses stat
-	# (wc of 100 GiB hung HDMI). Unreadable superblock is refused at mkfs gate.
-	_mst_boot=unreadable
-	if command -v ps4_slot_image_magic_state >/dev/null 2>&1; then
-		_mst_boot=$(ps4_slot_image_magic_state "$TARGET_IMG")
-	fi
-	case "$_mst_boot" in
-	none|missing)
-		ui_log "install-HDD: Boot intent — resume unfinished root (confirmed no ext superblock)"
-		;;
-	*)
-		ui_log "install-HDD: Boot intent — root not confirmed unfinished (state=${_mst_boot}), refusing installer"
-		install_hdd_fail unreadable_root "cannot confirm unfinished root — refusing installer"
-		;;
-	esac
-	unset _mst_boot
+	ui_log "install-HDD: install intent with unfinished root — continue allocate/mkfs"
 fi
 
 # new_slot: never delete sibling image
@@ -232,6 +234,14 @@ ui_paint "Step 2/3"
 # NEVER-AGAIN: mkfs only after the superblock is confirmed not ext.
 # A failed probe used to look like zeros and could format a real root.
 # Self-heal until mkfs is safe or the existing ext root can boot. Never format ext/unreadable.
+case "${PS4_LAUNCH_INTENT:-boot}" in
+install|reinstall) ;;
+*)
+	ui_log "REFUSE mkfs — Boot does not install (intent=${PS4_LAUNCH_INTENT:-boot})"
+	install_hdd_fail boot_no_install "Boot does not install — pick Install in the launcher"
+	exit 1
+	;;
+esac
 while true; do
 	_mst=unreadable
 	if command -v ps4_slot_image_magic_state >/dev/null 2>&1; then
