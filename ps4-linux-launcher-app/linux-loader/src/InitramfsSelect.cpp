@@ -2,6 +2,7 @@
 
 #include <dirent.h>
 
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -543,6 +544,216 @@ DownloadResult DownloadAndActivate(const InitramfsOption &opt, const char *kerne
   }
   out.ok = true;
   return out;
+}
+
+namespace {
+
+bool gzipMagicOk(const char *path) {
+  FILE *f = std::fopen(path, "rb");
+  unsigned char mag[2] = {0, 0};
+  const size_t n = f ? std::fread(mag, 1, 2, f) : 0;
+  if (f) {
+    std::fclose(f);
+  }
+  return n == 2 && mag[0] == 0x1f && mag[1] == 0x8b;
+}
+
+bool filesEqual(const char *a, const char *b) {
+  FILE *fa = std::fopen(a, "rb");
+  FILE *fb = std::fopen(b, "rb");
+  if (!fa || !fb) {
+    if (fa) {
+      std::fclose(fa);
+    }
+    if (fb) {
+      std::fclose(fb);
+    }
+    return false;
+  }
+  unsigned char ba[8192];
+  unsigned char bb[8192];
+  bool ok = true;
+  for (;;) {
+    const size_t na = std::fread(ba, 1, sizeof(ba), fa);
+    const size_t nb = std::fread(bb, 1, sizeof(bb), fb);
+    if (na != nb || (na && std::memcmp(ba, bb, na) != 0)) {
+      ok = false;
+      break;
+    }
+    if (!na) {
+      break;
+    }
+  }
+  std::fclose(fa);
+  std::fclose(fb);
+  return ok;
+}
+
+void writeStampBoth(const char *name, const char *value) {
+  std::string body = std::string(value) + "\n";
+  (void)Utility::WriteTextFile(std::string(kBootDir) + "/" + name, body);
+  (void)Utility::WriteTextFile(std::string(kUserBootDir) + "/" + name, body);
+}
+
+bool stampIs(const char *name, const char *want) {
+  return readFirstLine((std::string(kBootDir) + "/" + name).c_str()) == want;
+}
+
+const InitramfsCatalogEntry *catalogById(const char *id) {
+  if (id == nullptr || id[0] == '\0') {
+    return nullptr;
+  }
+  for (int i = 0; i < InitramfsCatalog::Count(); i++) {
+    const InitramfsCatalogEntry &e = InitramfsCatalog::Entry(i);
+    if (e.id && std::strcmp(e.id, id) == 0) {
+      return &e;
+    }
+  }
+  return nullptr;
+}
+
+bool idCompatible(const char *id, SouthbridgeKind sb, const char *kernelId) {
+  const InitramfsCatalogEntry *e = catalogById(id);
+  if (!e) {
+    // Unknown local file: still allow if kernel id empty; otherwise require catalog match.
+    return kernelId == nullptr || kernelId[0] == '\0';
+  }
+  if (!InitramfsCatalog::CompatibleWithSouthbridge(*e, sb)) {
+    return false;
+  }
+  return InitramfsCatalog::CompatibleWithKernel(*e, kernelId);
+}
+
+std::string pathForId(const std::string &id) {
+  for (int i = 0; i < InitramfsCatalog::Count(); i++) {
+    const InitramfsCatalogEntry &e = InitramfsCatalog::Entry(i);
+    if (e.id && id == e.id) {
+      InitramfsOption o = optionFromCatalog(e);
+      if (o.onDisk) {
+        return o.path;
+      }
+    }
+  }
+  const std::string named = joinBoot(InitramfsSelect::kBootDir, (std::string("initramfs-") + id + ".cpio.gz").c_str());
+  if (Utility::FileSizeBytes(named.c_str()) >= kMinInitBytes) {
+    return named;
+  }
+  return {};
+}
+
+} // namespace
+
+std::string RequiredIdFor(SouthbridgeKind sb, const char *kernelId) {
+  const std::string mapped = MappedIdForKernel(kernelId);
+  if (!mapped.empty() && idCompatible(mapped.c_str(), sb, kernelId)) {
+    return mapped;
+  }
+  const char *best = nullptr;
+  for (int i = 0; i < InitramfsCatalog::Count(); i++) {
+    const InitramfsCatalogEntry &e = InitramfsCatalog::Entry(i);
+    if (!InitramfsCatalog::CompatibleWithSouthbridge(e, sb)) {
+      continue;
+    }
+    if (!InitramfsCatalog::CompatibleWithKernel(e, kernelId)) {
+      continue;
+    }
+    if (e.recommended) {
+      return e.id ? e.id : "";
+    }
+    if (best == nullptr) {
+      best = e.id;
+    }
+  }
+  return best ? best : "";
+}
+
+SovereigntyReport VerifyActive(SouthbridgeKind sb, const char *kernelId) {
+  SovereigntyReport r;
+  r.requiredId = RequiredIdFor(sb, kernelId);
+  r.activeId = ActiveId();
+  r.bytes = Utility::FileSizeBytes(kActivePath);
+  if (r.bytes < kMinInitBytes || !gzipMagicOk(kActivePath)) {
+    r.reason = "initramfs missing/not gzip";
+    return r;
+  }
+  if (!r.requiredId.empty() &&
+      (r.activeId != r.requiredId || !idCompatible(r.requiredId.c_str(), sb, kernelId))) {
+    r.reason = "initramfs id != selection";
+    return r;
+  }
+  if (!filesEqual(kActivePath, kUserActivePath)) {
+    r.reason = "initramfs slots differ";
+    return r;
+  }
+  const std::string named = pathForId(r.requiredId);
+  if (!named.empty() && !filesEqual(kActivePath, named.c_str())) {
+    r.reason = "initramfs bytes != variant";
+    return r;
+  }
+  r.ok = true;
+  r.reason = "sovereign";
+  return r;
+}
+
+bool EnsureForSelection(SouthbridgeKind sb, const char *kernelId, const char *displayTok,
+                                         const char *distroTok, SovereigntyReport *out) {
+  SovereigntyReport r;
+  r.requiredId = RequiredIdFor(sb, kernelId);
+  if (r.requiredId.empty()) {
+    r.reason = "no initramfs for selection";
+    if (out) {
+      *out = r;
+    }
+    return false;
+  }
+  if (displayTok && displayTok[0]) {
+    writeStampBoth("ps4-boot-display.txt", displayTok);
+  }
+  if (distroTok && distroTok[0]) {
+    writeStampBoth("ps4-linux-distro.txt", distroTok);
+  }
+  const std::string src = pathForId(r.requiredId);
+  if (src.empty() && ActiveId() != r.requiredId) {
+    r.reason = "matching initramfs not on disk";
+    if (out) {
+      *out = r;
+    }
+    return false;
+  }
+  if (!src.empty() && (ActiveId() != r.requiredId || !filesEqual(kActivePath, src.c_str()) ||
+                       !filesEqual(kActivePath, kUserActivePath))) {
+    APP_LOG_INFO("InitramfsEnsure: build id=%s", r.requiredId.c_str());
+    if (!Activate(src.c_str(), r.requiredId.c_str(), kernelId)) {
+      r.reason = "could not build initramfs";
+      if (out) {
+        *out = r;
+      }
+      return false;
+    }
+  }
+  r = VerifyActive(sb, kernelId);
+  if (r.ok && displayTok && displayTok[0] && !stampIs("ps4-boot-display.txt", displayTok)) {
+    r.ok = false;
+    r.reason = "display stamp != selection";
+  }
+  if (r.ok && distroTok && distroTok[0] && !stampIs("ps4-linux-distro.txt", distroTok)) {
+    r.ok = false;
+    r.reason = "distro stamp != selection";
+  }
+  if (r.ok) {
+    char stamp[384];
+    std::snprintf(stamp, sizeof(stamp), "verified=1\nid=%s\nkernel=%s\ndisplay=%s\ndistro=%s\nbytes=%lld\n",
+                  r.requiredId.c_str(), kernelId ? kernelId : "", displayTok ? displayTok : "",
+                  distroTok ? distroTok : "", static_cast<long long>(r.bytes));
+    (void)Utility::WriteTextFile(kSovereignPath, stamp);
+    (void)Utility::WriteTextFile("/user/system/boot/ps4-initramfs-sovereign.txt", stamp);
+    APP_LOG_INFO("InitramfsEnsure: sovereign id=%s bytes=%lld", r.requiredId.c_str(),
+                 static_cast<long long>(r.bytes));
+  }
+  if (out) {
+    *out = r;
+  }
+  return r.ok;
 }
 
 } // namespace InitramfsSelect

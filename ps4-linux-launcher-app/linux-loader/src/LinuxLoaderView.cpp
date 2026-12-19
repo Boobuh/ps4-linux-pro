@@ -1612,17 +1612,32 @@ bool LinuxLoaderView::LaunchLinuxPayload(LaunchIntent intent) {
     return false;
   }
 
+  m_LaunchPhaseLine = "Writing selection stamps for this boot…";
+  if (!m_Config.WriteBootFiles()) {
+    APP_LOG_ERROR("LaunchLinux: WriteBootFiles failed before initramfs build");
+    EndLaunchBlockUiFailed("Could not write /data/linux/boot/ — run Mac sync");
+    return false;
+  }
+
+  m_LaunchPhaseLine = "Building initramfs for selection…";
+  {
+    const BootStackStatus pre = InspectBootStack();
+    const char *kern = pre.kernelId.empty() ? nullptr : pre.kernelId.c_str();
+    const char *disp = BootDisplay::FileToken(BootDisplay::FromVerboseBootFlag(m_Config.verboseBoot));
+    const char *distro = LinuxBootConfig::DistroId(m_Config.distro);
+    InitramfsSelect::SovereigntyReport sov;
+    if (!InitramfsSelect::EnsureForSelection(m_Platform.southbridge, kern, disp, distro, &sov)) {
+      APP_LOG_ERROR("LaunchLinux: initramfs sovereignty failed: %s", sov.reason.c_str());
+      EndLaunchBlockUiFailed(sov.reason.empty() ? "Initramfs does not match selection" : sov.reason.c_str());
+      return false;
+    }
+  }
+
   const BootStackStatus stack = InspectBootStack();
   if (!stack.ReadyForLaunch()) {
     const std::string reason = stack.LaunchBlockReason();
     APP_LOG_WARN("LaunchLinux: boot stack not ready: %s", reason.c_str());
     EndLaunchBlockUiFailed(reason.c_str());
-    return false;
-  }
-
-  if (!m_Config.WriteBootFiles()) {
-    APP_LOG_ERROR("LaunchLinux: WriteBootFiles failed before payload");
-    EndLaunchBlockUiFailed("Could not write /data/linux/boot/ — run Mac sync");
     return false;
   }
 

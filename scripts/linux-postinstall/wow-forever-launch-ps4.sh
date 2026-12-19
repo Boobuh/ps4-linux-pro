@@ -87,10 +87,16 @@ fi
 export DXVK_CONFIG_FILE="${DXVK_CONFIG_FILE:-$DXVK_CONF}"
 # Backup syntax (no spaces) if a newer DXVK honors the env
 export DXVK_CONFIG="${DXVK_CONFIG:-dxvk.numCompilerThreads=1;dxvk.maxFrameRate=30;dxgi.syncInterval=1}"
-# Liverpool/Gladius Mesa ~21: HiZ/DCC + ACO have hung Wow on first draw (amdgpu_job_timedout
-# ring gfx / dxvk-submit). Prefer LLVM + disable HiZ/DCC/NGG; zerovram helps some AMD hangs.
-# 2026-12-18 controlled try: LLVM DID engage (gx: LIVERPOOL LLVM 11.0.0) — still gfx timeout.
-export RADV_DEBUG="${RADV_DEBUG:-nodcc,nohiz,nongg,llvm,zerovram}"
+# Liverpool/Gladius Mesa ~21: HiZ/DCC hung Wow (amdgpu_job_timedout). Keep those off.
+# Sidecar ACO uses MUBUF-addr64 on GFX7 (FLAT hangs Gladius). Default ACO when the
+# patched sidecar is present; LLVM remains opt-in via PS4_WOW_LLVM=1 or RADV_DEBUG.
+if [[ -z "${RADV_DEBUG:-}" ]]; then
+  if [[ -n "${VK_ICD_FILENAMES:-}" && "${VK_ICD_FILENAMES}" == *mesa-ps4-patched* && "${PS4_WOW_LLVM:-0}" != "1" ]]; then
+    export RADV_DEBUG="nodcc,nohiz,nongg,zerovram"
+  else
+    export RADV_DEBUG="nodcc,nohiz,nongg,llvm,zerovram"
+  fi
+fi
 # PS4 RADV (mesa ~21) is Vulkan 1.2 — DXVK 2.1+ needs 1.3. Use DXVK ≤1.10.3 in the prefix.
 unset DXVK_ASYNC
 # esync can amplify submit storms on this kernel — default off for Forever on Gladius

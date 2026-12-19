@@ -95,7 +95,13 @@ case "$SEC" in
 	''|*[!0-9]*) SEC=300 ;;
 esac
 [ "$SEC" -lt 60 ] && SEC=60
-[ "$SEC" -gt 2400 ] && SEC=2400
+# Install (mkfs+extract) can exceed the normal 40 min cap — stamp set by installer/init.
+_wd_cap=2400
+if [ -f /run/ps4-install-active ] || [ -f /ps4hdd/system/boot/ps4-install-active ] \
+	|| [ -f /data/linux/boot/ps4-install-active ]; then
+	_wd_cap=7200
+fi
+[ "$SEC" -gt "$_wd_cap" ] && SEC=$_wd_cap
 
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 if command -v ps4_ensure_boot_tree >/dev/null 2>&1; then

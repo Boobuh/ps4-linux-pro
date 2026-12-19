@@ -32,9 +32,17 @@ SKIP=/ps4hdd/system/boot/ps4-arch-e2fsck-skip
 # boot hang + kernel spam on HDMI. Pick newest SoT (FTP /data, initramfs /bin).
 ps4_e2fsck_reexec_newest() {
 	[ "${PS4_E2FSCK_REEXEC:-0}" = 1 ] && return 0
+	# Initramfs: packed /bin is canonical — stale /data or /ps4hdd mtime must not win (2026-12-19).
+	if [ -x /bin/ps4-e2fsck-arch.sh ] && [ -f /init ] && [ ! -f /newroot/usr/lib/systemd/systemd ]; then
+		case "$0" in
+		*/bin/ps4-e2fsck-arch.sh) return 0 ;;
+		esac
+		PS4_E2FSCK_REEXEC=1 export PS4_E2FSCK_REEXEC
+		exec /bin/sh /bin/ps4-e2fsck-arch.sh
+	fi
 	_best=
 	_best_m=0
-	for _c in /data/linux/boot/ps4-e2fsck-arch.sh /bin/ps4-e2fsck-arch.sh \
+	for _c in /bin/ps4-e2fsck-arch.sh /data/linux/boot/ps4-e2fsck-arch.sh \
 		/ps4hdd/system/boot/ps4-e2fsck-arch.sh; do
 		[ -f "$_c" ] || continue
 		_m=$(stat -c %Y "$_c" 2>/dev/null || echo 0)
@@ -48,8 +56,17 @@ ps4_e2fsck_reexec_newest() {
 	exec /bin/sh "$_best"
 }
 ps4_e2fsck_reexec_newest
+for _bp in /bin/ps4-boot-paths.sh /data/linux/boot/ps4-boot-paths.sh \
+	/ps4hdd/system/boot/ps4-boot-paths.sh; do
+	[ -f "$_bp" ] && . "$_bp" 2>/dev/null && break
+done
+unset _bp
 # Boot logs → HDMI + file; anim → fb status + splash (never silent kernel only).
 ps4_e2_logs_mode() {
+	if command -v ps4_boot_is_logs >/dev/null 2>&1; then
+		ps4_boot_is_logs
+		return $?
+	fi
 	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && return 0
 	[ -f /run/ps4-console-live ] && return 0
 	return 1
@@ -74,8 +91,80 @@ export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 export LD_LIBRARY_PATH="/lib:/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 [ -f "$IMG" ] || exit 0
+command -v ps4_boot_splash_t0_ensure >/dev/null 2>&1 && ps4_boot_splash_t0_ensure
 printf 'ps4-linux: e2fsck-arch begin img=%s\n' "$IMG" >/dev/kmsg 2>/dev/null || true
 e2fsck_splash "Checking root image…"
+
+# busybox ash does not hoist functions — define before grow path calls e2fsck_probe_fs (2026-12-19).
+e2fsck_read_prev_health() {
+	_h=${PREV_HEALTH:-}
+	if [ -z "$_h" ] && [ -f /run/ps4-prev-boot-health ]; then
+		_h=$(tr -d ' \n\r\t' </run/ps4-prev-boot-health 2>/dev/null) || _h=
+	fi
+	if [ -z "$_h" ] && [ -f /ps4hdd/system/boot/ps4-prev-boot-health ]; then
+		_h=$(tr -d ' \n\r\t' </ps4hdd/system/boot/ps4-prev-boot-health 2>/dev/null) || _h=
+	fi
+	if [ -z "$_h" ] && [ -f /data/linux/boot/ps4-prev-boot-health ]; then
+		_h=$(tr -d ' \n\r\t' </data/linux/boot/ps4-prev-boot-health 2>/dev/null) || _h=
+	fi
+	printf '%s' "$_h"
+}
+
+e2_hex() {
+	if [ -x "$BB" ]; then
+		"$BB" hexdump "$@"
+	else
+		hexdump "$@"
+	fi
+}
+
+# FS_KIND=clean|unclean|errors|unknown from the superblock only (no inode walk).
+e2fsck_probe_fs() {
+	FS_KIND=unknown
+	_out=
+	if [ -x /sbin/tune2fs ]; then
+		_out=$(/sbin/tune2fs -l "$IMG" 2>/dev/null) || _out=
+	elif [ -x /usr/sbin/tune2fs ]; then
+		_out=$(/usr/sbin/tune2fs -l "$IMG" 2>/dev/null) || _out=
+	elif [ -x "$BB" ]; then
+		_out=$("$BB" tune2fs -l "$IMG" 2>/dev/null) || _out=
+	fi
+	if [ -n "$_out" ]; then
+		_st=$(printf '%s\n' "$_out" | sed -n 's/^Filesystem state:[[:space:]]*//p')
+		case "$_st" in
+		*error*) FS_KIND=errors; return 0 ;;
+		esac
+		case "$_out" in
+		*needs_recovery*) FS_KIND=unclean; return 0 ;;
+		esac
+		case "$_st" in
+		clean) FS_KIND=clean; return 0 ;;
+		"") ;;
+		*) FS_KIND=unclean; return 0 ;;
+		esac
+	fi
+	if [ -d /run ] && [ -w /run ]; then
+		_sb=/run/ps4-e2-sb
+	else
+		_sb=/tmp/ps4-e2-sb
+	fi
+	dd if="$IMG" of="$_sb" bs=1024 skip=1 count=1 >/dev/null 2>&1 || return 0
+	_magic=$(e2_hex -s 56 -n 2 -e '1/2 "%u"' "$_sb" 2>/dev/null | tr -cd '0-9') || _magic=
+	[ "$_magic" = "61267" ] || return 0
+	_state=$(e2_hex -s 58 -n 2 -e '1/2 "%u"' "$_sb" 2>/dev/null | tr -cd '0-9') || return 0
+	_inc=$(e2_hex -s 96 -n 4 -e '1/4 "%u"' "$_sb" 2>/dev/null | tr -cd '0-9') || return 0
+	[ -n "$_state" ] && [ -n "$_inc" ] || return 0
+	# EXT2_ERROR_FS=2, EXT2_VALID_FS=1, EXT3_FEATURE_INCOMPAT_RECOVER=4
+	if [ $((_state & 2)) -ne 0 ]; then
+		FS_KIND=errors
+		return 0
+	fi
+	if [ $((_inc & 4)) -ne 0 ] || [ $((_state & 1)) -eq 0 ]; then
+		FS_KIND=unclean
+		return 0
+	fi
+	FS_KIND=clean
+}
 
 # Nazky >>> helpers (grow + regular e2fsck share these in logs mode)
 _e2_out=/dev/tty0
@@ -264,6 +353,17 @@ grow_restore_watchdog_default() {
 RESIZE2FS=/sbin/resize2fs
 [ -x /usr/bin/resize2fs ] && RESIZE2FS=/usr/bin/resize2fs
 [ -x /sbin/resize2fs ] && RESIZE2FS=/sbin/resize2fs
+
+# Unformatted / aborted-install images have no superblock — skip grow+e2fsck in ms
+# so init can resume the installer (do not scan 100G of zeros).
+if command -v ps4_slot_image_has_ext_magic >/dev/null 2>&1; then
+	if ! ps4_slot_image_has_ext_magic "$IMG"; then
+		e2fsck_splash "Root image unfinished — installer will resume"
+		grow_log "skip e2fsck/grow — no ext superblock magic on $IMG"
+		exit 0
+	fi
+fi
+
 SIZE_SOT=
 SIZE_SOT_SRC=
 # Default when Orbis forgot to write size SoT but image is still small.
@@ -609,78 +709,6 @@ if [ -n "$SIZE_SOT" ]; then
 		esac
 	done
 fi
-
-# Previous boot health is captured by init BEFORE health_set BOOTING.
-# Do not read ps4-boot-health here — it is already BOOTING by the time we run.
-e2fsck_read_prev_health() {
-	_h=${PREV_HEALTH:-}
-	if [ -z "$_h" ] && [ -f /run/ps4-prev-boot-health ]; then
-		_h=$(tr -d ' \n\r\t' </run/ps4-prev-boot-health 2>/dev/null) || _h=
-	fi
-	if [ -z "$_h" ] && [ -f /ps4hdd/system/boot/ps4-prev-boot-health ]; then
-		_h=$(tr -d ' \n\r\t' </ps4hdd/system/boot/ps4-prev-boot-health 2>/dev/null) || _h=
-	fi
-	if [ -z "$_h" ] && [ -f /data/linux/boot/ps4-prev-boot-health ]; then
-		_h=$(tr -d ' \n\r\t' </data/linux/boot/ps4-prev-boot-health 2>/dev/null) || _h=
-	fi
-	printf '%s' "$_h"
-}
-
-e2_hex() {
-	if [ -x "$BB" ]; then
-		"$BB" hexdump "$@"
-	else
-		hexdump "$@"
-	fi
-}
-
-# FS_KIND=clean|unclean|errors|unknown from the superblock only (no inode walk).
-e2fsck_probe_fs() {
-	FS_KIND=unknown
-	_out=
-	if [ -x /sbin/tune2fs ]; then
-		_out=$(/sbin/tune2fs -l "$IMG" 2>/dev/null) || _out=
-	elif [ -x /usr/sbin/tune2fs ]; then
-		_out=$(/usr/sbin/tune2fs -l "$IMG" 2>/dev/null) || _out=
-	elif [ -x "$BB" ]; then
-		_out=$("$BB" tune2fs -l "$IMG" 2>/dev/null) || _out=
-	fi
-	if [ -n "$_out" ]; then
-		_st=$(printf '%s\n' "$_out" | sed -n 's/^Filesystem state:[[:space:]]*//p')
-		case "$_st" in
-		*error*) FS_KIND=errors; return 0 ;;
-		esac
-		case "$_out" in
-		*needs_recovery*) FS_KIND=unclean; return 0 ;;
-		esac
-		case "$_st" in
-		clean) FS_KIND=clean; return 0 ;;
-		"") ;;
-		*) FS_KIND=unclean; return 0 ;;
-		esac
-	fi
-	if [ -d /run ] && [ -w /run ]; then
-		_sb=/run/ps4-e2-sb
-	else
-		_sb=/tmp/ps4-e2-sb
-	fi
-	dd if="$IMG" of="$_sb" bs=1024 skip=1 count=1 >/dev/null 2>&1 || return 0
-	_magic=$(e2_hex -s 56 -n 2 -e '1/2 "%u"' "$_sb" 2>/dev/null | tr -cd '0-9') || _magic=
-	[ "$_magic" = "61267" ] || return 0
-	_state=$(e2_hex -s 58 -n 2 -e '1/2 "%u"' "$_sb" 2>/dev/null | tr -cd '0-9') || return 0
-	_inc=$(e2_hex -s 96 -n 4 -e '1/4 "%u"' "$_sb" 2>/dev/null | tr -cd '0-9') || return 0
-	[ -n "$_state" ] && [ -n "$_inc" ] || return 0
-	# EXT2_ERROR_FS=2, EXT2_VALID_FS=1, EXT3_FEATURE_INCOMPAT_RECOVER=4
-	if [ $((_state & 2)) -ne 0 ]; then
-		FS_KIND=errors
-		return 0
-	fi
-	if [ $((_inc & 4)) -ne 0 ] || [ $((_state & 1)) -eq 0 ]; then
-		FS_KIND=unclean
-		return 0
-	fi
-	FS_KIND=clean
-}
 
 # Sets E2_MODE=skip|journal|full and E2_REASON.
 e2fsck_decide() {

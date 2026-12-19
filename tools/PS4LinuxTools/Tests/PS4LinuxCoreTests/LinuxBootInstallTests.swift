@@ -546,5 +546,78 @@ final class InstallHddOverlayTests: XCTestCase {
         let text = try String(contentsOf: snippet, encoding: .utf8)
         XCTAssertTrue(text.contains("/ps4hdd/home/Arch.img"))
         XCTAssertTrue(text.contains("install-HDD.sh"))
+        XCTAssertTrue(text.contains("ps4_slot_image_usable"))
+        XCTAssertTrue(text.contains("root image unfinished"))
+        XCTAssertTrue(text.contains("ps4_start_installer"))
+        XCTAssertTrue(text.contains("ps4_slot_image_usable"))
+    }
+}
+
+final class InitramfsSovereigntyLogicTests: XCTestCase {
+    func testBaikalKernelRequiresMultislot() {
+        XCTAssertEqual(
+            InitramfsSovereigntyLogic.requiredId(
+                southbridgeBaikal: true,
+                kernelId: "neocine-1.1-mts-cec",
+                mappedId: nil
+            ),
+            "baikal-multislot"
+        )
+    }
+
+    func testMappedIdWinsWhenCompatible() {
+        XCTAssertEqual(
+            InitramfsSovereigntyLogic.requiredId(
+                southbridgeBaikal: true,
+                kernelId: "neocine-1.1-mts",
+                mappedId: "baikal-multislot"
+            ),
+            "baikal-multislot"
+        )
+    }
+
+    func testAeoliaInitramfsRejectedOnBaikal() {
+        XCTAssertFalse(
+            InitramfsSovereigntyLogic.compatible(
+                id: "aeolia-belize",
+                southbridgeBaikal: true,
+                kernelId: "neocine-1.1-mts-cec"
+            )
+        )
+    }
+
+    func testByteMismatchFailsSovereignty() {
+        XCTAssertFalse(InitramfsSovereigntyLogic.bytesMatch(active: "aaa", namedVariant: "bbb"))
+        XCTAssertTrue(InitramfsSovereigntyLogic.bytesMatch(active: "aaa", namedVariant: "aaa"))
+    }
+
+    func testDisplayTokenMatchesFileSoT() {
+        XCTAssertEqual(InitramfsSovereigntyLogic.displayToken(verboseBoot: false), "animation")
+        XCTAssertEqual(InitramfsSovereigntyLogic.displayToken(verboseBoot: true), "logs")
+    }
+}
+
+final class SyncInstallGbLogicTests: XCTestCase {
+    func testPreserveConsole160OverDefault100() {
+        let gb = SyncInstallGbLogic.resolve(
+            explicitGB: nil,
+            consoleTexts: ["100\n", "160\n", ""],
+            localText: "100\n"
+        )
+        XCTAssertEqual(gb, 160)
+    }
+
+    func testExplicitOverrideWins() {
+        let gb = SyncInstallGbLogic.resolve(
+            explicitGB: 100,
+            consoleTexts: ["160\n"],
+            localText: "160\n"
+        )
+        XCTAssertEqual(gb, 100)
+    }
+
+    func testFallbackWhenNoStamps() {
+        let gb = SyncInstallGbLogic.resolve(explicitGB: nil, consoleTexts: [], localText: nil)
+        XCTAssertEqual(gb, 100)
     }
 }

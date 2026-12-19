@@ -177,18 +177,35 @@ else
 	PS4_DISTRO=psxitarch
 fi
 
-case "$PS4_LAUNCH_INTENT" in
-install|reinstall)
+# Installer needs ~30–90 min. Default 300s watchdog would Orbis-reboot mid-allocate
+# and leave Arch.img as zeros (2026-12-19 STOPPED / loop0 I/O).
+ps4_start_installer() {
+	_why=$1
 	touch /run/ps4-splash-stop 2>/dev/null || true
-	ps4_blog "intent=${PS4_LAUNCH_INTENT} distro=${PS4_DISTRO} — starting installer"
-	[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh warn "installing ${PS4_DISTRO}…" || true
-	# LOGGER-ONLY even on install path in logs mode
+	touch /run/ps4-install-active 2>/dev/null || true
+	for _id in /ps4hdd/system/boot /data/linux/boot; do
+		[ -d "$_id" ] || continue
+		printf '1\n' >"$_id/ps4-install-active" 2>/dev/null || true
+		printf '7200\n' >"$_id/ps4-boot-watchdog-sec.txt" 2>/dev/null || true
+		chmod 0666 "$_id/ps4-install-active" "$_id/ps4-boot-watchdog-sec.txt" 2>/dev/null || true
+	done
+	unset _id
+	if command -v ps4_watchdog_start_postufs >/dev/null 2>&1; then
+		ps4_watchdog_start_postufs 7200
+	fi
+	ps4_blog "$_why"
+	[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh warn "$_why" || true
 	if [ "${PS4_BOOT_DISPLAY:-}" = "logs" ]; then
 		[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true
 	else
 		[ -e /proc/sys/kernel/printk ] && printf '%s' '4' >/proc/sys/kernel/printk || true
 	fi
 	exec sh /bin/install-HDD.sh
+}
+
+case "$PS4_LAUNCH_INTENT" in
+install|reinstall)
+	ps4_start_installer "intent=${PS4_LAUNCH_INTENT} distro=${PS4_DISTRO} — starting installer"
 	;;
 esac
 
@@ -204,15 +221,18 @@ if [ ! -f "$PS4_ROOT_IMG" ]; then
 	fi
 fi
 if [ ! -f "$PS4_ROOT_IMG" ]; then
-	touch /run/ps4-splash-stop 2>/dev/null || true
-	ps4_blog "no root image — installer"
-	[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh warn "no root image — starting installer" || true
-	if [ "${PS4_BOOT_DISPLAY:-}" = "logs" ]; then
-		[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true
-	else
-		[ -e /proc/sys/kernel/printk ] && printf '%s' '4' >/proc/sys/kernel/printk || true
+	ps4_start_installer "no root image — starting installer"
+fi
+# File exists but is not an ext root (aborted allocate / zeros) — resume installer.
+# Do not e2fsck/grow/mount: that paints STOPPED I/O and never repairs zeros.
+if command -v ps4_slot_image_usable >/dev/null 2>&1; then
+	if ! ps4_slot_image_usable "$PS4_ROOT_IMG"; then
+		ps4_start_installer "root image unfinished (no ext superblock) — resume installer"
 	fi
-	exec sh /bin/install-HDD.sh
+elif command -v ps4_slot_image_has_ext_magic >/dev/null 2>&1; then
+	if ! ps4_slot_image_has_ext_magic "$PS4_ROOT_IMG"; then
+		ps4_start_installer "root image unfinished (no ext superblock) — resume installer"
+	fi
 fi
 
 # Optional e2fsck / Arch.img grow. The script skips a clean superblock (no scan).
@@ -272,11 +292,33 @@ fi
 ps4_blog "mounting ${PS4_ROOT_IMG}..."
 if ! mount -o rw,loop,errors=continue "$PS4_ROOT_IMG" /newroot 2>>"$INIT_LOG"; then
 	if ! mount -o rw,loop "$PS4_ROOT_IMG" /newroot 2>>"$INIT_LOG"; then
-		touch /run/ps4-splash-stop 2>/dev/null || true
-		health_set FAILED
-		ps4_blog "FAIL: cannot mount ${PS4_ROOT_IMG}"
-		[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fail "cannot mount root image — STOPPED"
-		while true; do sleep 60; done
+		# One repair pass if the image still looks like ext; otherwise resume installer.
+		if command -v ps4_slot_image_has_ext_magic >/dev/null 2>&1 \
+			&& ps4_slot_image_has_ext_magic "$PS4_ROOT_IMG" \
+			&& [ -x /bin/ps4-e2fsck-arch.sh ]; then
+			ps4_blog "mount failed — one e2fsck repair then retry"
+			: >/ps4hdd/system/boot/ps4-arch-e2fsck-force 2>/dev/null || true
+			/bin/ps4-e2fsck-arch.sh >>"$INIT_LOG" 2>&1 || true
+			if mount -o rw,loop,errors=continue "$PS4_ROOT_IMG" /newroot 2>>"$INIT_LOG" \
+				|| mount -o rw,loop "$PS4_ROOT_IMG" /newroot 2>>"$INIT_LOG"; then
+				ps4_blog "root image mounted after e2fsck retry"
+			else
+				touch /run/ps4-splash-stop 2>/dev/null || true
+				health_set FAILED
+				ps4_blog "FAIL: cannot mount ${PS4_ROOT_IMG}"
+				[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fail "cannot mount root image — STOPPED"
+				while true; do sleep 60; done
+			fi
+		elif command -v ps4_slot_image_has_ext_magic >/dev/null 2>&1 \
+			&& ! ps4_slot_image_has_ext_magic "$PS4_ROOT_IMG"; then
+			ps4_start_installer "mount failed — unfinished root image, resume installer"
+		else
+			touch /run/ps4-splash-stop 2>/dev/null || true
+			health_set FAILED
+			ps4_blog "FAIL: cannot mount ${PS4_ROOT_IMG}"
+			[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fail "cannot mount root image — STOPPED"
+			while true; do sleep 60; done
+		fi
 	fi
 fi
 mount -o remount,rw,errors=continue /newroot 2>>"$INIT_LOG" || mount -o remount,rw /newroot 2>>"$INIT_LOG" || true

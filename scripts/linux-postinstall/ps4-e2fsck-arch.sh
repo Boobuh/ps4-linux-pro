@@ -353,6 +353,17 @@ grow_restore_watchdog_default() {
 RESIZE2FS=/sbin/resize2fs
 [ -x /usr/bin/resize2fs ] && RESIZE2FS=/usr/bin/resize2fs
 [ -x /sbin/resize2fs ] && RESIZE2FS=/sbin/resize2fs
+
+# Unformatted / aborted-install images have no superblock — skip grow+e2fsck in ms
+# so init can resume the installer (do not scan 100G of zeros).
+if command -v ps4_slot_image_has_ext_magic >/dev/null 2>&1; then
+	if ! ps4_slot_image_has_ext_magic "$IMG"; then
+		e2fsck_splash "Root image unfinished — installer will resume"
+		grow_log "skip e2fsck/grow — no ext superblock magic on $IMG"
+		exit 0
+	fi
+fi
+
 SIZE_SOT=
 SIZE_SOT_SRC=
 # Default when Orbis forgot to write size SoT but image is still small.

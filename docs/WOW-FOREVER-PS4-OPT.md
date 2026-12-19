@@ -196,6 +196,6 @@ Wow can stick in `DN` (unkillable). On Gladius, GPU reset often **does not** rec
 2. `RADV_DEBUG=nodcc,nohiz,nongg,llvm,zerovram`  
 3. **`dxvk.conf` in Forever cwd** (`numCompilerThreads=1`, `maxFrameRate=30`, `dxgi.syncInterval=1`) — not env-only  
 4. **No Wine virtual desktop by default** (`PS4_WOW_VDESK=1` only if needed)  
-5. **Patched Mesa sidecar** `/opt/mesa-ps4-patched` (rtyker F-C1 compute-IB hang port + launch `LD_LIBRARY_PATH`) — build with `scripts/linux-postinstall/build-mesa-ps4-sidecar.sh` on console; **do not** put sidecar in `/etc/environment` (Xorg/HDMI). Neo Mesa 26 patches need kernel 7.0; we backport onto mesa 21 ABI for neocine 5.4.
+5. **Patched Mesa sidecar** `/opt/mesa-ps4-patched` (Gladius IDs + F-C1 compute-IB off + ACO GFX7 **MUBUF-addr64** instead of FLAT) — build off-box with `scripts/linux-postinstall/build-mesa-ps4-sidecar.sh` / Docker; next-boot extract via `ps4-mesa-sidecar-install.sh`. **Do not** put sidecar in `/etc/environment` (Xorg/HDMI) and **do not** compile Mesa on a sick rootfs. When the sidecar ICD is active the launcher defaults to ACO (`PS4_WOW_LLVM=1` restores LLVM). Neo Mesa 26 patches need kernel 7.0; this is the Mesa 21.1 backport for neocine 5.4.
 
 **Do not** keep relaunching Forever while SSH is refused after a black client — GPU is already wedged.

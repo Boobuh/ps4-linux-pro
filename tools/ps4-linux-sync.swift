@@ -7,6 +7,8 @@ struct Config {
     var host = ProcessInfo.processInfo.environment["PS4_HOST"] ?? "10.0.1.7"
     var port = 2121
     var installGB = 100
+    /// True only when the user passed `--install-gb`. Default sync must preserve console SoT (160).
+    var installGBExplicit = false
     /// Bake initramfs stamp + upload HDD enable file for HTTP install log during kexec (port 8765).
     var installNetDebug: Bool = ProcessInfo.processInfo.environment["PS4LINUX_INSTALL_NETDEBUG"] == "1"
     /// Delete `/user/home/Arch.img` before upload (default: only drop partial/broken images).
@@ -453,7 +455,7 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
     try FileManager.default.createDirectory(at: etcDir, withIntermediateDirectories: true)
     let revStamp = etcDir.appendingPathComponent("ps4-linux-install-hdd.rev")
     // Keep in sync with InstallHddScriptGuard.scriptRevision (PS4LinuxCore).
-    try "10\n".write(to: revStamp, atomically: true, encoding: .utf8)
+    try "12\n".write(to: revStamp, atomically: true, encoding: .utf8)
 
     let slotOverlay = cfg.assetRoot.appendingPathComponent("overlays/bin/ps4-linux-slot.sh")
     let slotDest = work.appendingPathComponent("bin/ps4-linux-slot.sh")
@@ -1288,6 +1290,51 @@ func mirrorInstallMarkersToDataBoot(host: String, port: Int) {
     }
 }
 
+/// Parse a size stamp. Ignore FTP 550 bodies / empty files.
+func parseInstallGBText(_ text: String) -> Int? {
+    let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
+    let digits = line.filter(\.isNumber)
+    guard let n = Int(digits), n >= 50, n <= 900 else { return nil }
+    return n
+}
+
+/// NEVER-AGAIN 2026-12-19: default `--install-gb 100` overwrote a 160G console SoT.
+/// Preserve MAX(console stamps, local file) unless the user passed `--install-gb`.
+func applyResolvedInstallGB(_ cfg: inout Config) {
+    if cfg.installGBExplicit {
+        print("install-gb: \(cfg.installGB) (--install-gb explicit)")
+        return
+    }
+    let paths = [
+        "/data/linux/boot/ps4-arch-size-gb",
+        "/data/linux/boot/ps4-install-gb.txt",
+        "/data/linux/boot/ps4-arch-grow-gb",
+        "/user/system/boot/ps4-arch-size-gb",
+        "/user/system/boot/ps4-install-gb.txt",
+        "/user/system/boot/ps4-arch-grow-gb",
+    ]
+    var best = 0
+    for path in paths {
+        guard let text = try? ftpDownloadText(path: path, host: cfg.host, port: cfg.port),
+              let n = parseInstallGBText(text)
+        else { continue }
+        best = max(best, n)
+    }
+    let localURL = cfg.assetRoot.appendingPathComponent("ps4-install-gb.txt")
+    let localText = try? String(contentsOf: localURL, encoding: .utf8)
+    if best >= 50 {
+        cfg.installGB = best
+        print("install-gb: \(cfg.installGB) (preserved console size SoT; pass --install-gb to override)")
+        return
+    }
+    if let localText, let n = parseInstallGBText(localText) {
+        cfg.installGB = n
+        print("install-gb: \(cfg.installGB) (local stamp; console SoT unread)")
+        return
+    }
+    print("install-gb: \(cfg.installGB) (fallback default)")
+}
+
 func prepareAssets(cfg: Config) throws -> (initramfs: URL, arch: URL, installGBFile: URL) {
     try FileManager.default.createDirectory(at: cfg.assetRoot, withIntermediateDirectories: true)
 
@@ -1506,7 +1553,16 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
         "\(data)/ps4-boot-loop-count", "\(user)/ps4-boot-loop-count",
     ] {
         let local = path.contains("health") ? healthTmp : loopTmp
-        try ftpUpload(local: local, remotePath: path, host: cfg.host, port: cfg.port)
+        do {
+            try ftpUpload(local: local, remotePath: path, host: cfg.host, port: cfg.port)
+        } catch {
+            // GoldHEN often 550s /user/system/boot/ps4-boot-health; /data is the live slot.
+            if path.hasPrefix("/user/") {
+                print("WARN: could not write \(path): \(error) — continuing (/data health is SoT)")
+            } else {
+                throw error
+            }
+        }
     }
     print("Boot slots: health=SUCCESS loop=0 on \(data) and \(user)")
 
@@ -1579,6 +1635,9 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
     }
     try ftpUpload(local: installGBFile, remotePath: "\(user)/ps4-install-gb.txt", host: cfg.host, port: cfg.port)
     try ftpUpload(local: installGBFile, remotePath: "\(data)/ps4-install-gb.txt", host: cfg.host, port: cfg.port)
+    // Size SoT must match install-gb — installer/grow read MAX, but keep both honest.
+    try ftpUpload(local: installGBFile, remotePath: "\(user)/ps4-arch-size-gb", host: cfg.host, port: cfg.port)
+    try ftpUpload(local: installGBFile, remotePath: "\(data)/ps4-arch-size-gb", host: cfg.host, port: cfg.port)
 
     // Desktop heal scripts — both slots (initramfs heal copies from /ps4hdd = user/system)
     let repoRoot = cfg.assetRoot.deletingLastPathComponent().deletingLastPathComponent()
@@ -1918,7 +1977,10 @@ func parseArgs(_ args: [String]) -> (command: String, cfg: Config) {
             if i < args.count { cfg.host = args[i] }
         case "--install-gb":
             i += 1
-            if i < args.count, let n = Int(args[i]) { cfg.installGB = max(50, n) }
+            if i < args.count, let n = Int(args[i]) {
+                cfg.installGB = max(50, n)
+                cfg.installGBExplicit = true
+            }
         case "--netdebug":
             cfg.installNetDebug = true
         case "--wipe-arch":
@@ -1932,7 +1994,15 @@ func parseArgs(_ args: [String]) -> (command: String, cfg: Config) {
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-let (command, cfg) = parseArgs(args)
+let parsed = parseArgs(args)
+let command = parsed.command
+var cfg = parsed.cfg
+switch command {
+case "sync", "prepare", "upload":
+    applyResolvedInstallGB(&cfg)
+default:
+    break
+}
 
 do {
     switch command {

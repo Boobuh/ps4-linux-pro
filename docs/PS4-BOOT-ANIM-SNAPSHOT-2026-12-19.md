@@ -25,7 +25,7 @@ Canonical living lists: [`PS4-BOOT-STATE.md`](PS4-BOOT-STATE.md). Agent connecti
 
 | Item | What happens | Evidence |
 |------|----------------|----------|
-| **Mount `Arch.img` every boot** | Init **stops** with red error banner: *PS4 Linux boot — STOPPED* → **Ctrl+Alt+Del** to Orbis. | FTP `ps4-boot.log` tail: `mount: mounting /dev/loop0 on /newroot failed: Input/output error` (2026-12-19 ~01:08 and earlier). |
+| **Mount `Arch.img` every boot** | Init **stops** with red error banner: *PS4 Linux boot — STOPPED* → **Ctrl+Alt+Del** to Orbis. | 2026-12-19 ~01:17 UTC: Welcome then `mount loop0` **I/O error**. FTP: `/user/home/Arch.img` is **100 GiB zeros**. Cause: 00:43 **Boot** (`intent=boot`) entered rev 10 installer, wiped the previous image, allocated **100G** (not the **160G** partition) and never reached mkfs. Fix: boot never wipes; size SoT MAX 160; resume unfinished at 160. **Await next Boot proof.** |
 | **Reliable boot all the way to desktop** | Not claimed for 2026-12-19 night; post-launch **ensure/watchdog dogpile** still in log from ~01:21 boot. | SoT: `xset fail`, `ensure already in progress`, X relaunch loops — polish grace fix **deployed but not TV/SSH proven** after mount works. |
 | **FTP during Arch boot / desktop** | FTP **down** — normal, not a boot failure. | Policy 2026-12-19; do not poll FTP as “health” mid-Boot. |
 | **SSH on Orbis** | No Linux sshd on GoldHEN. | Use FTP on Orbis only. |

@@ -40,6 +40,7 @@ for c in \
   check-failsafe-warn-never-fail-banner.sh \
   check-initramfs-no-sys-spam.sh \
   check-arch-grow-contract.sh \
+  check-root-image-unfinished.sh \
   check-tray-dock-forbid.sh \
   check-kb-tray-glyphs.sh \
   check-tray-clock-viewable.sh \

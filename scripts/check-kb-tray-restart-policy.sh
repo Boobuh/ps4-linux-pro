@@ -32,6 +32,7 @@ EN_ORD="$REPO/scripts/linux-postinstall/enable-tray-order-ps4.sh"
 grep -q '/usr/local/bin/ps4-kb-tray &amp;' "$GOLDEN_JWM" || bad "golden jwmrc-default.xml missing ps4-kb-tray in StartupCommand"
 SOT="$REPO/scripts/linux-postinstall/ps4-tray-jwmrc-sot.py"
 grep -q 'normalize_startup_tray_order' "$SOT" || bad "ps4-tray-jwmrc-sot.py must normalize kb-tray before order-lock"
+export REPO
 python3 - <<'PY' || bad "normalize_startup_tray_order unit"
 import importlib.util
 from pathlib import Path

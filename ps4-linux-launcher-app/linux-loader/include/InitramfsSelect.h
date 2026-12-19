@@ -71,6 +71,27 @@ struct DownloadResult {
   int64_t bytesWritten = 0;
 };
 DownloadResult DownloadAndActivate(const InitramfsOption &opt, const char *kernelIdForMap);
+
+/// App-owned initramfs identity. Launch must not trust size alone.
+struct SovereigntyReport {
+  bool ok = false;
+  std::string requiredId;
+  std::string activeId;
+  std::string reason;
+  int64_t bytes = -1;
+};
+
+static constexpr const char *kSovereignPath = "/data/linux/boot/ps4-initramfs-sovereign.txt";
+
+/// Catalog/map id that matches the selected kernel + southbridge.
+std::string RequiredIdFor(SouthbridgeKind sb, const char *kernelId);
+
+/// Activate the matching on-disk initramfs, bind display/distro stamps, then verify bytes.
+bool EnsureForSelection(SouthbridgeKind sb, const char *kernelId, const char *displayTok,
+                        const char *distroTok, SovereigntyReport *out);
+
+/// Gzip + dual-slot byte identity + kernel compatibility of live initramfs.cpio.gz.
+SovereigntyReport VerifyActive(SouthbridgeKind sb, const char *kernelId);
 } // namespace InitramfsSelect
 
 #endif

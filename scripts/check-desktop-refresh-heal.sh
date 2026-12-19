@@ -114,9 +114,11 @@ print("OK unit: heal + wait_desktop_mapped + retry contracts")
 PY
 
 # --- Unit: ensure_kb_tray still works with mocked runuser (existing policy) ---
-if ! bash "$REPO/scripts/check-kb-tray-restart-policy.sh" >/tmp/check-kb-tray-restart-policy.out 2>&1; then
+_heal_tmp="$REPO/tmp"
+mkdir -p "$_heal_tmp" 2>/dev/null || true
+if ! bash "$REPO/scripts/check-kb-tray-restart-policy.sh" >"$_heal_tmp/check-kb-tray-restart-policy.out" 2>&1; then
   echo "FAIL: check-kb-tray-restart-policy"
-  tail -n 20 /tmp/check-kb-tray-restart-policy.out || true
+  tail -n 20 "$_heal_tmp/check-kb-tray-restart-policy.out" || true
   fail=1
 else
   echo "OK: check-kb-tray-restart-policy still green"
@@ -124,9 +126,9 @@ fi
 
 # --- Unit: check-tray-clock-viewable still green if present ---
 if [[ -x "$REPO/scripts/check-tray-clock-viewable.sh" ]]; then
-  if ! bash "$REPO/scripts/check-tray-clock-viewable.sh" >/tmp/check-tray-clock-viewable.out 2>&1; then
+  if ! bash "$REPO/scripts/check-tray-clock-viewable.sh" >"$_heal_tmp/check-tray-clock-viewable.out" 2>&1; then
     echo "FAIL: check-tray-clock-viewable"
-    tail -n 20 /tmp/check-tray-clock-viewable.out || true
+    tail -n 20 "$_heal_tmp/check-tray-clock-viewable.out" || true
     fail=1
   else
     echo "OK: check-tray-clock-viewable still green"

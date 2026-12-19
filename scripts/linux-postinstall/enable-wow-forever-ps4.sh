@@ -15,7 +15,8 @@ echo "=== enable-wow-forever-ps4 $(date -Is 2>/dev/null || date) ==="
 install -d /usr/local/sbin "$H/.local/bin" "$DESK" "$HDD" \
   "$H/.local/share/applications" /usr/local/share/applications
 
-for f in wow-forever-potato-config.sh wow-forever-launch-ps4.sh; do
+for f in wow-forever-potato-config.sh wow-forever-launch-ps4.sh \
+  ps4-mesa-sidecar-install.sh build-mesa-ps4-sidecar.sh patch-mesa-ps4-sidecar.py; do
   src=
   for c in "$SCRIPT_DIR/$f" "$HDD/$f" /usr/local/sbin/"$f"; do
     [[ -f "$c" ]] && src=$c && break
@@ -34,6 +35,13 @@ exec /usr/local/sbin/wow-forever-launch-ps4.sh "\$@"
 EOF
 chmod 755 "$H/.local/bin/wow-forever"
 chown "$U:$U" "$H/.local/bin/wow-forever"
+
+# Sidecar extract only (no Mesa compile, no Xorg env).
+if [[ -x /usr/local/sbin/ps4-mesa-sidecar-install.sh ]]; then
+  /usr/local/sbin/ps4-mesa-sidecar-install.sh || true
+elif [[ -x "$HDD/ps4-mesa-sidecar-install.sh" ]]; then
+  bash "$HDD/ps4-mesa-sidecar-install.sh" || true
+fi
 
 # Potato Config
 /usr/local/sbin/wow-forever-potato-config.sh "$U"

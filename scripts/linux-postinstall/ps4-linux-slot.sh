@@ -112,10 +112,91 @@ ps4_slot_image_bytes() {
 	wc -c <"$_img" 2>/dev/null | tr -d ' \n\r\t'
 }
 
+# Integer GB from a stamp (50–900). Empty / garbage → fail.
+ps4_slot_read_gb_file() {
+	_gf=$1
+	[ -f "$_gf" ] || return 1
+	_graw=$(tr -dc '0-9' <"$_gf" 2>/dev/null)
+	[ -n "$_graw" ] || return 1
+	[ "$_graw" -ge 50 ] 2>/dev/null || return 1
+	[ "$_graw" -le 900 ] 2>/dev/null || return 1
+	printf '%s\n' "$_graw"
+	return 0
+}
+
+# NEVER-AGAIN 2026-12-19: Boot installer used UFS-first ps4-install-gb.txt (stale 100)
+# while size SoT / launcher config was 160. Take MAX across /data then UFS.
+# Never shrink below an existing image GB (160G root must not become 100G).
+ps4_slot_resolve_size_gb() {
+	_img=${1:-}
+	_best=
+	_src=
+	for _sf in \
+		/ps4hdd/data/linux/boot/ps4-arch-size-gb \
+		/ps4hdd/data/linux/boot/ps4-install-gb.txt \
+		/ps4hdd/data/linux/boot/ps4-arch-grow-gb \
+		/data/linux/boot/ps4-arch-size-gb \
+		/data/linux/boot/ps4-install-gb.txt \
+		/data/linux/boot/ps4-arch-grow-gb \
+		/ps4hdd/system/boot/ps4-arch-size-gb \
+		/ps4hdd/system/boot/ps4-install-gb.txt \
+		/ps4hdd/system/boot/ps4-arch-grow-gb \
+		/user/system/boot/ps4-arch-size-gb \
+		/user/system/boot/ps4-install-gb.txt \
+		/user/system/boot/ps4-arch-grow-gb
+	do
+		_cand=$(ps4_slot_read_gb_file "$_sf") || continue
+		if [ -z "$_best" ] || [ "$_cand" -gt "$_best" ] 2>/dev/null; then
+			_best=$_cand
+			_src=$_sf
+		fi
+	done
+	if [ -n "$_img" ] && [ -f "$_img" ]; then
+		_ib=$(ps4_slot_image_bytes "$_img")
+		_ig=$((${_ib:-0} / 1073741824))
+		if [ "${_ig:-0}" -ge 50 ] && { [ -z "$_best" ] || [ "$_ig" -gt "$_best" ]; }; then
+			_best=$_ig
+			_src="image:${_img}"
+		fi
+	fi
+	[ -n "$_best" ] || _best=100
+	PS4_SIZE_GB=$_best
+	PS4_SIZE_GB_SRC=${_src:-default-100}
+	printf '%s\n' "$_best"
+}
+
 ps4_slot_meta_complete() {
 	_meta=$1
 	[ -f "$_meta" ] || return 1
 	grep -q 'install_complete=1' "$_meta" 2>/dev/null
+}
+
+# Fast superblock probe (1 KiB). Unformatted / wiped images are all zeros → no 0xEF53.
+# NEVER-AGAIN 2026-12-19: replace allocate left 100G zeros; Boot mounted loop0 → I/O STOPPED.
+ps4_slot_image_has_ext_magic() {
+	_img=$1
+	[ -f "$_img" ] || return 1
+	if [ -d /run ] && [ -w /run ]; then
+		_sb=/run/ps4-slot-sb
+	else
+		_sb=/tmp/ps4-slot-sb
+	fi
+	dd if="$_img" of="$_sb" bs=1024 skip=1 count=1 >/dev/null 2>&1 || return 1
+	_magic=
+	if [ -x /bin/busybox ]; then
+		_magic=$(/bin/busybox hexdump -s 56 -n 2 -e '1/2 "%u"' "$_sb" 2>/dev/null | tr -cd '0-9')
+	else
+		_magic=$(hexdump -s 56 -n 2 -e '1/2 "%u"' "$_sb" 2>/dev/null | tr -cd '0-9')
+	fi
+	[ "$_magic" = "61267" ]
+}
+
+# Size alone is not enough — meta install_complete=1 can lie after an aborted install.
+ps4_slot_image_usable() {
+	_img=$1
+	_b=$(ps4_slot_image_bytes "$_img")
+	[ "${_b:-0}" -ge 268435456 ] || return 1
+	ps4_slot_image_has_ext_magic "$_img"
 }
 
 ps4_slot_write_active() {

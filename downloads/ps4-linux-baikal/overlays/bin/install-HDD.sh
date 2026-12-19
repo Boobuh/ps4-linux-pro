@@ -2,7 +2,7 @@
 . /bin/ps4-linux-ui.sh
 
 # Bumped when install logic changes; must match InstallHddScriptGuard.scriptRevision (Mac guard).
-INSTALL_HDD_SCRIPT_REV=10
+INSTALL_HDD_SCRIPT_REV=12
 
 # FULL permissions for every install/boot filesystem op.
 umask 000
@@ -43,29 +43,26 @@ if [ -f /etc/ps4-linux-install-netdebug ] || [ -f /ps4hdd/system/boot/ps4-instal
 	/bin/ps4-linux-install-netdebug.sh &
 fi
 
-partsize=100
-for f in /ps4hdd/system/boot/ps4-install-gb.txt /data/linux/boot/ps4-install-gb.txt; do
-	if [ -f "$f" ]; then
-		partsize=$(tr -dc '0-9' <"$f")
-		break
-	fi
-done
+TARGET_IMG=$PS4_TARGET_IMG
+TARGET_META=$PS4_TARGET_META
+TARGET_ARCHIVE=$PS4_TARGET_ARCHIVE
+IMG_BASENAME=${TARGET_IMG##*/}
+
+# Size SoT: MAX(ps4-arch-size-gb, install-gb, grow-gb) across /data then UFS.
+# NEVER-AGAIN 2026-12-19: UFS-first install-gb=100 rebuilt a 160G Boot as 100G zeros.
+partsize=$(ps4_slot_resolve_size_gb "$TARGET_IMG")
 [ -z "$partsize" ] && partsize=100
 [ "$partsize" -lt 50 ] && partsize=50
 
-ui_log "install-HDD: ps4hdd mounted, target partition ${partsize} GB (${PS4_DISTRO})"
+ui_log "install-HDD: ps4hdd mounted, target partition ${partsize} GB from ${PS4_SIZE_GB_SRC:-unknown} (${PS4_DISTRO})"
 if ps4_linux_sync_clock; then
 	ui_log "install-HDD: clock set from Orbis UTC snapshot"
 else
 	ui_log "install-HDD: clock not set — log times use T+uptime (1970 avoided on lines)"
 fi
 
-TARGET_IMG=$PS4_TARGET_IMG
-TARGET_META=$PS4_TARGET_META
-TARGET_ARCHIVE=$PS4_TARGET_ARCHIVE
-IMG_BASENAME=${TARGET_IMG##*/}
-
 # Per-slot completeness (do not confuse Arch meta with Ubuntu).
+# Meta alone is not enough: aborted allocate leaves install_complete=1 + zeros image.
 target_complete=0
 ps4_slot_meta_complete "$TARGET_META" && target_complete=1
 # Legacy single meta file: only treat as complete for psxitarch slot.
@@ -76,8 +73,26 @@ if [ "$target_complete" = "0" ] && [ "$PS4_DISTRO" = "psxitarch" ]; then
 fi
 
 target_bytes=$(ps4_slot_image_bytes "$TARGET_IMG")
+target_usable=0
+if command -v ps4_slot_image_usable >/dev/null 2>&1; then
+	ps4_slot_image_usable "$TARGET_IMG" && target_usable=1
+elif [ "${target_bytes:-0}" -ge 268435456 ]; then
+	target_usable=1
+fi
 sibling_img=/ps4hdd/home/Ubuntu.img
 [ "$PS4_DISTRO" = "ubuntu" ] && sibling_img=/ps4hdd/home/Arch.img
+
+# Long watchdog: default 300s kills allocate/mkfs and leaves a zeros image.
+touch /run/ps4-install-active 2>/dev/null || true
+for _wd in /ps4hdd/system/boot /data/linux/boot; do
+	[ -d "$_wd" ] || continue
+	printf '1\n' >"$_wd/ps4-install-active" 2>/dev/null || true
+	printf '7200\n' >"$_wd/ps4-boot-watchdog-sec.txt" 2>/dev/null || true
+done
+unset _wd
+if command -v ps4_watchdog_start_postufs >/dev/null 2>&1; then
+	ps4_watchdog_start_postufs 7200
+fi
 
 should_rebuild=0
 case "$PS4_LAUNCH_INTENT" in
@@ -87,7 +102,7 @@ reinstall)
 install)
 	if [ "$PS4_INSTALL_MODE" = "new_slot" ]; then
 		# Allocate/install into target only when missing or incomplete.
-		if [ "${target_bytes:-0}" -lt 268435456 ] || [ "$target_complete" != "1" ]; then
+		if [ "$target_usable" != "1" ]; then
 			should_rebuild=1
 		fi
 	else
@@ -98,17 +113,18 @@ install)
 esac
 
 if [ "$should_rebuild" = "0" ]; then
-	if [ "${target_bytes:-0}" -ge 268435456 ]; then
+	if [ "$target_usable" = "1" ]; then
 		ui_log "install-HDD: finished install on target — preserving files/settings (reboot-safe; intent=${PS4_LAUNCH_INTENT:-boot})"
 		ui_log "install-HDD: preserving target image (${target_bytes} B) ${IMG_BASENAME}"
 		ps4_slot_write_active "$PS4_ACTIVE_SLOT"
+		rm -f /run/ps4-install-active /ps4hdd/system/boot/ps4-install-active /data/linux/boot/ps4-install-active 2>/dev/null || true
 		exit 0
 	fi
-	if [ "$target_complete" = "1" ]; then
+	if [ "$target_complete" = "1" ] && [ "$target_usable" = "1" ]; then
 		ui_log "install-HDD: install_complete meta present — preserving existing Linux (no auto-wipe)"
 		exit 0
 	fi
-	# No usable target and no install intent — still try to install (first boot).
+	# Boot intent + missing/unformatted image: resume install. Never treat zeros as finished.
 	should_rebuild=1
 	ui_log "install-HDD: no finished target — starting first install of ${PS4_DISTRO}"
 fi
@@ -119,20 +135,34 @@ if [ "$PS4_INSTALL_MODE" = "new_slot" ]; then
 	ui_log "install-HDD: new_slot — sibling ${sibling_img##*/} kept (${sib_b:-0} B)"
 fi
 
-# replace/reinstall: remove only the target image + its meta (sibling untouched)
-if [ "$PS4_INSTALL_MODE" = "replace" ] || [ "$PS4_LAUNCH_INTENT" = "reinstall" ]; then
+# Wipe ONLY an explicit install/reinstall of a usable image.
+# NEVER-AGAIN 2026-12-19: boot intent + replace mode must not rm Arch.img.
+# Unformatted/zeros target is resumed (mkfs), not deleted.
+_wipe_ok=0
+case "$PS4_LAUNCH_INTENT" in
+install|reinstall) _wipe_ok=1 ;;
+esac
+if [ "$_wipe_ok" = "1" ] && [ "$target_usable" = "1" ] \
+	&& { [ "$PS4_INSTALL_MODE" = "replace" ] || [ "$PS4_LAUNCH_INTENT" = "reinstall" ]; }; then
 	ui_log "install-HDD: replace/reinstall — will rebuild ${IMG_BASENAME} (sibling untouched)"
 	ui_log "install-HDD: removing previous ${IMG_BASENAME} for replace"
 	rm -f "$TARGET_IMG" 2>/dev/null || true
 	rm -f "$TARGET_META" 2>/dev/null || true
+	target_bytes=0
+	target_usable=0
 	if [ "$PS4_DISTRO" = "psxitarch" ]; then
 		# Only clear global meta when replacing the legacy Arch slot.
 		rm -f /ps4hdd/system/boot/ps4-linux-installed.meta /data/linux/boot/ps4-linux-installed.meta 2>/dev/null || true
 	fi
-elif [ "$PS4_INSTALL_MODE" = "new_slot" ] && [ -f "$TARGET_IMG" ] && [ "$target_complete" != "1" ]; then
+elif [ "$target_usable" != "1" ] && [ -f "$TARGET_IMG" ]; then
+	ui_log "install-HDD: resume unfinished ${IMG_BASENAME} (${target_bytes:-0} B, no ext superblock) — keep file"
+	rm -f "$TARGET_META" 2>/dev/null || true
+elif [ "$PS4_INSTALL_MODE" = "new_slot" ] && [ -f "$TARGET_IMG" ] && [ "$target_usable" != "1" ]; then
 	ui_log "install-HDD: new_slot incomplete target — reallocating ${IMG_BASENAME}"
 	rm -f "$TARGET_IMG" 2>/dev/null || true
+	target_bytes=0
 fi
+unset _wipe_ok
 
 ui_begin "Step 1/3"
 
@@ -147,7 +177,13 @@ else
 	[ -e /ps4hdd/home ] || mkdir -p /ps4hdd/home >/dev/null 2>&1 || true
 fi
 
-dd if=/dev/null of="$TARGET_IMG" bs=1073741824 seek="$partsize"
+_need_bytes=$((partsize * 1073741824))
+_cur_bytes=$(ps4_slot_image_bytes "$TARGET_IMG")
+if [ "${_cur_bytes:-0}" -ge "$_need_bytes" ] && [ "$target_usable" != "1" ]; then
+	ui_log "install-HDD: ${IMG_BASENAME} already ${_cur_bytes} B and unformatted — skip allocate"
+else
+	dd if=/dev/null of="$TARGET_IMG" bs=1073741824 seek="$partsize"
+fi
 arch_sz=$(ps4_slot_image_bytes "$TARGET_IMG")
 ui_step_done
 ui_log "Step 1/3: ${IMG_BASENAME} size ${arch_sz:-?} bytes"
@@ -287,5 +323,11 @@ fi
 
 ui_end
 ui_paint "Booting ${PS4_DISTRO} — switch_root…"
+rm -f /run/ps4-install-active /ps4hdd/system/boot/ps4-install-active /data/linux/boot/ps4-install-active 2>/dev/null || true
+for _wd in /ps4hdd/system/boot /data/linux/boot; do
+	[ -d "$_wd" ] || continue
+	printf '300\n' >"$_wd/ps4-boot-watchdog-sec.txt" 2>/dev/null || true
+done
+unset _wd
 
 fail_safe_switch_root

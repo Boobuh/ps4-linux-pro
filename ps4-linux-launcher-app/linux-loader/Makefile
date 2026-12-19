@@ -201,6 +201,9 @@ eboot.bin: $(ODIR) $(MENU_OBJS)
 $(ODIR)/%.o: $(SDIR)/%.c
 	$(CC) $(CFLAGS) -o $@ $<
 
+$(ODIR)/InitramfsSelect.o: CXXFLAGS += -Oz
+$(ODIR)/LinuxLoaderView.o: CXXFLAGS += -Oz
+
 $(ODIR)/%.o: $(SDIR)/%.cpp
 	$(CXX) $(CXXFLAGS) -o $@ $<
 

@@ -568,6 +568,19 @@ if pgrep -x Xorg >/dev/null 2>&1 && pgrep -x jwm >/dev/null 2>&1; then
     systemctl enable ps4-x-input-watchdog.service 2>/dev/null || true
     systemctl start --no-block ps4-x-input-watchdog.service 2>/dev/null || true
   fi
+  # Next-boot sidecar + WoW launcher from HDD (file copy / tar extract only).
+  for _wf in wow-forever-launch-ps4.sh ps4-mesa-sidecar-install.sh; do
+    _wf_src=
+    for _d in "$HDD" /data/linux/boot; do
+      [ -f "$_d/$_wf" ] && [ -r "$_d/$_wf" ] && _wf_src="$_d/$_wf" && break
+    done
+    [ -n "$_wf_src" ] || continue
+    cp -f "$_wf_src" /usr/local/sbin/"$_wf" 2>/dev/null || true
+    chmod 755 /usr/local/sbin/"$_wf" 2>/dev/null || true
+  done
+  if [ -x /usr/local/sbin/ps4-mesa-sidecar-install.sh ]; then
+    /usr/local/sbin/ps4-mesa-sidecar-install.sh >/dev/null 2>&1 || true
+  fi
   step "done early mono=$(ps4_boot_mono 2>/dev/null || echo '?')"
   exit 0
 fi

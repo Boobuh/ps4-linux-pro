@@ -4,8 +4,8 @@
 #
 # Context (2026-12-18): stock mesa-git 21.1 already IDs CHIP_GLADIUS, but Forever
 # still hits amdgpu ring gfx timeout on dxvk-submit. rtyker's Neo hang patches
-# target Mesa 26 + kernel 7.0; we backport the critical compute-IB + HiZ/CMASK
-# disables onto the installed mesa-git ABI (glibc 2.33 / llvm 11).
+# target Mesa 26 + kernel 7.0; we backport compute-IB off, Gladius IDs, and
+# ACO GFX7 MUBUF-addr64 (FLAT hangs the gfx ring) onto Mesa 21.1 ABI.
 #
 # Usage (on Arch console, as root or sudo):
 #   bash build-mesa-ps4-sidecar.sh
@@ -85,71 +85,18 @@ fi
 cd "$SRC"
 
 # --- Apply programmatic hang mitigations (Mesa 21 layout) -----------------
-python3 - <<'PY'
-from pathlib import Path
-cs = Path("src/amd/vulkan/winsys/amdgpu/radv_amdgpu_cs.c")
-text = cs.read_text()
-marker = "/* PS4_LINUX_PRO: no compute IB chain */"
-if marker in text:
-    print("radv_amdgpu_cs.c already patched")
-else:
-    # Per-CS flag so grow/finalize match create (do not mutate shared winsys).
-    if "bool use_ib_bos;" not in text:
-        text = text.replace(
-            "   bool is_chained;\n",
-            "   bool is_chained;\n   bool use_ib_bos; /* PS4: may differ from ws for compute */\n",
-            1,
-        )
-    old = "   cs->ws = radv_amdgpu_winsys(ws);\n   radv_amdgpu_init_cs(cs, ring_type);\n\n   if (cs->ws->use_ib_bos) {"
-    new = f"""   cs->ws = radv_amdgpu_winsys(ws);
-   radv_amdgpu_init_cs(cs, ring_type);
-
-   {marker}
-   cs->use_ib_bos = cs->ws->use_ib_bos;
-   {{
-      const uint32_t pci = cs->ws->info.pci_id;
-      if (pci >= 0x9920u && pci <= 0x9924u && cs->hw_ip == AMDGPU_HW_IP_COMPUTE)
-         cs->use_ib_bos = false; /* MEC hangs on chained compute IBs (rtyker F-C1) */
-   }}
-   if (cs->use_ib_bos) {{"""
-    if old not in text:
-        raise SystemExit("create() pattern missing — wrong Mesa version")
-    text = text.replace(old, new, 1)
-    # Prefer per-CS flag everywhere in this file
-    text = text.replace("cs->ws->use_ib_bos", "cs->use_ib_bos")
-    # fix the assignment line we just wrote (would have become cs->use_ib_bos = cs->use_ib_bos)
-    text = text.replace(
-        "   cs->use_ib_bos = cs->use_ib_bos;",
-        "   cs->use_ib_bos = cs->ws->use_ib_bos;",
-        1,
-    )
-    cs.write_text(text)
-    print("patched radv_amdgpu_cs.c (per-CS use_ib_bos, PS4 compute off)")
-print("HiZ/CMASK: wow launcher keeps RADV_DEBUG=nohiz,nodcc,nongg")
-# Console libdrm-git ~2.4.104 lacks amdgpu_query_video_caps_info (Mesa 21.1.8).
-import re
-from pathlib import Path as _P
-gpu = _P("src/amd/common/ac_gpu_info.c")
-gt = gpu.read_text()
-if "PS4_LINUX_PRO: video caps skipped" not in gt:
-    gt2, n = re.subn(
-        r"   if \(info->drm_minor >= 41\) \{\n.*?   \}\n\n   /\* Add some margin of error",
-        "   /* PS4_LINUX_PRO: video caps skipped — old libdrm */\n\n   /* Add some margin of error",
-        gt,
-        count=1,
-        flags=re.S,
-    )
-    if n != 1:
-        raise SystemExit("ac_gpu_info video-caps block missing")
-    gpu.write_text(gt2)
-    print("patched ac_gpu_info.c (skip video caps)")
-# Mesa 21.1.8 asks libdrm >= 2.4.105; PS4 often has 2.4.104.
-mb = _P("meson.build")
-mt = mb.read_text()
-if ">=2.4.105" in mt:
-    mb.write_text(mt.replace(">=2.4.105", ">=2.4.104"))
-    print("relaxed meson libdrm floor to 2.4.104")
-PY
+PATCHER=
+for c in \
+  "$(cd "$(dirname "$0")" && pwd)/patch-mesa-ps4-sidecar.py" \
+  /usr/local/sbin/patch-mesa-ps4-sidecar.py \
+  /ps4hdd/system/boot/patch-mesa-ps4-sidecar.py \
+  /data/linux/boot/patch-mesa-ps4-sidecar.py
+ do
+  [[ -f "$c" ]] && PATCHER=$c && break
+done
+[[ -n "$PATCHER" ]] || { echo "MISSING patch-mesa-ps4-sidecar.py"; exit 1; }
+python3 "$PATCHER" "$SRC"
+echo "HiZ/CMASK: wow launcher keeps RADV_DEBUG=nohiz,nodcc,nongg"
 
 BUILD_DIR="$BUILD_ROOT/build"
 rm -rf "$BUILD_DIR"
