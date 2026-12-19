@@ -40,6 +40,12 @@ esac
 unset _snip_pick
 
 grep -q '/data/linux/boot/ps4-boot-paths.sh' "$PRE" || bad "desktop-pre must load boot-paths from /data first"
+grep -q 'ps4_boot_splash_t0_ensure' "$REPO/scripts/linux-postinstall/ps4-boot-paths.sh" \
+	|| bad "boot-paths missing ps4_boot_splash_t0_ensure (anim counter)"
+FB="$REPO/scripts/linux-postinstall/ps4-fbstatus.sh"
+grep -q 'BASE_KEY=\$MSG' "$FB" || bad "fbstatus must separate BASE_KEY from elapsed suffix"
+grep -q 'EL_BUCKET=\$ELAPSED' "$FB" || bad "fbstatus must refresh elapsed every second (not /30 buckets)"
+grep -q 'ELAPSED / 30' "$FB" && bad "fbstatus must not use 30s elapsed buckets on anim strip"
 
 if [[ "$fail" -ne 0 ]]; then
   echo "check-boot-env-hdmi-always: FAILED"

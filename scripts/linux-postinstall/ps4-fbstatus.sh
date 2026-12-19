@@ -226,21 +226,38 @@ booting|booting...|booting…) ;;
 	;;
 esac
 
-ELAPSED=
-if [ -f /run/ps4-splash-t0 ]; then
-	NOW=$(cut -d. -f1 /proc/uptime 2>/dev/null)
-	T0=$(cat /run/ps4-splash-t0 2>/dev/null)
-	case $NOW in ''|*[!0-9]*) NOW=0 ;; esac
-	case $T0 in ''|*[!0-9]*) T0=0 ;; esac
-	ELAPSED=$((NOW - T0))
-	[ "$ELAPSED" -lt 0 ] && ELAPSED=0
-fi
 BASE_KEY=$MSG
-# Rebuild at most ~every 30s for elapsed — 5s rebuilds were so slow the strip
-# lagged and HDMI looked like the log string "disappeared".
+ELAPSED=
 EL_BUCKET=0
-[ -n "$ELAPSED" ] && EL_BUCKET=$((ELAPSED / 30))
-[ -n "$ELAPSED" ] && MSG="$MSG  (${ELAPSED}s)"
+if [ -f /run/ps4-splash-t0 ]; then
+	T0=$(cat /run/ps4-splash-t0 2>/dev/null)
+	case $T0 in ''|*[!0-9]*) T0=0 ;; esac
+	if command -v awk >/dev/null 2>&1; then
+		_el=$(awk -v t0="$T0" '{u=$1+0; e=u-t0; if (e<0) e=0; printf "%.1f", e}' /proc/uptime 2>/dev/null)
+		case $_el in
+		''|*[!0-9.]*)
+			_el=
+			;;
+		esac
+		if [ -n "$_el" ]; then
+			ELAPSED=${_el%.*}
+			case $ELAPSED in
+			''|*[!0-9]*) ELAPSED=0 ;;
+			esac
+			EL_BUCKET=$ELAPSED
+			MSG="$MSG  (${_el}s)"
+		fi
+	fi
+	if [ -z "$ELAPSED" ] && [ "$EL_BUCKET" -eq 0 ] 2>/dev/null; then
+		NOW=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+		case $NOW in ''|*[!0-9]*) NOW=0 ;; esac
+		ELAPSED=$((NOW - T0))
+		[ "$ELAPSED" -lt 0 ] && ELAPSED=0
+		EL_BUCKET=$ELAPSED
+		MSG="$MSG  (${ELAPSED}s)"
+	fi
+fi
+# Rebuild when phase text OR boot second changes (was /30 — counter looked frozen 10s+).
 
 MAXC=$((W / GW - 2))
 [ "$MAXC" -gt 56 ] && MAXC=56

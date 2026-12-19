@@ -67,9 +67,10 @@ paint_status() {
 			_miss=$((_miss + 1))
 			PS4_STATUS_MISS=$_miss
 			export PS4_STATUS_MISS
-			[ $((_miss % 12)) -eq 1 ] || return 0
-			[ -x /bin/ps4-fbstatus.sh ] && /bin/ps4-fbstatus.sh >/dev/null 2>&1 || true
-			return 0
+			# Rebuild strip often while empty — missing strip looked like text "vanished"
+			[ $((_miss % 3)) -eq 1 ] || return 0
+			[ -x /bin/ps4-fbstatus.sh ] && PS4_STATUS_NO_BLIT=1 /bin/ps4-fbstatus.sh >/dev/null 2>&1 || true
+			[ -s /run/ps4-status-strip.raw ] || return 0
 		fi
 	fi
 	# Cache geometry once
@@ -689,7 +690,11 @@ if [ "$MODE" = animate ]; then
 
 	# Status under spinner — seed baked strip FIRST (instant text), then worker
 	# refreshes from ps4_blog. Every frame re-blits after full-frame paint.
-	cut -d. -f1 /proc/uptime >/run/ps4-splash-t0 2>/dev/null || echo 0 >/run/ps4-splash-t0
+	if command -v ps4_boot_splash_t0_ensure >/dev/null 2>&1; then
+		ps4_boot_splash_t0_ensure
+	elif [ ! -f /run/ps4-splash-t0 ]; then
+		cut -d. -f1 /proc/uptime >/run/ps4-splash-t0 2>/dev/null || echo 0 >/run/ps4-splash-t0
+	fi
 	if [ ! -s /run/ps4-boot-status ]; then
 		printf '%s\n' "Welcome To Linux!" >/run/ps4-boot-status 2>/dev/null || true
 	fi

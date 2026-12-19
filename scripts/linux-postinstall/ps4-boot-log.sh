@@ -319,6 +319,11 @@ ps4_blog_info() { ps4_blog_is_logs || return 0; ps4_blog_emit info "$@"; }
 ps4_blog_welcome() {
 	[ -f /run/ps4-welcome-shown ] && return 0
 	[ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
+	if command -v ps4_boot_splash_t0_ensure >/dev/null 2>&1; then
+		ps4_boot_splash_t0_ensure
+	elif [ ! -f /run/ps4-splash-t0 ]; then
+		cut -d. -f1 /proc/uptime >/run/ps4-splash-t0 2>/dev/null || echo 0 >/run/ps4-splash-t0
+	fi
 	_msg="Welcome To Linux!"
 	# Status strip (anim) + file stamp even before HDMI console is live
 	printf '%s\n' "$_msg" >/run/ps4-boot-status 2>/dev/null || true

@@ -91,6 +91,7 @@ export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 export LD_LIBRARY_PATH="/lib:/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 [ -f "$IMG" ] || exit 0
+command -v ps4_boot_splash_t0_ensure >/dev/null 2>&1 && ps4_boot_splash_t0_ensure
 printf 'ps4-linux: e2fsck-arch begin img=%s\n' "$IMG" >/dev/kmsg 2>/dev/null || true
 e2fsck_splash "Checking root image…"
 

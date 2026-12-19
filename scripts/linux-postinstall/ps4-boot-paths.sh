@@ -589,6 +589,14 @@ ps4_boot_is_anim() {
 	return 1
 }
 
+# Anim status strip: seconds since Linux start (set once at Welcome — not at animate).
+ps4_boot_splash_t0_ensure() {
+	[ -f /run/ps4-splash-t0 ] && return 0
+	[ -e /run ] || mkdir -p /run >/dev/null 2>&1 || true
+	cut -d. -f1 /proc/uptime 2>/dev/null >/run/ps4-splash-t0 || echo 0 >/run/ps4-splash-t0
+	chmod 644 /run/ps4-splash-t0 2>/dev/null || true
+}
+
 # =============================================================================
 # Unified boot log SoT — ONE durable file (NEVER dual-append).
 # Canonical: /ps4hdd/system/boot/ps4-boot.log
