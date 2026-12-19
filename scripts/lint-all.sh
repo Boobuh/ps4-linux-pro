@@ -11,8 +11,8 @@ fail=0
 echo "======== ps4-linux-pro lint ========"
 
 # Ensure linters present
-if ! command -v shellcheck >/dev/null 2>&1 || ! command -v shfmt >/dev/null 2>&1; then
-  echo "Installing shellcheck + shfmt into tools/bin…"
+if ! command -v shellcheck >/dev/null 2>&1 || ! command -v shfmt >/dev/null 2>&1 || ! command -v bats >/dev/null 2>&1; then
+  echo "Installing shellcheck + shfmt + bats into tools/…"
   bash "$REPO/scripts/macos-install-shell-linters.sh" || fail=1
 fi
 # Swift / C / C++: SwiftLint, swift-format, clang-tidy, clang-format, cppcheck
@@ -42,6 +42,7 @@ for c in \
   check-initramfs-no-sys-spam.sh \
   check-arch-grow-contract.sh \
   check-root-image-unfinished.sh \
+  check-boot-handler.sh \
   check-tray-dock-forbid.sh \
   check-kb-tray-glyphs.sh \
   check-tray-clock-viewable.sh \
@@ -80,7 +81,8 @@ else
   bash "$REPO/scripts/lint-swift-cpp.sh" || fail=1
 fi
 
-# 3) shellcheck — errors only on critical paths (warnings don't block)
+# 3) ShellCheck — honor shebang; fail on error severity only.
+# Forcing `-s sh` on bash gates produced false failures and hid real bugs.
 SC_TARGETS=()
 while IFS= read -r f; do SC_TARGETS+=("$f"); done < <(
   find \
@@ -90,65 +92,72 @@ while IFS= read -r f; do SC_TARGETS+=("$f"); done < <(
     | grep -vE '/(tmp|node_modules|\.git)/' \
     | sort
 )
-# init snippet is not always .sh
 [[ -f "$REPO/downloads/ps4-linux-baikal/overlays/init-auto-install.snippet" ]] && \
   SC_TARGETS+=("$REPO/downloads/ps4-linux-baikal/overlays/init-auto-install.snippet")
 
 if command -v shellcheck >/dev/null 2>&1 && ((${#SC_TARGETS[@]})); then
   echo "=== shellcheck -S error (${#SC_TARGETS[@]} files) ==="
-  # SC1090/1091: dynamic source; SC2086 common in busybox; we only fail on error severity
-  # Critical dirs only (postinstall has many legacy bashisms — advisory later)
-  SC_CRIT=()
+  set +e
+  SC_OUT="$REPO/tmp/lint/ps4-shellcheck.out"
+  mkdir -p "$REPO/tmp/lint"
+  : >"$SC_OUT"
+  sc_rc=0
   for f in "${SC_TARGETS[@]}"; do
     case "$f" in
-      */overlays/bin/*|*/scripts/check-*|*/scripts/lint-*|*/scripts/test-*|*/scripts/macos-*) SC_CRIT+=("$f") ;;
+      *.snippet) shellcheck -S error -s sh "$f" >>"$SC_OUT" 2>&1 || sc_rc=1 ;;
+      *) shellcheck -S error "$f" >>"$SC_OUT" 2>&1 || sc_rc=1 ;;
     esac
   done
-  if ((${#SC_CRIT[@]})); then
-    set +e
-    # Prefer repo tmp — /tmp/ps4-shellcheck.out is often root/other-owned on shared Macs
-    SC_OUT="${TMPDIR:-/tmp}/ps4-shellcheck-$$.out"
-    mkdir -p "$(dirname "$SC_OUT")" 2>/dev/null || true
-    shellcheck -S error -e SC1090,SC1091,SC2148 -s sh "${SC_CRIT[@]}" >"$SC_OUT" 2>&1
-    sc_rc=$?
-    set -e
+  set -e
+  if ((sc_rc != 0)); then
     cat "$SC_OUT" || true
-    rm -f "$SC_OUT" 2>/dev/null || true
-    if ((sc_rc != 0)); then
-      echo "FAIL shellcheck errors on critical scripts"
-      fail=1
-    else
-      echo "OK shellcheck (critical, no errors)"
-    fi
+    echo "FAIL shellcheck errors"
+    fail=1
+  else
+    echo "OK shellcheck (no errors)"
   fi
 else
   echo "SKIP shellcheck (not installed)"
+fi
+
+# 3b) bats + existing shell regression scripts
+echo "=== shell tests ==="
+if ! bash "$REPO/scripts/run-shell-tests.sh"; then
+  echo "FAIL shell tests"
+  fail=1
 fi
 
 # Writable scratch (shared Macs often have /tmp/ps4-*.out owned by another user)
 LINT_TMP="$REPO/tmp/lint"
 mkdir -p "$LINT_TMP"
 
-# 4) shfmt parse check (does not rewrite; -d would diff)
-if ((QUICK == 0)) && command -v shfmt >/dev/null 2>&1; then
-  echo "=== shfmt -d (style drift; advisory on postinstall) ==="
-  SHFMT_CRIT=(
-    "$REPO/scripts/check-init-ash-syntax.sh"
-    "$REPO/scripts/lint-all.sh"
-    "$REPO/downloads/ps4-linux-baikal/overlays/bin/ps4-e2fsck-arch.sh"
-  )
-  for f in "${SHFMT_CRIT[@]}"; do
-    [[ -f "$f" ]] || continue
-    if ! shfmt -d -ln=posix -i 2 -ci "$f" >"$LINT_TMP/ps4-shfmt.diff" 2>"$LINT_TMP/ps4-shfmt.err"; then
-      # parse failure vs style diff
-      if grep -qiE 'parse|error' "$LINT_TMP/ps4-shfmt.err" 2>/dev/null; then
-        echo "FAIL shfmt parse: $f"
-        cat "$LINT_TMP/ps4-shfmt.err"
-        fail=1
-      fi
+# 4) shfmt parse gate — formatter is the second parser. Do not rewrite the tree.
+if command -v shfmt >/dev/null 2>&1 && ((${#SC_TARGETS[@]})); then
+  echo "=== shfmt parse (${#SC_TARGETS[@]} files) ==="
+  shfmt_fail=0
+  for f in "${SC_TARGETS[@]}"; do
+    dialect=bash
+    head1=$(head -n 1 "$f" 2>/dev/null || true)
+    case "$f" in
+      *.snippet) dialect=posix ;;
+    esac
+    case "$head1" in
+      *'/bin/sh'*|*busybox\ sh*|*env\ sh*) dialect=posix ;;
+      *bash*) dialect=bash ;;
+    esac
+    if ! shfmt -ln "$dialect" "$f" >/dev/null 2>"$LINT_TMP/ps4-shfmt.err"; then
+      echo "FAIL shfmt parse: $f"
+      cat "$LINT_TMP/ps4-shfmt.err" || true
+      shfmt_fail=1
     fi
   done
-  echo "OK shfmt parse (critical)"
+  if ((shfmt_fail)); then
+    fail=1
+  else
+    echo "OK shfmt parse"
+  fi
+else
+  echo "SKIP shfmt (not installed)"
 fi
 
 # 5) Swift unit tests + install guard (full mode)
@@ -213,6 +222,20 @@ if ! grep -q 'assertBaikalHdmiBootargs' "$REPO/tools/ps4-linux-sync.swift"; then
   fail=1
 else
   echo "OK assertBaikalHdmiBootargs present"
+fi
+
+# Knowledge base must answer a scoreboard query (docs FTS + graph).
+echo "=== kb-query smoke ==="
+if ! bash "$REPO/scripts/kb-query.sh" "ps4-boot-health" >"$LINT_TMP/ps4-kb-query.out" 2>&1; then
+  echo "FAIL kb-query"
+  cat "$LINT_TMP/ps4-kb-query.out" || true
+  fail=1
+elif ! grep -q 'PS4-BOOT-STATE.md\|PS4-SESSION-STATUS' "$LINT_TMP/ps4-kb-query.out"; then
+  echo "FAIL kb-query missed scoreboard docs"
+  cat "$LINT_TMP/ps4-kb-query.out" || true
+  fail=1
+else
+  echo "OK kb-query"
 fi
 
 echo "======== lint summary ========"

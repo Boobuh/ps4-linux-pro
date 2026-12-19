@@ -12,7 +12,11 @@
 # Logging: unified SoT /ps4hdd/system/boot/ps4-boot.log (stage=watchdog|fail).
 # Early phase keeps an ephemeral /run log only (UFS may not exist yet).
 umask 000
+PS4_BOOT_PATHS_SOURCED=1
 [ -f /bin/ps4-boot-paths.sh ] && . /bin/ps4-boot-paths.sh
+# shellcheck disable=SC1091
+PS4_BOOT_HANDLER_SOURCED=1
+[ -f /bin/ps4-boot-handler.sh ] && . /bin/ps4-boot-handler.sh
 LOG=/ps4hdd/system/boot/ps4-boot.log
 CANCEL=/run/ps4-boot-watchdog-cancel
 CANCEL_HDD=/ps4hdd/system/boot/ps4-boot-watchdog-cancel
@@ -133,6 +137,9 @@ health_failed() {
 		printf 'watchdog-timeout\n' >/data/linux/boot/ps4-arch-e2fsck-force 2>/dev/null || true
 	fi
 	wlog "FAIL: initramfs watchdog timeout"
+	if command -v ps4_boot_fail >/dev/null 2>&1; then
+		ps4_boot_fail watchdog_timeout "initramfs watchdog timeout"
+	fi
 }
 
 force_reboot() {

@@ -136,6 +136,7 @@ fi
 # Critical overlay ash helpers
 for f in \
   "$REPO/downloads/ps4-linux-baikal/overlays/bin/ps4-boot-paths.sh" \
+  "$REPO/downloads/ps4-linux-baikal/overlays/bin/ps4-boot-handler.sh" \
   "$REPO/downloads/ps4-linux-baikal/overlays/bin/ps4-init-splash.sh" \
   "$REPO/downloads/ps4-linux-baikal/overlays/bin/ps4-e2fsck-arch.sh" \
   "$REPO/downloads/ps4-linux-baikal/overlays/bin/ps4-hush-console.sh" \

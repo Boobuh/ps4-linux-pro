@@ -3,7 +3,7 @@ import Foundation
 /// Blocks broken internal-HDD install scripts (wrong `switch_root`, tar without checks).
 /// See docs/PS4-LINUX-BAIKAL-ASSETS.md and overlay `install-HDD.sh`.
 public enum InstallHddScriptGuard {
-    public static let scriptRevision = 13
+    public static let scriptRevision = 16
 
     public static let forbiddenPatterns = [
         "switch_root /newroot /newroot/sbin/init",
@@ -32,6 +32,8 @@ public enum InstallHddScriptGuard {
         ("REFUSE mkfs", "refuse mkfs unless superblock is confirmed unformatted"),
         ("ps4_slot_image_magic_state", "tri-state superblock probe"),
         ("boot intent + replace mode must not rm Arch.img", "Boot must not wipe Arch.img"),
+        ("Boot intent — resume unfinished root (confirmed no ext superblock)", "Boot may resume mkfs only when zeros are confirmed"),
+        ("refusing installer", "Boot must refuse installer unless superblock is confirmed unfinished"),
         ("ps4-linux-slot.sh", "multi-slot helper"),
         ("Ubuntu.img", "ubuntu slot image"),
         ("new_slot", "allocate-new-slot install mode"),

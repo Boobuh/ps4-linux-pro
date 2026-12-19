@@ -25,6 +25,7 @@
 | `boot-display` resolve with **anim last** over logs | Logs cmdline → apply-anim → splash hush |
 | Demoting logs to `printk 6` / `dmesg -n 6` in xorg-log-prep / desktop-pre | Looks quiet/frozen vs Nazky 8 |
 | Packing `overlays/bin` while SoT lives in `scripts/linux-postinstall` | Stale stub e2fsck / hush in initramfs; sync must prefer scripts |
+| P2 `apply_logs` calling sync `start-logs` or writing `/ps4hdd` before UFS | 2026-12-19 no-signal Boot: logger wrote zero lines, health leftover SUCCESS. Use `start-logs-bg`; persist HDD stamps only after UFS. |
 | Init-snippet HUSH heredoc (`printk→logs`) | Reintroduced mid-anim vtcon rebind + printk 6 after heal |
 
 **Boot logs how-to (Nazky vs ours):** [`docs/PS4-BOOT-LOGS.md`](PS4-BOOT-LOGS.md)
@@ -119,7 +120,8 @@ Rule: **`.cursor/rules/ps4-agent-connectivity.mdc`**.
 
 ## Boot animation session snapshot (2026-12-19)
 
-What works / breaks / how anim init works (mount I/O, status timer, e2fsck, polish grace): **`docs/PS4-BOOT-ANIM-SNAPSHOT-2026-12-19.md`**. Graphify memory: **`graphify-out/memory/boot-anim-2026-12-19.md`**.
+What works / breaks / how anim init works (mount I/O, status timer, e2fsck, polish grace): **`docs/PS4-BOOT-ANIM-SNAPSHOT-2026-12-19.md`**. Graphify memory: **`graphify-out/memory/boot-anim-2026-12-19.md`**.  
+Later 2026-12-19 FTP works/breaks/results (zeros root, rev 14 on console, rev 15 repo-only): **`docs/PS4-SESSION-STATUS-2026-12-19.md`**. Graphify memory: **`graphify-out/memory/session-status-2026-12-19.md`**.
 
 ## Agent live SSH (2026-12-19)
 

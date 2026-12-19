@@ -180,6 +180,20 @@ fi
 # Multi-slot: honor app install/reinstall even when Arch.img already exists.
 # shellcheck disable=SC1091
 [ -f /bin/ps4-linux-slot.sh ] && . /bin/ps4-linux-slot.sh
+# Unified boot handler (SoT log + classify + self-heal). STOP is not an option.
+# shellcheck disable=SC1091
+PS4_BOOT_HANDLER_SOURCED=1
+[ -f /bin/ps4-boot-handler.sh ] && . /bin/ps4-boot-handler.sh
+if ! command -v ps4_boot_catch >/dev/null 2>&1; then
+	ps4_boot_warn() { ps4_blog "WARN: $*"; }
+	ps4_boot_catch() {
+		shift
+		ps4_blog "CATCH: $* — self-heal, boot continues"
+		[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh warn "recovering: $*"
+		return 1
+	}
+	ps4_boot_fail_halt() { ps4_boot_catch "$@"; }
+fi
 if command -v ps4_slot_load_intent >/dev/null 2>&1; then
 	ps4_slot_load_intent
 else
@@ -204,7 +218,11 @@ ps4_start_installer() {
 	if command -v ps4_watchdog_start_postufs >/dev/null 2>&1; then
 		ps4_watchdog_start_postufs 7200
 	fi
-	ps4_blog "$_why"
+	if command -v ps4_boot_warn >/dev/null 2>&1; then
+		ps4_boot_warn init "$_why"
+	else
+		ps4_blog "$_why"
+	fi
 	[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh warn "$_why" || true
 	if [ "${PS4_BOOT_DISPLAY:-}" = "logs" ]; then
 		[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true
@@ -236,28 +254,64 @@ if [ ! -f "$PS4_ROOT_IMG" ]; then
 fi
 # File exists but is not an ext root (aborted allocate / zeros) — resume installer.
 # Do not e2fsck/grow/mount: that paints STOPPED I/O and never repairs zeros.
-# Unreadable superblock must STOP. Treating a read failure as zeros can mkfs a real root.
+# Unreadable superblock must never mkfs. Handler retries the probe / e2fsck / sibling.
 if command -v ps4_slot_image_magic_state >/dev/null 2>&1; then
 	_mst=$(ps4_slot_image_magic_state "$PS4_ROOT_IMG")
 	case "$_mst" in
 	ext) ;;
 	none|missing)
-		ps4_start_installer "root image unfinished (no ext superblock) — resume installer"
+		# Confirmed zeros/unfinished: Boot may resume mkfs+extract (keep file).
+		# NEVER wipe a usable ext root. Unreadable is healed below (retry, no mkfs).
+		# 2026-12-19 hang was `wc` of 100 GiB — size now uses stat.
+		# Align file+stamps to size SoT (160) before installer — grow used to skip zeros.
+		if [ -x /bin/ps4-e2fsck-arch.sh ]; then
+			ps4_blog "align unfinished root image to size SoT"
+			/bin/ps4-e2fsck-arch.sh >>"$INIT_LOG" 2>&1 || true
+		fi
+		_arch=${PS4_TARGET_ARCHIVE:-}
+		[ -n "$_arch" ] || _arch=$(ps4_slot_resolve_archive "${PS4_DISTRO:-psxitarch}" 2>/dev/null || true)
+		if command -v ps4_boot_archive_ready >/dev/null 2>&1 && ps4_boot_archive_ready "$_arch"; then
+			ps4_boot_warn init "root image unfinished (no ext superblock) — resume installer"
+			ps4_start_installer "root image unfinished (no ext superblock) — resume installer"
+		elif [ -f "$_arch" ]; then
+			ps4_boot_warn init "root image unfinished (no ext superblock) — resume installer"
+			ps4_start_installer "root image unfinished (no ext superblock) — resume installer"
+		else
+			ps4_boot_catch unfinished_root "root image unfinished — missing archive, keep recovering" "$PS4_ROOT_IMG"
+		fi
+		unset _arch
 		;;
 	*)
-		ps4_blog "FAIL: cannot read ${PS4_ROOT_IMG} superblock (state=${_mst}) — STOPPED"
-		[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fail "cannot read root image — STOPPED"
-		while true; do sleep 60; done
+		ps4_boot_catch unreadable_root "cannot read root image — retry probe, no mkfs" "$PS4_ROOT_IMG"
 		;;
 	esac
 	unset _mst
 elif command -v ps4_slot_image_usable >/dev/null 2>&1; then
 	if ! ps4_slot_image_usable "$PS4_ROOT_IMG"; then
-		ps4_start_installer "root image unfinished (no ext superblock) — resume installer"
+		case "${PS4_LAUNCH_INTENT:-boot}" in
+		install|reinstall)
+			ps4_start_installer "root image unfinished (no ext superblock) — resume installer"
+			;;
+		*)
+			_arch=${PS4_TARGET_ARCHIVE:-}
+			if [ -f "$_arch" ]; then
+				ps4_start_installer "root image unfinished (no ext superblock) — resume installer"
+			else
+				ps4_boot_catch unfinished_root "root image unfinished — missing archive, keep recovering" "$PS4_ROOT_IMG"
+			fi
+			unset _arch
+			;;
+		esac
 	fi
 elif command -v ps4_slot_image_has_ext_magic >/dev/null 2>&1; then
 	if ! ps4_slot_image_has_ext_magic "$PS4_ROOT_IMG"; then
-		ps4_start_installer "root image unfinished (no ext superblock) — resume installer"
+		_arch=${PS4_TARGET_ARCHIVE:-}
+		if [ -f "$_arch" ]; then
+			ps4_start_installer "root image unfinished (no ext superblock) — resume installer"
+		else
+			ps4_boot_catch unfinished_root "root image unfinished — missing archive, keep recovering" "$PS4_ROOT_IMG"
+		fi
+		unset _arch
 	fi
 fi
 
@@ -276,7 +330,7 @@ elif [ -f /data/linux/boot/ps4-e2fsck-arch.sh ]; then
 	cp -f /data/linux/boot/ps4-e2fsck-arch.sh /ps4hdd/system/boot/ps4-e2fsck-arch.sh 2>/dev/null || true
 	chmod 755 /ps4hdd/system/boot/ps4-e2fsck-arch.sh 2>/dev/null || true
 fi
-for _bf in ps4-boot-paths.sh ps4-boot-display.sh ps4-init-splash.sh ps4-anim-hdmi-guard.sh; do
+for _bf in ps4-boot-paths.sh ps4-boot-handler.sh ps4-boot-display.sh ps4-init-splash.sh ps4-anim-hdmi-guard.sh; do
 	[ -f "/bin/$_bf" ] || continue
 	cp -f "/bin/$_bf" "/ps4hdd/system/boot/$_bf" 2>/dev/null || true
 	chmod 755 "/ps4hdd/system/boot/$_bf" 2>/dev/null || true
@@ -314,7 +368,7 @@ else
 	[ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh anim || true
 fi
 
-# Mount active slot image RW — on failure STOP (do not keep animating / fall through)
+# Mount active slot image RW — on failure catch + heal (e2fsck / remount / installer).
 ps4_blog "mounting ${PS4_ROOT_IMG}..."
 if ! mount -o rw,loop,errors=continue "$PS4_ROOT_IMG" /newroot 2>>"$INIT_LOG"; then
 	if ! mount -o rw,loop "$PS4_ROOT_IMG" /newroot 2>>"$INIT_LOG"; then
@@ -329,32 +383,20 @@ if ! mount -o rw,loop,errors=continue "$PS4_ROOT_IMG" /newroot 2>>"$INIT_LOG"; t
 				|| mount -o rw,loop "$PS4_ROOT_IMG" /newroot 2>>"$INIT_LOG"; then
 				ps4_blog "root image mounted after e2fsck retry"
 			else
-				touch /run/ps4-splash-stop 2>/dev/null || true
-				health_set FAILED
-				ps4_blog "FAIL: cannot mount ${PS4_ROOT_IMG}"
-				[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fail "cannot mount root image — STOPPED"
-				while true; do sleep 60; done
+				ps4_boot_catch mount_root "cannot mount root image — e2fsck and retry" "$PS4_ROOT_IMG"
 			fi
 		elif command -v ps4_slot_image_has_ext_magic >/dev/null 2>&1 \
 			&& ! ps4_slot_image_has_ext_magic "$PS4_ROOT_IMG"; then
 			ps4_start_installer "mount failed — unfinished root image, resume installer"
 		else
-			touch /run/ps4-splash-stop 2>/dev/null || true
-			health_set FAILED
-			ps4_blog "FAIL: cannot mount ${PS4_ROOT_IMG}"
-			[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fail "cannot mount root image — STOPPED"
-			while true; do sleep 60; done
+			ps4_boot_catch mount_root "cannot mount root image — e2fsck and retry" "$PS4_ROOT_IMG"
 		fi
 	fi
 fi
 mount -o remount,rw,errors=continue /newroot 2>>"$INIT_LOG" || mount -o remount,rw /newroot 2>>"$INIT_LOG" || true
 ps4_blog "root image mounted (${PS4_ROOT_IMG})"
 if [ ! -d /newroot/etc ] && [ ! -d /newroot/sbin ] && [ ! -d /newroot/usr ]; then
-	touch /run/ps4-splash-stop 2>/dev/null || true
-	health_set FAILED
-	ps4_blog "FAIL: root image empty/corrupt"
-	[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fail "root image mounted but empty/corrupt — STOPPED"
-	while true; do sleep 60; done
+	ps4_boot_catch empty_root "root image mounted but empty/corrupt — extract or repair" "$PS4_ROOT_IMG"
 fi
 ps4_ensure_dir /newroot /newroot/tmp /newroot/etc /newroot/usr/local/sbin /newroot/var/log
 [ -d /newroot/home/psxita ] && ps4_ensure_dir /newroot/home/psxita
@@ -369,15 +411,16 @@ if [ -d /newroot/home/psxita ] || { [ -d /newroot/etc ] && [ ! -f /newroot/etc/o
 	ps4_blog "heal (minimal)..."
 	ps4_ensure_dir /ps4hdd/system/boot /newroot/tmp
 	# Unified SoT only — never truncate (legacy heal.log is a symlink)
-	HEAL_LOG=/ps4hdd/system/boot/ps4-boot.log
-	ps4_ensure_parent "$HEAL_LOG"
-	: >>"$HEAL_LOG" 2>/dev/null || HEAL_LOG=/ps4hdd/system/boot/ps4-boot.log
-	ps4_ensure_parent "$HEAL_LOG"
-	: >>"$HEAL_LOG" 2>/dev/null || true
-	chmod 0666 "$HEAL_LOG" 2>/dev/null || true
+	command -v ps4_boot_log_ensure >/dev/null 2>&1 && ps4_boot_log_ensure 2>/dev/null || true
 	{
-	# LOGGER-ONLY: stamped lines only (block appends to HEAL_LOG = ps4-boot.log)
-	_he() { echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date)] [heal] $*"; }
+	# LOGGER-ONLY: heal lines go through ps4_boot_log (never bare >> ps4-boot.log).
+	_he() {
+		if command -v ps4_boot_log >/dev/null 2>&1; then
+			ps4_boot_log heal "$*"
+		elif [ -x /bin/ps4-boot-log.sh ]; then
+			PS4_BLOG_STAGE=heal /bin/ps4-boot-log.sh info "$*" >/dev/null 2>&1 || true
+		fi
+	}
 	_he "=== ps4-linux: minimal heal (no failsafe/splash/jwm) ==="
 	# 1) Dirty root must not remount-ro
 	if [ -f /newroot/etc/fstab ]; then
@@ -739,7 +782,7 @@ SPL
 	# Health marker only — NEVER chroot failsafe repair here
 	health_set BOOTING
 	_he "=== minimal heal done ==="
-	} >>"$HEAL_LOG" 2>&1
+	} >/dev/null 2>&1
 	ps4_blog "heal done"
 elif [ -f /newroot/etc/os-release ] && grep -qi '^ID=ubuntu' /newroot/etc/os-release 2>/dev/null; then
 	# Ubuntu slot: never run psxitarch getty/startx heal — only keep root from remount-ro.

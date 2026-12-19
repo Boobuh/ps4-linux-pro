@@ -97,7 +97,7 @@ Baikal still needs **amdgpu → fbcon** (~10–12s) before pixels exist. We cann
 
 | Don’t | Why |
 |-------|-----|
-| Sync `start-logs` at post-emount | Stalls UFS unlock — use **`start-logs-bg`** only |
+| Sync `start-logs` at post-emount / `apply_logs` | Stalls UFS unlock — use **`start-logs-bg`** only. P2 `apply` is foreground; a join froze Boot with no HDMI and no SoT line (2026-12-19). |
 | Re-raise **`printk 8`** after takeover | Raw `[uptime]` + format cliff (esp. after `Unmounting /proc`) |
 | `einfo` that only greps **`/proc/cmdline`** | Broken after `eumount /proc` — use `/run/ps4-console-live` + `/run/ps4-cmdline` |
 | Leave hush on **multi-user** only | Arch paints raw before hush — want **sysinit** + mirror logger into `/newroot` |
@@ -141,7 +141,22 @@ All boot stages append to that one file (line format `[YYYY-MM-DD HH:MM:SS] [sta
 | `fail` | failsafe, orbis-reboot, WD timeout |
 | `desktop` / `timeline` | `ps4-boot-opt.sh`, desktop-pre/launch/ensure |
 
-Helper API: `ps4_boot_log` / `ps4_boot_log_aliases` / `ps4_boot_log_begin_linux` in `ps4-boot-paths.sh`.  
+Helper API: `ps4_boot_log` / `ps4_boot_log_aliases` / `ps4_boot_log_begin_linux` in `ps4-boot-paths.sh`.
+
+## Unified boot handler (SoT + error wrapper)
+
+`scripts/linux-postinstall/ps4-boot-handler.sh` is the **error/health wrapper** for initramfs and Arch boot helpers. Durable lines still go through LOGGER-ONLY (`ps4_boot_log` / `ps4-boot-log.sh`). Call:
+
+| API | Effect |
+|-----|--------|
+| `ps4_boot_ok` / `ps4_boot_warn` | SoT + HDMI via logger |
+| `ps4_boot_fail CODE MSG` | classify type/severity/action, stamp reason, SoT `CATCH[CODE]` |
+| `ps4_boot_catch CODE MSG [IMG]` | catch immediately → heal or skip → continue boot |
+| `ps4_boot_heal` | restore helpers, e2fsck, remount, extract, installer (zeros only), sibling |
+| `ps4_boot_root_state IMG` | `missing\|unreadable\|ext\|none` |
+| `ps4_boot_archive_ready PATH` | archive present and >8 MiB |
+
+Init sources the handler after slot helpers. **STOP is not a boot outcome.** Confirmed zeros (`none`) resume `install-HDD.sh` (keep the file; mkfs only when the superblock is confirmed empty). Unreadable probes retry / e2fsck — never mkfs. If the root is already mounted and populated, boot continues.  
 Legacy filenames (`ps4-boot-console.log`, `ps4-e2fsck.log`, `ps4-splash.log`, `ps4-desktop-start.log`, `ps4-boot-fail.log`, `ps4-boot-watchdog.log`, `ps4-boot-timeline.log`, `ps4-linux-app.log`, …) are **symlinks** to the SoT (merged once if a leftover separate file exists).
 
 Contract: `bash scripts/check-boot-log-sot.sh`. Never truncate the SoT mid-boot except Orbis `RUN START`.
@@ -157,6 +172,7 @@ Contract: `bash scripts/check-boot-log-sot.sh`. Never truncate the SoT mid-boot 
 | `ps4-linux-launcher-app/.../BootDisplayMode.cpp` | Logs vs anim bootargs |
 | `ps4-linux-launcher-app/.../BootTrace.c` | Orbis bootTrace → SoT |
 | `scripts/linux-postinstall/ps4-boot-paths.sh` | SoT paths + `ps4_boot_log*` |
+| `scripts/linux-postinstall/ps4-boot-handler.sh` | Unified error/health wrapper (FAILED + fail-reason + STOPPED) |
 | `scripts/linux-postinstall/ps4-hush-console.sh` | Mode-aware console (logs → printk 8) |
 | `scripts/linux-postinstall/ps4-boot-log.sh` | Geom, colors, await, dmesg replay → SoT |
 | `scripts/linux-postinstall/ps4-boot-display.sh` | resolve / apply / handoff |

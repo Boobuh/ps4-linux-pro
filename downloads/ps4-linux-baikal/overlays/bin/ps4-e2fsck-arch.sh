@@ -23,6 +23,9 @@ fi
 # Unified boot SoT (legacy ps4-e2fsck.log → symlink via ps4_boot_log_aliases)
 LOG=/ps4hdd/system/boot/ps4-boot.log
 [ -f /bin/ps4-boot-paths.sh ] && . /bin/ps4-boot-paths.sh 2>/dev/null || true
+# shellcheck disable=SC1091
+PS4_BOOT_HANDLER_SOURCED=1
+[ -f /bin/ps4-boot-handler.sh ] && . /bin/ps4-boot-handler.sh 2>/dev/null || true
 command -v ps4_boot_log_ensure >/dev/null 2>&1 && ps4_boot_log_ensure 2>/dev/null || true
 command -v ps4_boot_log_aliases >/dev/null 2>&1 && ps4_boot_log_aliases 2>/dev/null || true
 FORCE=/ps4hdd/system/boot/ps4-arch-e2fsck-force
@@ -354,16 +357,8 @@ RESIZE2FS=/sbin/resize2fs
 [ -x /usr/bin/resize2fs ] && RESIZE2FS=/usr/bin/resize2fs
 [ -x /sbin/resize2fs ] && RESIZE2FS=/sbin/resize2fs
 
-# Unformatted / aborted-install images have no superblock — skip grow+e2fsck in ms
-# so init can resume the installer (do not scan 100G of zeros).
-if command -v ps4_slot_image_has_ext_magic >/dev/null 2>&1; then
-	if ! ps4_slot_image_has_ext_magic "$IMG"; then
-		e2fsck_splash "Root image unfinished — installer will resume"
-		grow_log "skip e2fsck/grow — no ext superblock magic on $IMG"
-		exit 0
-	fi
-fi
-
+# Unformatted images skip the e2fsck scan (do not walk 100G of zeros).
+# Size still aligns to SoT after resolve — see unfinished align below.
 SIZE_SOT=
 SIZE_SOT_SRC=
 # Default when Orbis forgot to write size SoT but image is still small.
@@ -489,7 +484,8 @@ do
 	fi
 done
 # Always stamp resolve into boot log (even when empty) so a skipped grow is visible.
-_cur_pre=$(stat -c %s "$IMG" 2>/dev/null || wc -c <"$IMG" 2>/dev/null || echo 0)
+_cur_pre=$(stat -c %s "$IMG" 2>/dev/null || wc -c "$IMG" 2>/dev/null || echo 0)
+_cur_pre=${_cur_pre%% *}
 _cur_pre_g=$((_cur_pre / 1073741824))
 grow_log "size SoT resolve: '${SIZE_SOT:-}' from '${SIZE_SOT_SRC:-none}' img=${_cur_pre_g}G (${_cur_pre} bytes)"
 if [ -z "$SIZE_SOT" ]; then
@@ -525,6 +521,76 @@ grow_flag_clear() {
 	rm -f /ps4hdd/data/linux/boot/ps4-arch-grow-gb /ps4hdd/system/boot/ps4-arch-grow-gb /data/linux/boot/ps4-arch-grow-gb 2>/dev/null || true
 }
 
+# Stamp arch_gb to the real file GB. Do not claim install_complete on zeros.
+grow_meta_arch_gb_sync_actual() {
+	_gb=$1
+	[ -n "$_gb" ] && [ "$_gb" -gt 0 ] 2>/dev/null || return 0
+	for _d in /ps4hdd/home /ps4hdd/system/boot /ps4hdd/data/linux/boot /data/linux/boot /user/system/boot; do
+		[ -d "$_d" ] || continue
+		for _f in ps4-linux-installed.meta ps4-linux-installed.meta.txt; do
+			_p="$_d/$_f"
+			[ -f "$_p" ] || continue
+			if grep -q '^arch_gb=' "$_p" 2>/dev/null; then
+				sed "s/^arch_gb=.*/arch_gb=${_gb}/" "$_p" >"${_p}.tmp" 2>/dev/null \
+					&& mv -f "${_p}.tmp" "$_p" 2>/dev/null || true
+			fi
+			chmod 0666 "$_p" 2>/dev/null || true
+		done
+	done
+	grow_log "meta arch_gb aligned to real image ${_gb}G"
+}
+
+# NEVER-AGAIN 2026-12-19: unfinished 100G zeros skipped grow while SoT/app said 160.
+# Align the file + stamps to size SoT, then skip e2fsck (no superblock to scan).
+if command -v ps4_slot_image_has_ext_magic >/dev/null 2>&1; then
+	if ! ps4_slot_image_has_ext_magic "$IMG"; then
+		e2fsck_splash "Aligning root image size to ${SIZE_SOT:-?}G"
+		grow_log "unfinished image — align size to SoT ${SIZE_SOT:-none}G (no e2fsck scan)"
+		if [ -n "$SIZE_SOT" ]; then
+			grow_size_sot_write "$SIZE_SOT"
+			_cur_b=$(stat -c %s "$IMG" 2>/dev/null || echo 0)
+			_cur_b=${_cur_b%% *}
+			_cur_g=$((_cur_b / 1073741824))
+			_need_b=$((SIZE_SOT * 1073741824))
+			if [ "${_cur_b:-0}" -lt "$_need_b" ]; then
+				grow_arm_watchdog 1200
+				avail_kb=$(df -k /ps4hdd 2>/dev/null | awk 'NR==2{print $4}')
+				avail_mb=$(( ${avail_kb:-0} / 1024 ))
+				add_mb=$(( (SIZE_SOT * 1024) - (_cur_b / 1048576) ))
+				need_mb=$((add_mb + 10240))
+				grow_log "unfinished extend ${_cur_g}G→${SIZE_SOT}G free=${avail_mb}M need~${need_mb}M"
+				if [ "$avail_mb" -lt "$need_mb" ]; then
+					grow_status_write NEEDED "$_cur_g" "$SIZE_SOT" \
+						"not enough free space to align unfinished image to ${SIZE_SOT}G"
+				elif command -v ps4_slot_extend_image_gb >/dev/null 2>&1 \
+					&& ps4_slot_extend_image_gb "$IMG" "$SIZE_SOT"; then
+					_new_b=$(stat -c %s "$IMG" 2>/dev/null || echo 0)
+					_new_g=$((_new_b / 1073741824))
+					grow_ok "unfinished image aligned ${_cur_g}G→${_new_g}G (${_new_b} bytes)"
+					grow_meta_arch_gb_sync_actual "$_new_g"
+					grow_status_write NEEDED "$_new_g" "$SIZE_SOT" \
+						"file aligned to ${SIZE_SOT}G; filesystem still unfinished"
+					grow_restore_watchdog_default
+				else
+					grow_status_write FAILED "$_cur_g" "$SIZE_SOT" \
+						"unfinished image extend to ${SIZE_SOT}G failed (still ${_cur_g}G)"
+					grow_meta_arch_gb_sync_actual "$_cur_g"
+				fi
+			else
+				grow_ok "unfinished image already ${_cur_g}G (>= SoT ${SIZE_SOT}G)"
+				grow_meta_arch_gb_sync_actual "$_cur_g"
+				grow_status_write NEEDED "$_cur_g" "$SIZE_SOT" \
+					"file already at size SoT; filesystem still unfinished"
+			fi
+		else
+			_cur_b=$(stat -c %s "$IMG" 2>/dev/null || echo 0)
+			_cur_g=$((_cur_b / 1073741824))
+			grow_meta_arch_gb_sync_actual "$_cur_g"
+		fi
+		exit 0
+	fi
+fi
+
 if [ -n "$SIZE_SOT" ]; then
 	grow_size_sot_write "$SIZE_SOT"
 	grow_banner "ARCH IMAGE GROW — explicit progress (do NOT power off)"
@@ -549,7 +615,8 @@ if [ -n "$SIZE_SOT" ]; then
 		grow_status_write NEEDED "$_cur_pre_g" "$target_gb" \
 			"resize2fs linkage failed (musl libs?) — img still ${_cur_pre_g}G"
 	else
-		cur_bytes=$(stat -c %s "$IMG" 2>/dev/null || wc -c <"$IMG" 2>/dev/null || echo 0)
+		cur_bytes=$(stat -c %s "$IMG" 2>/dev/null || wc -c "$IMG" 2>/dev/null || echo 0)
+		cur_bytes=${cur_bytes%% *}
 		target_mb=$((target_gb * 1024))
 		cur_mb=$((cur_bytes / 1048576))
 		cur_gb=$((cur_mb / 1024))

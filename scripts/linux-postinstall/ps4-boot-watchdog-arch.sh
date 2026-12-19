@@ -23,6 +23,9 @@ fi
 # shellcheck disable=SC1091
 [[ -f /usr/local/lib/ps4-boot-paths.sh ]] && . /usr/local/lib/ps4-boot-paths.sh 2>/dev/null || true
 [[ -f /bin/ps4-boot-paths.sh ]] && . /bin/ps4-boot-paths.sh 2>/dev/null || true
+PS4_BOOT_HANDLER_SOURCED=1
+[[ -f /usr/local/sbin/ps4-boot-handler.sh ]] && . /usr/local/sbin/ps4-boot-handler.sh 2>/dev/null || true
+[[ -f /bin/ps4-boot-handler.sh ]] && . /bin/ps4-boot-handler.sh 2>/dev/null || true
 command -v ps4_boot_log_aliases >/dev/null 2>&1 && ps4_boot_log_aliases 2>/dev/null || true
 
 HDD=/ps4hdd/system/boot
@@ -60,6 +63,9 @@ hard_reboot_orbis() {
   printf 'watchdog-timeout\n' >/data/linux/boot/ps4-arch-e2fsck-force 2>/dev/null || true
   echo "watchdog timeout $(date -Is 2>/dev/null || date)" >/var/lib/ps4-linux-boot/NEED_REPAIR
   echo "watchdog timeout $(date -Is 2>/dev/null || date)" >/run/ps4-linux-boot/failed
+  if command -v ps4_boot_fail >/dev/null 2>&1; then
+    ps4_boot_fail watchdog_timeout "Arch watchdog ${SEC}s no desktop"
+  fi
   if [[ -x /usr/local/sbin/ps4-boot-failsafe.sh ]]; then
     /usr/bin/sudo -n /usr/local/sbin/ps4-boot-failsafe.sh fail "watchdog ${SEC}s no desktop" 2>/dev/null || true
   fi

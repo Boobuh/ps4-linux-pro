@@ -33,6 +33,13 @@ if ! awk '/^apply_anim\(\)/,/^}/' "$DISP" | grep -q 'ps4-init-splash.sh fill'; t
 fi
 # apply_logs clears anim product stamp
 grep -q 'rm -f /run/ps4-anim-product-active' "$DISP" || bad "apply_logs must clear anim-product stamp"
+# NEVER-AGAIN 2026-12-19: P2 apply is foreground — sync start-logs stalls UFS / HDMI.
+if awk '/^apply_logs\(\)/,/^}/' "$DISP" | grep -vE '^\s*#' | grep -qE 'start-logs[^-]|start-logs$'; then
+  bad "apply_logs must use start-logs-bg, never sync start-logs"
+fi
+if ! awk '/^apply_logs\(\)/,/^}/' "$DISP" | grep -vE '^\s*#' | grep -q 'start-logs-bg'; then
+  bad "apply_logs must kick start-logs-bg"
+fi
 
 grep -q 'ps4_boot_is_logs' "$BLOG" || bad "boot-log must delegate ps4_blog_is_logs to ps4_boot_is_logs"
 grep -q 'ps4-boot-paths' "$HUSH" || bad "hush-console must source boot-paths"

@@ -2,7 +2,7 @@
 . /bin/ps4-linux-ui.sh
 
 # Bumped when install logic changes; must match InstallHddScriptGuard.scriptRevision (Mac guard).
-INSTALL_HDD_SCRIPT_REV=13
+INSTALL_HDD_SCRIPT_REV=16
 
 # FULL permissions for every install/boot filesystem op.
 umask 000
@@ -33,7 +33,25 @@ mount -t ufs -o ufstype=ufs2 /dev/mapper/ps4hdd /ps4hdd 2>/dev/null || mountpoin
 
 # shellcheck disable=SC1091
 . /bin/ps4-linux-slot.sh
+# Unified boot handler — SoT log + health FAILED + STOPPED wrapper.
+# shellcheck disable=SC1091
+PS4_BOOT_HANDLER_SOURCED=1
+[ -f /bin/ps4-boot-handler.sh ] && . /bin/ps4-boot-handler.sh
 ps4_slot_load_intent
+
+install_hdd_fail() {
+	_code=${1:-install}
+	shift
+	ui_log "ERROR: $*"
+	if command -v ps4_boot_catch >/dev/null 2>&1; then
+		ps4_boot_catch "$_code" "$*" "${TARGET_IMG:-/ps4hdd/home/Arch.img}"
+		return 0
+	fi
+	if command -v ps4_boot_fail_halt >/dev/null 2>&1; then
+		ps4_boot_fail_halt "$_code" "$*"
+	fi
+	exit 1
+}
 
 ui_log "install-HDD: script rev ${INSTALL_HDD_SCRIPT_REV}"
 ui_log "install-HDD: distro=${PS4_DISTRO} mode=${PS4_INSTALL_MODE} intent=${PS4_LAUNCH_INTENT:-boot} target=${PS4_TARGET_IMG}"
@@ -124,9 +142,23 @@ if [ "$should_rebuild" = "0" ]; then
 		ui_log "install-HDD: install_complete meta present — preserving existing Linux (no auto-wipe)"
 		exit 0
 	fi
-	# Boot intent + missing/unformatted image: resume install. Never treat zeros as finished.
-	should_rebuild=1
-	ui_log "install-HDD: no finished target — starting first install of ${PS4_DISTRO}"
+	# Boot intent + confirmed unfinished (no ext): resume mkfs+extract, keep file.
+	# NEVER-AGAIN 2026-12-19: Boot must not wipe a usable ext root. Size uses stat
+	# (wc of 100 GiB hung HDMI). Unreadable superblock is refused at mkfs gate.
+	_mst_boot=unreadable
+	if command -v ps4_slot_image_magic_state >/dev/null 2>&1; then
+		_mst_boot=$(ps4_slot_image_magic_state "$TARGET_IMG")
+	fi
+	case "$_mst_boot" in
+	none|missing)
+		ui_log "install-HDD: Boot intent — resume unfinished root (confirmed no ext superblock)"
+		;;
+	*)
+		ui_log "install-HDD: Boot intent — root not confirmed unfinished (state=${_mst_boot}), refusing installer"
+		install_hdd_fail unreadable_root "cannot confirm unfinished root — refusing installer"
+		;;
+	esac
+	unset _mst_boot
 fi
 
 # new_slot: never delete sibling image
@@ -181,6 +213,14 @@ _need_bytes=$((partsize * 1073741824))
 _cur_bytes=$(ps4_slot_image_bytes "$TARGET_IMG")
 if [ "${_cur_bytes:-0}" -ge "$_need_bytes" ] && [ "$target_usable" != "1" ]; then
 	ui_log "install-HDD: ${IMG_BASENAME} already ${_cur_bytes} B and unformatted — skip allocate"
+elif [ -f "$TARGET_IMG" ] && [ "${_cur_bytes:-0}" -gt 0 ] && [ "${_cur_bytes:-0}" -lt "$_need_bytes" ]; then
+	ui_log "install-HDD: extend ${IMG_BASENAME} ${_cur_bytes} B → ${partsize} GB (size SoT, never shrink)"
+	if command -v ps4_slot_extend_image_gb >/dev/null 2>&1; then
+		ps4_slot_extend_image_gb "$TARGET_IMG" "$partsize" \
+			|| dd if=/dev/null of="$TARGET_IMG" bs=1073741824 seek="$partsize"
+	else
+		dd if=/dev/null of="$TARGET_IMG" bs=1073741824 seek="$partsize"
+	fi
 else
 	dd if=/dev/null of="$TARGET_IMG" bs=1073741824 seek="$partsize"
 fi
@@ -191,18 +231,29 @@ ui_paint "Step 2/3"
 
 # NEVER-AGAIN: mkfs only after the superblock is confirmed not ext.
 # A failed probe used to look like zeros and could format a real root.
-_mst=unreadable
-if command -v ps4_slot_image_magic_state >/dev/null 2>&1; then
-	_mst=$(ps4_slot_image_magic_state "$TARGET_IMG")
-fi
-if [ "$_mst" = "ext" ]; then
-	ui_log "REFUSE mkfs — ${IMG_BASENAME} still has an ext superblock (intent=${PS4_LAUNCH_INTENT:-boot})"
-	exit 1
-fi
-if [ "$_mst" != "none" ] && [ "$_mst" != "missing" ]; then
+# Self-heal until mkfs is safe or the existing ext root can boot. Never format ext/unreadable.
+while true; do
+	_mst=unreadable
+	if command -v ps4_slot_image_magic_state >/dev/null 2>&1; then
+		_mst=$(ps4_slot_image_magic_state "$TARGET_IMG")
+	fi
+	if [ "$_mst" = "none" ] || [ "$_mst" = "missing" ]; then
+		break
+	fi
+	if [ "$_mst" = "ext" ]; then
+		ui_log "REFUSE mkfs — ${IMG_BASENAME} still has an ext superblock (intent=${PS4_LAUNCH_INTENT:-boot})"
+		mount -o rw,loop,errors=continue "$TARGET_IMG" /newroot 2>/dev/null \
+			|| mount -o rw,loop "$TARGET_IMG" /newroot 2>/dev/null || true
+		if [ -e /newroot/sbin/init ] || [ -e /newroot/usr/lib/systemd/systemd ]; then
+			ui_log "install-HDD: existing ext root is bootable — switch_root"
+			fail_safe_switch_root
+		fi
+		install_hdd_fail refuse_mkfs "REFUSE mkfs — ext superblock present"
+		continue
+	fi
 	ui_log "REFUSE mkfs — cannot confirm ${IMG_BASENAME} is unformatted (state=${_mst})"
-	exit 1
-fi
+	install_hdd_fail refuse_mkfs "REFUSE mkfs — unreadable superblock"
+done
 unset _mst
 
 UI_STEP_NAME="Step 2/3: format ext2 on ${IMG_BASENAME}"
@@ -217,18 +268,27 @@ ui_step_done
 ui_paint "Step 3/3"
 
 arch=$TARGET_ARCHIVE
-if [ ! -f "$arch" ]; then
+while [ ! -f "$arch" ]; do
 	ui_log "ERROR: missing $arch (FTP ${PS4_DISTRO} archive to /user/system/boot/)"
-	exit 1
-fi
+	install_hdd_fail missing_archive "missing $arch"
+	if command -v ps4_boot_find_archive >/dev/null 2>&1; then
+		_found=$(ps4_boot_find_archive 2>/dev/null || true)
+		[ -n "$_found" ] && arch=$_found
+	fi
+	[ -f "$arch" ] && break
+	sleep 5 2>/dev/null || true
+done
+unset _found
 
-arch_bytes=$(wc -c <"$arch" 2>/dev/null | tr -d ' ')
+arch_bytes=$(wc -c "$arch" 2>/dev/null | tr -s ' \t' ' ')
+arch_bytes=${arch_bytes# }
+arch_bytes=${arch_bytes%% *}
 UI_STEP_NAME="Step 3/3: extract ${arch##*/}"
 UI_STEP_HINT="Longest step — heartbeats every 90s with file count."
 ui_step_start "$UI_STEP_NAME" "archive ${arch_bytes:-?} bytes"
 ui_step_watchdog_start 90 "still extracting"
 
-cd /newroot || exit 1
+cd /newroot || install_hdd_fail mount_root "cannot cd /newroot after format"
 if command -v ps4_ensure_dir >/dev/null 2>&1; then
 	ps4_ensure_dir /tmp
 else
@@ -251,8 +311,10 @@ if ! tar -xJf "$arch"; then
 	wait "$STEP3_HB" 2>/dev/null || true
 	cd / || true
 	ui_log "ERROR: tar extract failed (exit $tar_ec) — archive truncated or corrupt on HDD"
-	ui_paint "Extract failed — reboot to PS4, re-sync archive, wipe target image"
-	exit 1
+	ui_paint "Extract failed — self-heal retry"
+	install_hdd_fail extract_failed "tar extract failed (exit $tar_ec)"
+	cd /newroot || true
+	tar -xJf "$arch" || install_hdd_fail extract_failed "tar extract retry failed"
 fi
 cd / || true
 rm -f /tmp/ps4-linux-step3-active
@@ -260,7 +322,12 @@ wait "$STEP3_HB" 2>/dev/null || true
 
 if [ ! -e /newroot/usr/lib/systemd/systemd ] && [ ! -e /newroot/usr/bin/init ] && [ ! -e /newroot/sbin/init ]; then
 	ui_log "ERROR: extract finished but no systemd/init under /newroot (bad archive?)"
-	exit 1
+	install_hdd_fail empty_extract "extract finished but no systemd/init"
+	if [ ! -e /newroot/usr/lib/systemd/systemd ] && [ ! -e /newroot/usr/bin/init ] && [ ! -e /newroot/sbin/init ]; then
+		cd /newroot || true
+		tar -xJf "$arch" || true
+		cd / || true
+	fi
 fi
 
 # Ubuntu / psxitarch: ensure /sbin/init for Nazky switch_root.

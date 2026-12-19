@@ -1,0 +1,6 @@
+# ShellCheck defaults for ps4-linux-pro.
+# Honor each file's shebang (busybox ash scripts are #!/bin/sh; Mac gates are bash).
+external-sources=true
+
+# Dynamic source paths are normal on the console (/bin, /ps4hdd, /data).
+disable=SC1090,SC1091

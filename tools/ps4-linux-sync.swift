@@ -291,7 +291,7 @@ func ps4SanitizeInitSplashOrder(_ initText: String) -> String {
     out.insert(contentsOf: [
         "# PS4_BOOT_ORDER:P1 — mode-aware via ps4-boot-display / hush (ONE-LINERS)",
         "# ps4-linux: post-emount printk mode-aware (NO vtcon unbind before paint — unbind blanks Baikal HDMI)",
-        "[ -x /bin/ps4-boot-display.sh ] && { PS4_BOOT_DISPLAY=$(/bin/ps4-boot-display.sh resolve); export PS4_BOOT_DISPLAY; [ \"$PS4_BOOT_DISPLAY\" = logs ] && /bin/ps4-hush-console.sh logs || /bin/ps4-hush-console.sh anim; true; }",
+        "[ -x /bin/ps4-boot-display.sh ] && { PS4_BOOT_DISPLAY=$(/bin/ps4-boot-display.sh resolve); export PS4_BOOT_DISPLAY; { [ \"$PS4_BOOT_DISPLAY\" = logs ] || grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null; } && /bin/ps4-hush-console.sh logs || /bin/ps4-hush-console.sh anim; true; }",
         "[ -x /bin/ps4-boot-display.sh ] || { grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && { [ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk; /bin/ps4-hush-console.sh logs; true; }; grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null || { [ -e /proc/sys/kernel/printk ] && printf '0' >/proc/sys/kernel/printk; /bin/ps4-hush-console.sh printk; true; }; }",
         "grep -q 'acpi=noirq' /proc/cmdline 2>/dev/null && echo 'ps4-linux: P0 ok acpi=noirq' >/dev/kmsg || echo 'ps4-linux: WARN P0 missing acpi=noirq' >/dev/kmsg",
         "",
@@ -455,7 +455,7 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
     try FileManager.default.createDirectory(at: etcDir, withIntermediateDirectories: true)
     let revStamp = etcDir.appendingPathComponent("ps4-linux-install-hdd.rev")
     // Keep in sync with InstallHddScriptGuard.scriptRevision (PS4LinuxCore).
-    try "13\n".write(to: revStamp, atomically: true, encoding: .utf8)
+    try "16\n".write(to: revStamp, atomically: true, encoding: .utf8)
 
     let slotOverlay = cfg.assetRoot.appendingPathComponent("overlays/bin/ps4-linux-slot.sh")
     let slotDest = work.appendingPathComponent("bin/ps4-linux-slot.sh")
@@ -812,7 +812,7 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
         return nil
     }
     for splashName in [
-        "ps4-boot-paths.sh", "ps4-boot-display.sh", "ps4-boot-log.sh", "ps4-init-splash.sh", "ps4-fbstatus.sh", "ps4-hush-console.sh", "ps4-anim-hdmi-guard.sh",
+        "ps4-boot-paths.sh", "ps4-boot-handler.sh", "ps4-boot-display.sh", "ps4-boot-log.sh", "ps4-init-splash.sh", "ps4-fbstatus.sh", "ps4-hush-console.sh", "ps4-anim-hdmi-guard.sh",
         "ps4-orbis-reboot.sh", "ps4-shutdown-with-splash.sh", "ps4-install-power-binaries.sh",
         "ps4-boot-watchdog.sh", "ps4-boot-watchdog-arch.sh",
         // NEVER bundle ps4-initramfs-ssh.sh — no SSH during boot

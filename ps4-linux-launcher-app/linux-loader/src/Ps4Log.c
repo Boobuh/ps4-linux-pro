@@ -148,14 +148,19 @@ void ps4_log_write(const char *stage, Ps4LogLevel level, const char *file, int l
   /* Kernel ring (GoldHEN) — best-effort */
   logKernel(kernel_level, "%s", out);
 
-  /* ONE durable append — SoT first; user mirror only if SoT open fails */
-  if (append_raw(kSoT, out) == 0) {
-    g_ActivePath = kSoT;
-    return;
-  }
-  if (append_raw(kSoTUser, out) == 0) {
-    g_ActivePath = kSoTUser;
-    return;
+  /* Dual-slot: GoldHEN FTP cannot read /data/linux/boot/ps4-boot.log (550).
+   * Always mirror /user so post-mortem after a no-signal kexec still has lines. */
+  {
+    const int dataOk = append_raw(kSoT, out);
+    const int userOk = append_raw(kSoTUser, out);
+    if (dataOk == 0) {
+      g_ActivePath = kSoT;
+      return;
+    }
+    if (userOk == 0) {
+      g_ActivePath = kSoTUser;
+      return;
+    }
   }
   logKernel(LL_Warn, "ps4_log: SoT append failed stage=%s", st);
 }

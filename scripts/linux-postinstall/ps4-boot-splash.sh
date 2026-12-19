@@ -253,14 +253,15 @@ start)
     command -v renice >/dev/null 2>&1 && renice -n -15 -p $$ >/dev/null 2>&1 || true
     command -v ionice >/dev/null 2>&1 && ionice -c1 -n0 -p $$ >/dev/null 2>&1 || true
 
-    local w h bpp stride need _spin_us=83333 fr=0 tick=0
+    # Subshell, not a function — `local` is invalid here (ShellCheck SC2168).
+    w= h= bpp= stride= need= _spin_us=83333 fr=0 tick=0
     read -r w h bpp stride need < <(fb_geom)
     [[ "$need" -gt 0 ]] || need=8294400
 
     # Tmpfs frame cache — never read 8MB HDD fbraw inside the hot loop.
-    local _ram=/run/ps4-splash-frames
+    _ram=/run/ps4-splash-frames
     mkdir -p "$_ram" 2>/dev/null || true
-    local _i _idx _raw _best
+    _i= _idx= _raw= _best=
     for _i in $(seq 0 11); do
       _idx=$(printf '%02d' "$_i")
       _best=

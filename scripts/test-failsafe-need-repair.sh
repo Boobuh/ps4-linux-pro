@@ -1,60 +1,47 @@
 #!/usr/bin/env bash
-# Regression: SUCCESS + stale NEED_REPAIR must NOT LKG-wipe / hard-STOP on reboot fail.
+# Regression: SUCCESS clears stale NEED_REPAIR; initramfs must not LKG-wipe mid-boot.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 SNIP="$REPO/downloads/ps4-linux-baikal/overlays/init-auto-install.snippet"
 [[ -f "$SNIP" ]] || { echo "missing snippet"; exit 1; }
 
 fail=0
-# Must clear NEED_REPAIR when prev=SUCCESS
-grep -q 'PREV_HEALTH" = "SUCCESS"' "$SNIP" || { echo "FAIL: no SUCCESS NEED_REPAIR clear"; fail=1; }
-grep -A2 'PREV_HEALTH" = "SUCCESS"' "$SNIP" | grep -q 'NEED_REPAIR' || {
-  echo "FAIL: SUCCESS block must rm NEED_REPAIR"; fail=1
-}
 
-# LKG restore branch must NOT key off NEED_REPAIR alone
-# Find the restore elif line
-restore_line=$(grep -n 'restore LKG + reboot Orbis' "$SNIP" | head -1 | cut -d: -f1)
-[[ -n "$restore_line" ]] || { echo "FAIL: missing restore log line"; fail=1; }
-# Condition is a few lines above
-cond=$(sed -n "$((restore_line - 3)),${restore_line}p" "$SNIP")
-if echo "$cond" | grep -q 'NEED_REPAIR'; then
-  echo "FAIL: LKG restore still triggered by NEED_REPAIR alone:"
-  echo "$cond"
+# SUCCESS still clears a stale NEED_REPAIR stamp (must not override later SUCCESS).
+if ! grep -q 'PREV_HEALTH" = "SUCCESS"' "$SNIP"; then
+  echo "FAIL: no SUCCESS NEED_REPAIR clear"
   fail=1
-fi
-if ! echo "$cond" | grep -q 'BOOTING'; then
-  echo "FAIL: LKG restore missing BOOTING condition"
+elif ! grep -A2 'PREV_HEALTH" = "SUCCESS"' "$SNIP" | grep -q 'NEED_REPAIR'; then
+  echo "FAIL: SUCCESS block must rm NEED_REPAIR"
   fail=1
 fi
 
-# Reboot-fail must continue, not hard-STOP with the old message
-if grep -q 'LKG restored but reboot failed — power-cycle' "$SNIP"; then
-  echo "FAIL: still hard-STOPs when Orbis reboot fails"
+# 2026-12-16: initramfs must not restore LKG and reboot Orbis during Boot.
+if grep -q 'restore LKG + reboot' "$SNIP"; then
+  echo "FAIL: snippet still restores LKG and reboots Orbis mid-boot"
   fail=1
 fi
-grep -q 'Orbis reboot unavailable' "$SNIP" || {
-  echo "FAIL: missing continue-on-reboot-fail path"
+if grep -q 'LKG restored but reboot failed' "$SNIP"; then
+  echo "FAIL: snippet still hard-STOPs when Orbis reboot fails"
   fail=1
-}
-grep -q 'continuing boot' "$SNIP" || {
-  echo "FAIL: missing continuing boot messaging"
+fi
+if ! grep -q 'no LKG step' "$SNIP"; then
+  echo "FAIL: snippet missing the no-LKG-step health handoff"
   fail=1
-}
+fi
 
-# Built initramfs if present
 CPIO="$REPO/downloads/ps4-linux-baikal/initramfs.cpio.gz"
 if [[ -f "$CPIO" ]]; then
   TMP=$(mktemp -d)
   trap 'rm -rf "$TMP"' EXIT
   gzip -dc "$CPIO" | (cd "$TMP" && cpio -id init 2>/dev/null || true)
   if [[ -f "$TMP/init" ]]; then
-    if grep -q 'LKG restored but reboot failed — power-cycle' "$TMP/init"; then
-      echo "FAIL: built init still hard-STOPs on reboot fail"
+    if grep -q 'restore LKG + reboot' "$TMP/init"; then
+      echo "FAIL: built init still restores LKG and reboots Orbis mid-boot"
       fail=1
     fi
-    if grep 'restore LKG + reboot' -B3 "$TMP/init" | grep -q 'NEED_REPAIR'; then
-      echo "FAIL: built init LKG restore still uses NEED_REPAIR alone"
+    if grep -q 'LKG restored but reboot failed' "$TMP/init"; then
+      echo "FAIL: built init still hard-STOPs on reboot fail"
       fail=1
     fi
   fi
@@ -64,5 +51,5 @@ if [[ "$fail" -ne 0 ]]; then
   echo "FAILSAFE NEED_REPAIR REGRESSION FAILED"
   exit 1
 fi
-echo "OK — SUCCESS+NEED_REPAIR no longer LKG-wipes; reboot-fail continues"
+echo "OK — SUCCESS clears NEED_REPAIR; initramfs does not LKG-wipe mid-boot"
 exit 0

@@ -61,6 +61,7 @@ assets/boot-splash/frames/*.fbraw
 !downloads/ps4-linux-baikal/overlays/**
 
 # Graphify local analysis scratch (keep graph.json / report / html)
+graphify-out/kb.sqlite
 graphify-out/.graphify_*.json
 graphify-out/.graphify_*.json.sig
 graphify-out/.graphify_root
@@ -70,6 +71,10 @@ tools/bin/graphify
 tools/bin/graphify-mcp
 # Nested graphify runs under package trees (keep repo-root graphify-out only)
 tools/PS4LinuxTools/graphify-out/
+
+# bats-core tree is fetched by scripts/macos-install-shell-linters.sh
+tools/bats-core/
+tools/bin/bats
 
 # Swift / C/C++ linters (installed by scripts/macos-install-swift-cpp-linters.sh)
 tools/bin/swiftlint

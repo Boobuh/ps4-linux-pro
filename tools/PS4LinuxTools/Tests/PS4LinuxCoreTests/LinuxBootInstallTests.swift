@@ -549,6 +549,8 @@ final class InstallHddOverlayTests: XCTestCase {
         XCTAssertTrue(text.contains("ps4_slot_image_usable"))
         XCTAssertTrue(text.contains("ps4_slot_image_magic_state"))
         XCTAssertTrue(text.contains("root image unfinished"))
+        XCTAssertTrue(text.contains("resume installer"))
+        XCTAssertTrue(text.contains("ps4_boot_catch"))
         XCTAssertTrue(text.contains("cannot read root image"))
         XCTAssertTrue(text.contains("ps4_start_installer"))
     }

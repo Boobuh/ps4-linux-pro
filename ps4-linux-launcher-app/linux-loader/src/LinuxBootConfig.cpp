@@ -235,7 +235,10 @@ bool LinuxBootConfig::WriteLaunchIntent(const char *intent) const {
   // Init reads /data first. A /user-only write can leave a stale /data "install"
   // stamp, and the next Boot would wipe Arch.img. /data must succeed.
   const bool dataOk = Utility::WriteTextFile("/data/linux/boot/ps4-linux-launch-intent.txt", line);
-  (void)Utility::WriteTextFile("/user/system/boot/ps4-linux-launch-intent.txt", line);
+  if (!Utility::WriteTextFile("/user/system/boot/ps4-linux-launch-intent.txt", line)) {
+    APP_LOG_WARN("WriteLaunchIntent: /user intent mirror failed — retry");
+    (void)Utility::WriteTextFile("/user/system/boot/ps4-linux-launch-intent.txt", line);
+  }
   (void)Utility::WriteTextFile("/user/home/ps4-linux-launch-intent.txt", line);
   (void)Utility::WriteTextFile("/data/pkg/ps4-linux-launch-intent.txt", line);
   (void)WriteDistroMarkers();
@@ -270,7 +273,10 @@ bool LinuxBootConfig::WriteBootFiles() const {
     APP_LOG_ERRNO("WriteBootFiles bootargs.txt", errno);
     return false;
   }
-  (void)Utility::WriteTextFile("/user/system/boot/bootargs.txt", bootargs);
+  if (!Utility::WriteTextFile("/user/system/boot/bootargs.txt", bootargs)) {
+    APP_LOG_WARN("WriteBootFiles: /user bootargs mirror failed — retry");
+    (void)Utility::WriteTextFile("/user/system/boot/bootargs.txt", bootargs);
+  }
   // Separate product markers for initramfs (ps4-boot-display.sh).
   {
     const BootDisplayMode mode = BootDisplay::FromVerboseBootFlag(verboseBoot);

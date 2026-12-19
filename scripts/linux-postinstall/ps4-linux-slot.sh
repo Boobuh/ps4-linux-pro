@@ -60,7 +60,9 @@ ps4_slot_resolve_archive() {
 	do
 		[ -f "$_p" ] || continue
 		# Require a plausible archive size (> 8 MiB).
-		_b=$(wc -c <"$_p" 2>/dev/null | tr -d ' \n\r\t')
+		_b=$(wc -c "$_p" 2>/dev/null | tr -s ' \t' ' ')
+		_b=${_b# }
+		_b=${_b%% *}
 		[ "${_b:-0}" -gt 8388608 ] || continue
 		echo "$_p"
 		return 0
@@ -109,7 +111,18 @@ ps4_slot_load_intent() {
 ps4_slot_image_bytes() {
 	_img=$1
 	[ -f "$_img" ] || { echo 0; return 0; }
-	wc -c <"$_img" 2>/dev/null | tr -d ' \n\r\t'
+	# NEVER `wc -c <"$img"` — that reads every byte. A 100 GiB Arch.img
+	# then stalls Boot for many minutes with no HDMI progress (2026-12-19).
+	_b=$(stat -c %s "$_img" 2>/dev/null || true)
+	if [ -z "$_b" ] && [ -x /bin/busybox ]; then
+		_b=$(/bin/busybox stat -c %s "$_img" 2>/dev/null || true)
+	fi
+	if [ -z "$_b" ]; then
+		_b=$(wc -c "$_img" 2>/dev/null | tr -s ' \t' ' ')
+		_b=${_b# }
+		_b=${_b%% *}
+	fi
+	echo "${_b:-0}"
 }
 
 # Integer GB from a stamp (50–900). Empty / garbage → fail.
@@ -224,6 +237,32 @@ ps4_slot_image_usable() {
 	_b=$(ps4_slot_image_bytes "$_img")
 	[ "${_b:-0}" -ge 268435456 ] || return 1
 	ps4_slot_image_has_ext_magic "$_img"
+}
+
+# UFS-safe grow of an existing image. Never shrinks. Never uses dd count=0.
+# NEVER-AGAIN 2026-12-19: size SoT 160 + 100G zeros must become 160G on Boot.
+ps4_slot_extend_image_gb() {
+	_img=$1
+	_gb=$2
+	[ -n "$_img" ] && [ -f "$_img" ] || return 1
+	[ -n "$_gb" ] && [ "$_gb" -ge 50 ] 2>/dev/null || return 1
+	_need=$((_gb * 1073741824))
+	_cur=$(ps4_slot_image_bytes "$_img")
+	[ "${_cur:-0}" -ge "$_need" ] && return 0
+	_ext_ok=0
+	if command -v truncate >/dev/null 2>&1; then
+		truncate -s "${_gb}G" "$_img" 2>/dev/null && _ext_ok=1
+	elif [ -x /usr/bin/truncate ]; then
+		/usr/bin/truncate -s "${_gb}G" "$_img" 2>/dev/null && _ext_ok=1
+	elif [ -x /bin/truncate ]; then
+		/bin/truncate -s "${_gb}G" "$_img" 2>/dev/null && _ext_ok=1
+	fi
+	if [ "$_ext_ok" != 1 ]; then
+		_seek=$((_need - 1))
+		dd if=/dev/zero of="$_img" bs=1 count=1 seek="$_seek" conv=notrunc >/dev/null 2>&1 && _ext_ok=1
+	fi
+	_new=$(ps4_slot_image_bytes "$_img")
+	[ "$_ext_ok" = 1 ] && [ "${_new:-0}" -ge "$_need" ]
 }
 
 ps4_slot_write_active() {

@@ -29,6 +29,10 @@ umask 000
 [[ -f /bin/ps4-boot-paths.sh ]] && . /bin/ps4-boot-paths.sh
 [[ -f /usr/local/lib/ps4-boot-paths.sh ]] && . /usr/local/lib/ps4-boot-paths.sh
 [[ -f /usr/local/sbin/ps4-boot-paths.sh ]] && . /usr/local/sbin/ps4-boot-paths.sh
+PS4_BOOT_HANDLER_SOURCED=1
+[[ -f /bin/ps4-boot-handler.sh ]] && . /bin/ps4-boot-handler.sh
+[[ -f /usr/local/sbin/ps4-boot-handler.sh ]] && . /usr/local/sbin/ps4-boot-handler.sh
+[[ -f /ps4hdd/system/boot/ps4-boot-handler.sh ]] && . /ps4hdd/system/boot/ps4-boot-handler.sh
 if declare -F ps4_ensure_boot_tree >/dev/null 2>&1; then
   ps4_ensure_boot_tree
   ps4_ensure_dir "$STORE" "$RUN" /var/lib/ps4-linux-boot "$HDD_BOOT" "$DATA_BOOT"
@@ -297,9 +301,13 @@ cmd_mark_failed() {
   printf 'boot-failed\n' >/data/linux/boot/ps4-arch-e2fsck-force 2>/dev/null || true
   ps4_ensure_dir /var/lib/ps4-linux-boot
   echo "${1:-boot failed}" >"$NEED_REPAIR_DISK"
-  # Persist reason
-  _fs_blog "FAIL: $*"
-  [[ -x /usr/local/sbin/ps4-boot-splash.sh ]] && run_sh /usr/local/sbin/ps4-boot-splash.sh fail "$*" || true
+  # Persist reason via unified handler when present
+  if command -v ps4_boot_fail >/dev/null 2>&1; then
+    ps4_boot_fail failsafe "${1:-boot failed}"
+  else
+    _fs_blog "FAIL: $*"
+    [[ -x /usr/local/sbin/ps4-boot-splash.sh ]] && run_sh /usr/local/sbin/ps4-boot-splash.sh fail "$*" || true
+  fi
 }
 
 cmd_boot() {

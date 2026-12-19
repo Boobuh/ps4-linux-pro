@@ -7,7 +7,8 @@
 
 Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/ps4-linux-baikal/overlays/PS4-BOOT-ORDER`.
 
-**2026-12-19 session snapshot (works / breaks / how anim boot works):** [`PS4-BOOT-ANIM-SNAPSHOT-2026-12-19.md`](PS4-BOOT-ANIM-SNAPSHOT-2026-12-19.md).
+**2026-12-19 session snapshot (works / breaks / how anim boot works):** [`PS4-BOOT-ANIM-SNAPSHOT-2026-12-19.md`](PS4-BOOT-ANIM-SNAPSHOT-2026-12-19.md).  
+**2026-12-19 ~05:00 UTC+2 FTP status (works / breaks / results, console on Orbis):** [`PS4-SESSION-STATUS-2026-12-19.md`](PS4-SESSION-STATUS-2026-12-19.md).
 
 ---
 
@@ -122,8 +123,10 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Full CQ page-scan via `/dev/icc` | Hundreds of ICC READs pile D-state waiters (2026-12-18) — anchors + IRQ `0x10` window only |
 | Orbis app “Kernel bad size” on CEC bzImage | Active `bzImage` 7.8 MiB (`-mts-cec`) failed the hard **8 MiB** floor before catalog (empty HTTPS URL → “re-download” noop). Fixed in PKG **0.7.213** (catalog-first); restore proven `mts` 9.1 MiB if slots desync (2026-12-18) |
 | Arch.img HDD I/O collapse mid-session | 2026-12-18: after reboot, `blk_update_request` I/O errors on `sda`/`dm-0`/`loop0` → `/usr/bin/{git,curl,gcc,Xorg,tar,…}` EIO/segfault; no `:0`; SSH then reset. **Do not** build Mesa / pacman on that live root — restore LKG / next Boot after Orbis; sidecar Mesa build off-box (`tmp/mesa-sidecar-build`) |
-| Treat zeros `Arch.img` as bootable root | 2026-12-19: aborted replace left `/user/home/Arch.img` **100 GiB all zeros** (no `0xEF53`). Boot `e2fsck` rc=8 then `mount loop0` **Input/output error** → STOPPED. Meta still `install_complete=1`. Init must probe magic and **resume installer**; 300s watchdog must not kill mkfs/extract. Rev 13 refuses mkfs unless the superblock is confirmed unformatted; unreadable probe STOPs. **Await console sync + Boot proof.** |
-| Boot intent + replace wiped Arch.img at 100G | 2026-12-19 00:43 UTC: user **Boot** (`intent=boot`) but rev 10 logged `no finished target` then `removing previous Arch.img for replace` and allocated **100 GB** while size SoT / config is **160**. UFS-first `ps4-install-gb.txt` + Mac sync default 100. Boot must never wipe; size = MAX(`ps4-arch-size-gb`, install-gb); sync must preserve console GB. Launcher must abort if `/data` intent write fails. **Await console sync + Boot proof.** |
+| Treat zeros `Arch.img` as bootable root | 2026-12-19 ~05:00 UTC+2 FTP: `/user/home/Arch.img` **107374182400** bytes, mtime **00:43:04 GMT**, offset 1080 = `00 00`. Earlier Boots: `mount loop0` **Input/output error** → STOPPED. Handler now catches, classifies, and self-heals (no STOP). Confirmed zeros resume installer; unreadable never mkfs. Size SoT **160**. **Await Boot proof.** |
+| Boot STOP / halt on recoverable errors | STOPPED sleep loops left health BOOTING and never repaired zeros/mount I/O. Handler catch → classify → restore helpers / e2fsck / installer / extract. STOP is not an option. **Await Boot proof.** |
+| Boot intent + replace wiped Arch.img at 100G | 2026-12-19 00:43 UTC: user **Boot** (`intent=boot`) but rev 10 logged `no finished target` then `removing previous Arch.img for replace` and allocated **100 GB**. Console size stamps are now **160**, but the zeros file is still 100 GiB. Boot must never wipe a usable ext root. |
+| Boot logs P2 sync `start-logs` / pre-UFS HDD writes | 2026-12-19 ~05:08: user Boot → no HDMI, logger wrote **zero** new lines, health stayed leftover `SUCCESS` (Linux never stamped `BOOTING`). Launcher did write intent/bootargs. Fix: `apply_logs` uses `start-logs-bg` only; no `/ps4hdd` writes before UFS; handler CLI never `exit` when sourced. **Await Boot proof.** |
 
 ---
 

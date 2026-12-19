@@ -278,7 +278,10 @@ bool LinuxBootConfig::WriteLaunchIntent(const char *intent) const {
   }
   // Init reads /data first. Require that write so a stale "install" stamp cannot survive Boot.
   const bool dataOk = Utility::WriteTextFile("/data/linux/boot/ps4-linux-launch-intent.txt", line);
-  (void)Utility::WriteTextFile("/user/system/boot/ps4-linux-launch-intent.txt", line);
+  if (!Utility::WriteTextFile("/user/system/boot/ps4-linux-launch-intent.txt", line)) {
+    APP_LOG_WARN("WriteLaunchIntent: /user intent mirror failed — retry");
+    (void)Utility::WriteTextFile("/user/system/boot/ps4-linux-launch-intent.txt", line);
+  }
   (void)Utility::WriteTextFile("/user/home/ps4-linux-launch-intent.txt", line);
   (void)Utility::WriteTextFile("/data/pkg/ps4-linux-launch-intent.txt", line);
   (void)WriteDistroMarkers();
@@ -314,8 +317,14 @@ bool LinuxBootConfig::WriteBootFiles() const {
     return false;
   }
   // LIVE + HDD mirror must match — stale HDD "animation" used to override menu "logs".
-  (void)Utility::WriteTextFile("/user/system/boot/bootargs.txt", bootargs);
-  (void)Utility::WriteTextFile("/user/system/boot/vram.txt", vram);
+  // NEVER-AGAIN 2026-12-19: /user write is best-effort (`void`) left dual-slot utc split after Boot.
+  if (!Utility::WriteTextFile("/user/system/boot/bootargs.txt", bootargs)) {
+    APP_LOG_WARN("WriteBootFiles: /user bootargs mirror failed — retry");
+    (void)Utility::WriteTextFile("/user/system/boot/bootargs.txt", bootargs);
+  }
+  if (!Utility::WriteTextFile("/user/system/boot/vram.txt", vram)) {
+    APP_LOG_WARN("WriteBootFiles: /user vram mirror failed");
+  }
   {
     const BootDisplayMode mode = BootDisplay::FromVerboseBootFlag(verboseBoot);
     std::string token = BootDisplay::FileToken(mode);

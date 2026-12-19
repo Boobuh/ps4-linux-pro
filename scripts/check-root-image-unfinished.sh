@@ -26,10 +26,17 @@ need "$SLOT" 'ps4_slot_image_usable' "slot helper must require usable image"
 need "$SLOT_SOT" 'ps4_slot_image_has_ext_magic' "SoT slot helper must probe ext magic"
 need "$SLOT_SOT" 'ps4_slot_image_magic_state' "SoT slot helper must distinguish unreadable from zeros"
 need "$SNIP" 'ps4_start_installer' "init must share one installer entry (watchdog + stamp)"
-need "$SNIP" 'root image unfinished' "init must resume installer when image has no superblock"
-need "$SNIP" 'cannot read root image' "init must STOP on unreadable superblock instead of mkfs"
+need "$SNIP" 'root image unfinished' "init must detect an unfinished root image"
+need "$SNIP" 'resume installer' "confirmed unfinished root must resume installer"
+need "$SNIP" 'ps4_boot_catch' "init errors must go through the unified boot handler"
+need "$SNIP" 'cannot read root image' "init must not mkfs on unreadable superblock"
 need "$SNIP" 'ps4_watchdog_start_postufs 7200' "installer path must re-arm a long watchdog"
-need "$INST" 'INSTALL_HDD_SCRIPT_REV=13' "install-HDD rev must be 13"
+need "$INST" 'INSTALL_HDD_SCRIPT_REV=16' "install-HDD rev must be 16"
+if ! grep -qF 'Boot intent — resume unfinished root (confirmed no ext superblock)' "$INST"; then
+  echo "FAIL: install-HDD Boot may resume only confirmed zeros"
+  fail=1
+fi
+need "$INST" 'refusing installer' "install-HDD must refuse Boot when superblock is not confirmed unfinished"
 need "$INST" 'REFUSE mkfs' "install-HDD must refuse mkfs on ext or unreadable image"
 need "$INST" 'resume unfinished' "install-HDD must resume zeros image"
 need "$INST" 'skip allocate' "install-HDD must not re-dd a sized unfinished image"
@@ -38,7 +45,12 @@ need "$INST" 'ps4_slot_resolve_size_gb' "install-HDD must resolve size from SoT 
 need "$INST" 'ps4-arch-size-gb' "install-HDD must honor ps4-arch-size-gb"
 need "$SLOT" 'ps4_slot_resolve_size_gb' "slot helper must resolve size SoT MAX"
 need "$SLOT_SOT" 'ps4_slot_resolve_size_gb' "SoT slot helper must resolve size SoT MAX"
-need "$E2" 'no ext superblock magic' "e2fsck/grow must skip unfinished images"
+need "$E2" 'unfinished image — align size to SoT' "e2fsck must align unfinished images to size SoT"
+need "$E2" 'ps4_slot_extend_image_gb' "e2fsck must UFS-extend unfinished images to size SoT"
+need "$SLOT" 'ps4_slot_extend_image_gb' "slot helper must UFS-extend images to size SoT"
+need "$SLOT_SOT" 'ps4_slot_extend_image_gb' "SoT slot helper must UFS-extend images to size SoT"
+need "$SNIP" 'align unfinished root image to size SoT' "init must align unfinished image size before installer"
+need "$INST" 'never shrink' "install-HDD must extend undersized unfinished images to size SoT"
 need "$WD" 'ps4-install-active' "watchdog must allow 7200s during install"
 need "$WD" '_wd_cap=7200' "watchdog install cap must be 7200"
 
@@ -62,7 +74,14 @@ fi
 SYNC="$REPO/tools/ps4-linux-sync.swift"
 need "$SYNC" 'installGBExplicit' "sync must not stomp console size unless --install-gb"
 need "$SYNC" 'ps4-arch-size-gb' "sync must mirror size SoT with install-gb"
-need "$SYNC" 'try "13' "sync initramfs stamp must be rev 13"
+need "$SYNC" 'try "16' "sync initramfs stamp must be rev 16"
+need "$SYNC" 'ps4-boot-handler.sh' "sync must pack unified boot handler"
+need "$SLOT" 'stat -c %s' "slot image size must use stat, not a full-file read"
+need "$SLOT_SOT" 'stat -c %s' "SoT slot helper must size images with stat"
+if grep -q 'wc -c <"$_img"' "$SLOT" || grep -q 'wc -c <"$_img"' "$SLOT_SOT"; then
+  echo "FAIL: slot helper still sizes Arch.img by reading every byte"
+  fail=1
+fi
 need "$SYNC" 'applyResolvedInstallGB' "sync must resolve install-gb from console SoT"
 
 LAUNCH="$REPO/ps4-linux-launcher-app/linux-loader/src/LinuxLoaderView.cpp"
@@ -97,4 +116,4 @@ if [[ "$fail" -ne 0 ]]; then
   echo "FAIL — unfinished root-image guardrails incomplete"
   exit 1
 fi
-echo "OK — unfinished root image resumes installer (no loop0 STOPPED on zeros)"
+echo "OK — unfinished zeros resume installer; unreadable/ext never mkfs"

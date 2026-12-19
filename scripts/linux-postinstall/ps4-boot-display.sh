@@ -26,25 +26,38 @@ resolve_mode() {
 	echo animation
 }
 
+# P2 runs BEFORE UFS. Writing /ps4hdd or /data here can hang the only PID 1
+# path to cryptsetup → no HDMI logs, leftover health SUCCESS (2026-12-19).
+ps4_ufs_boot_ready() {
+	mountpoint -q /ps4hdd 2>/dev/null && return 0
+	[ -d /ps4hdd/system/boot ] && return 0
+	[ -d /ps4hdd/home ] && return 0
+	return 1
+}
+
 persist_mode() {
 	_m=$1
 	ps4_write() {
 		_path=$1
 		shift
 		_dir=${_path%/*}
-		[ -n "$_dir" ] && [ "$_dir" != "$_path" ] && { [ -e "$_dir" ] || mkdir -p "$_dir" 2>/dev/null || true; }
+		[ -d "$_dir" ] || return 0
 		printf '%s\n' "$*" >"$_path" 2>/dev/null || true
 	}
-	ps4_write /data/linux/boot/ps4-boot-display.txt "$_m"
-	ps4_write /ps4hdd/system/boot/ps4-boot-display.txt "$_m"
+	# /data is the GoldHEN alias; only touch it when that tree already exists.
+	[ -d /data/linux/boot ] && ps4_write /data/linux/boot/ps4-boot-display.txt "$_m"
+	ps4_ufs_boot_ready && ps4_write /ps4hdd/system/boot/ps4-boot-display.txt "$_m"
 }
 
 # --- LOGS PRODUCT (do not call splash helpers) ---
 apply_logs() {
 	rm -f /run/ps4-anim-product-active 2>/dev/null || true
 	touch /run/ps4-console-live /run/ps4-splash-stop /run/ps4-splash-closed 2>/dev/null || true
-	: >/ps4hdd/system/boot/ps4-no-boot-anim 2>/dev/null || true
-	: >/data/linux/boot/ps4-no-boot-anim 2>/dev/null || true
+	# NEVER-AGAIN 2026-12-19: do not touch /ps4hdd|/data before UFS (P2 hang → no-signal).
+	if ps4_ufs_boot_ready; then
+		: >/ps4hdd/system/boot/ps4-no-boot-anim 2>/dev/null || true
+	fi
+	[ -d /data/linux/boot ] && : >/data/linux/boot/ps4-no-boot-anim 2>/dev/null || true
 	# Quiet raw kernel on HDMI — unified logger paints Welcome + datetime replay
 	[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true
 	dmesg -n 1 2>/dev/null || true
@@ -58,13 +71,16 @@ apply_logs() {
 		echo 1 >"$_v/bind" 2>/dev/null || true
 	done
 	echo 0 >/sys/class/graphics/fb0/blank 2>/dev/null || true
-	# hush = quiet+geom; start-logs = clear → Welcome → replay (full-width, wall clock)
+	# hush already kicks start-logs-bg. NEVER join the logger in apply —
+	# P2 apply is foreground; await+dmesg replay stalls UFS and HDMI (docs NEVER-AGAIN).
 	[ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh logs || true
-	[ -x /bin/ps4-boot-log.sh ] && /bin/ps4-boot-log.sh start-logs || true
+	[ -x /bin/ps4-boot-log.sh ] && /bin/ps4-boot-log.sh start-logs-bg || true
 	[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true
 	dmesg -n 1 2>/dev/null || true
-	printf 'logs:from-start\n' >/ps4hdd/system/boot/ps4-splash-handoff.txt 2>/dev/null || true
-	printf 'logs:from-start\n' >/data/linux/boot/ps4-splash-handoff.txt 2>/dev/null || true
+	if ps4_ufs_boot_ready; then
+		printf 'logs:from-start\n' >/ps4hdd/system/boot/ps4-splash-handoff.txt 2>/dev/null || true
+	fi
+	[ -d /data/linux/boot ] && printf 'logs:from-start\n' >/data/linux/boot/ps4-splash-handoff.txt 2>/dev/null || true
 	command -v ps4_splash_mark_closed >/dev/null 2>&1 && ps4_splash_mark_closed "logs" || true
 	persist_mode logs
 }

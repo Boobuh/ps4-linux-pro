@@ -313,10 +313,9 @@ print_error_banner() {
 	clear 2>/dev/null || true
 	echo ""
 	echo "**********************************************"
-	echo "  PS4 Linux boot — STOPPED (boot error)"
+	echo "  PS4 Linux boot — recovering"
 	echo "  $*"
-	echo "  Boot will NOT continue."
-	echo "  Reboot to Orbis (Ctrl+Alt+Del / power) then fix."
+	echo "  Self-heal in progress. Boot continues when ready."
 	echo "  log: /ps4hdd/system/boot/ps4-boot.log"
 	echo "**********************************************"
 	echo ""
@@ -337,14 +336,10 @@ show_error() {
 	print_error_banner "$*"
 }
 
-# Hard stop: show error and never return (callers must not continue boot).
+# Recovering banner — return so the boot handler can heal. STOP is not an option.
 halt_error() {
 	show_error "$*"
-	# Keep message visible; watchdog may still reboot Orbis later.
-	while true; do
-		sleep 15
-		print_error_banner "$*"
-	done
+	return 0
 }
 
 # Instant first pixels — no wc/geom/status. Used before hush.
@@ -595,11 +590,11 @@ fi
 if [ "$MODE" = fail ] || [ "$MODE" = fail-halt ]; then
 	shift
 	halt_error "$*"
-	exit 1
+	exit 0
 fi
 
 # Soft warning — MUST NOT look like hard FAIL (that stopped spinner then restarted it).
-# Callers continue boot after this; only `fail`/`fail-halt` show the FAILED banner.
+# Callers continue boot after this; fail/fail-halt paint recovering, then return.
 if [ "$MODE" = warn ]; then
 	shift
 	slog "WARN: $*"
