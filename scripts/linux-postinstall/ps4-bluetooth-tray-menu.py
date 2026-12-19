@@ -230,18 +230,31 @@ def build_menu(full: bool) -> Gtk.Menu:
 def popup_menu(full: bool) -> None:
     menu = build_menu(full)
     ax, ay = pointer_anchor()
+    menu.show_all()
+
+    def _pos_func(*_args):
+        return int(ax), int(ay), True
+
+    try:
+        menu.popup(None, None, _pos_func, None, 1, Gtk.get_current_event_time())
+        return
+    except TypeError as exc:
+        _log(f"menu.popup fallback: {exc}")
+
+    root = Gdk.Screen.get_default().get_root_window()
     rect = Gdk.Rectangle()
     rect.x = max(0, ax)
     rect.y = max(0, ay)
     rect.width = 1
     rect.height = 1
-    menu.popup_at_rect(
-        rect,
-        Gdk.Screen.get_default().get_root_window(),
-        Gdk.Gravity.NORTH_WEST,
-        Gdk.Gravity.NORTH_WEST,
-        None,
-    )
+    if root is not None:
+        menu.popup_at_rect(
+            rect,
+            root,
+            Gdk.Gravity.NORTH_WEST,
+            Gdk.Gravity.NORTH_WEST,
+            None,
+        )
 
 
 def main() -> int:

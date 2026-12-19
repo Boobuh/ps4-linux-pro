@@ -285,10 +285,17 @@ grow_stream_cmd() {
 	_pass_hint=
 	_last_line_t=0
 	grow_log "${_lbl}: starting ($*) — stream lines → ps4_boot_log [grow]"
-	"$@" >"$_outf" 2>&1 &
+	grow_log "${_lbl}: note — Pass 1 can be quiet 1–3 min; heartbeats every 10s until % or pass lines appear"
+	_cmd=( "$@" )
+	if command -v stdbuf >/dev/null 2>&1; then
+		_cmd=( stdbuf -oL -eL "$@" )
+	fi
+	"${_cmd[@]}" >"$_outf" 2>&1 &
 	_spid=$!
+	grow_log "${_lbl}: pid $_spid (elapsed 0s / max ${_max}s)"
 	_t=0
 	_seen=0
+	_hb_tick=0
 	while kill -0 "$_spid" 2>/dev/null; do
 		_t=$((_t + 1))
 		# Emit new lines (e2fsck -C 0 uses \r — normalize once per tick)
@@ -302,13 +309,14 @@ grow_stream_cmd() {
 				grow_stream_emit "$_lbl" "$_ln"
 			done
 		fi
-		# Heartbeat when output stalls (Pass 1B / multiply-claimed has no % bar)
+		# Heartbeat every 10s (SoT + HDMI) — e2fsck buffers stdout for minutes on huge images.
 		_idle=$((_t - _last_line_t))
-		_hb_every=15
-		[ "$_idle" -lt 5 ] 2>/dev/null && _hb_every=30
-		if [ $((_t % _hb_every)) -eq 0 ] && [ "$_t" -gt 0 ] 2>/dev/null; then
-			_hb="${_lbl}: still running (${_t}s / max ${_max}s; idle ${_idle}s)"
+		if [ "$_t" -ge 10 ] 2>/dev/null && [ $((_t - _hb_tick)) -ge 10 ] 2>/dev/null; then
+			_hb_tick=$_t
+			_hb="${_lbl}: still running (${_t}s / max ${_max}s; idle ${_idle}s since last line)"
 			[ -n "$_pass_hint" ] && _hb="$_hb — $_pass_hint"
+			[ -z "$_pass_hint" ] && [ "$_idle" -gt 20 ] 2>/dev/null && \
+				_hb="$_hb — scanning inodes (normal quiet phase)"
 			grow_log "$_hb"
 			e2fsck_splash "$_hb"
 		fi
