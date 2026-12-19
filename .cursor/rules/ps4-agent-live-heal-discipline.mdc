@@ -1,0 +1,42 @@
+---
+description: Agent live SSH heals — no recklessness; user must allow aggressive fixes
+alwaysApply: true
+---
+
+# PS4 agent live heal — discipline (NEVER-AGAIN 2026-12-19)
+
+**Incident:** User reported half-desktop (wallpaper only). Agent ran **many overlapping SSH sessions**, `sudo` heredocs, **`pkill -9` jwm**, stuck **`import`/`scrot`/`ffmpeg x11grab`**, **`ps4-tray-order-lock once`** without clearing busy locks, and repeated heals while **load ~30**. **SSH on 10.0.1.7 stopped answering** — console wedged; user had to recover manually.
+
+**That was agent recklessness, not “the box healing itself.”** Admit it; don’t blame the scripts alone.
+
+Also obey: `ps4-never-freeze-linux.mdc`, `ps4-never-reboot-without-allow.mdc`, `ps4-net-failsafe.mdc`, `ps4-ui-screenshot-validate.mdc` (screenshot is **not** permission to thrash X under load).
+
+## Default (no explicit user allow that turn)
+
+| Allowed | Forbidden |
+|---------|-----------|
+| **One** SSH probe: `uptime`, `pgrep`, single line, **`ConnectTimeout` ≤ 10s** | Parallel / stacked SSH heals “while waiting” |
+| Poll FTP / report status | `pkill` jwm / Xorg / pcmanfm / mass `kill -9` |
+| **File-only** edits in repo + sync when user asked deploy | Live `desktop-launch`, `desktop-ensure`, `jwm -restart`, ghost-jwm kills |
+| Say what you see and ask how to proceed | `import`, `scrot`, ffmpeg grab when load high or SSH already slow |
+| | `tray-order-lock once` loops while lock busy; `fuser`/`order-lock` dogpiles |
+| | “Try harder” — more of the same after SSH timeout |
+
+**Live aggressive desktop heal** (kill WM, recycle pcmanfm, clear locks, multi-step sudo heal) requires the user to **explicitly allow live fix / heal on console that message** — reporting “wallpaper only” or “check SSH” is **not** permission.
+
+## If user allows live heal
+
+1. **One terminal, one session** — finish or abort before another live op.
+2. **Check load first** — if `loadavg` 1m **> 8**, stop and say so; do not pile heals.
+3. **Timeouts on everything** — `timeout` on order-lock, ensure, once; no unbounded `scrot`/`import`/ffmpeg.
+4. **One failure mode** — icons **or** tray **or** jwm; not all three in one heredoc.
+5. **Stop after one SSH failure** — do not spawn 5 retries; switch to **repo fix + sync for next boot**.
+6. After any step: **SSH still answers in &lt;10s** — if not, **stop** and tell the user.
+
+## Required wording when wrong
+
+When live ops likely caused wedge: **say plainly the agent was too aggressive** — don’t hide behind “heal may still be running.”
+
+## Repo-side work
+
+Hardening scripts/timers in git is **always OK** without live heal. Deploy via sync / next boot unless user allows live install that turn.

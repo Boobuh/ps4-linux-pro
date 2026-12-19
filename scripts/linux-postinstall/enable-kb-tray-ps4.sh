@@ -113,24 +113,38 @@ if "PS4-KB-BEGIN" not in t and "</Tray>" in t:
 # Language switcher (ps4-kb-tray) is the ONLY Dock StatusIcon and MUST be prebooted
 # in <StartupCommand> (matches golden jwmrc-default.xml and ps4-tray-jwmrc-sot.py).
 t = re.sub(r"^[ \t]*/usr/local/bin/ps4-kb-tray(?:-applet\.py)?[ \t]*&amp;[ \t]*\n", "", t, flags=re.M)
-if "<StartupCommand>" in t and "/usr/local/bin/ps4-kb-tray &amp;" not in t:
-    t = t.replace(
-        "</StartupCommand>",
-        "           /usr/local/bin/ps4-kb-tray &amp;\n    </StartupCommand>",
-        1,
-    )
 if "ps4-kb-layout.sh apply-default" not in t and "<StartupCommand>" in t:
     t = t.replace(
         "</StartupCommand>",
         "       /usr/local/bin/ps4-kb-layout.sh apply-default &amp;\n    </StartupCommand>",
         1,
     )
-if "ps4-tray-order-lock.sh" not in t and "<StartupCommand>" in t:
-    t = t.replace(
-        "</StartupCommand>",
-        "       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;\n    </StartupCommand>",
-        1,
-    )
+if "<StartupCommand>" in t and "/usr/local/bin/ps4-kb-tray &amp;" not in t:
+    if "ps4-kb-layout.sh apply-default" in t:
+        t = t.replace(
+            "ps4-kb-layout.sh apply-default &amp;",
+            "ps4-kb-layout.sh apply-default &amp;\n           /usr/local/bin/ps4-kb-tray &amp;",
+            1,
+        )
+    else:
+        t = t.replace(
+            "</StartupCommand>",
+            "           /usr/local/bin/ps4-kb-tray &amp;\n    </StartupCommand>",
+            1,
+        )
+if "ps4-tray-order-lock.sh once" not in t and "<StartupCommand>" in t:
+    if "/usr/local/bin/ps4-kb-tray &amp;" in t:
+        t = t.replace(
+            "/usr/local/bin/ps4-kb-tray &amp;",
+            "/usr/local/bin/ps4-kb-tray &amp;\n       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;",
+            1,
+        )
+    else:
+        t = t.replace(
+            "</StartupCommand>",
+            "       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;\n    </StartupCommand>",
+            1,
+        )
 if "PS4-KB-MENU-BEGIN" not in t and "</JWM>" in t:
     t = t.replace(
         "</JWM>",

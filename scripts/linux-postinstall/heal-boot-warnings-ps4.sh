@@ -206,6 +206,20 @@ fix_logger_sot_from_data() {
   fi
 }
 
+_ps4_heal_wants_logs_hdmi() {
+  grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && return 0
+  grep -q 'ps4_bootdisp=logs' /run/ps4-cmdline 2>/dev/null && return 0
+  local bd
+  for f in /run/ps4-boot-display /ps4hdd/system/boot/ps4-boot-display.txt /data/linux/boot/ps4-boot-display.txt; do
+    [[ -f "$f" ]] || continue
+    bd=$(tr -d ' \n\r\t' <"$f" 2>/dev/null | tr 'A-Z' 'a-z')
+    case "$bd" in
+      logs | log | verbose | console | text) return 0 ;;
+    esac
+  done
+  return 1
+}
+
 fix_systemd_logger_only_conf() {
   # Kill raw PID1 "configuration file" / multi-user status on HDMI (LOGGER-ONLY).
   echo "-- systemd Manager ShowStatus=no / LogTarget=journal"
@@ -258,9 +272,11 @@ GEN
   if command -v auditctl >/dev/null 2>&1; then
     auditctl -e 0 >/dev/null 2>&1 || true
   fi
-  # Ultra-early quiet + continue-logs (next Boot) — closes /sbin/init cliff
-  echo "-- ps4-printk-quiet + hush-early (LOGGER-ONLY cliff)"
-  cat >/etc/systemd/system/ps4-printk-quiet.service <<'PQ'
+  mkdir -p /etc/systemd/system/sysinit.target.wants
+  if _ps4_heal_wants_logs_hdmi; then
+    # Ultra-early quiet + continue-logs (next Boot) — closes /sbin/init cliff
+    echo "-- ps4-printk-quiet + hush-early (LOGGER-ONLY cliff)"
+    cat >/etc/systemd/system/ps4-printk-quiet.service <<'PQ'
 [Unit]
 Description=PS4 printk quiet before sysinit (LOGGER-ONLY)
 DefaultDependencies=no
@@ -272,7 +288,7 @@ RemainAfterExit=yes
 [Install]
 WantedBy=sysinit.target
 PQ
-  cat >/etc/systemd/system/ps4-hush-console-early.service <<'HUE'
+    cat >/etc/systemd/system/ps4-hush-console-early.service <<'HUE'
 [Unit]
 Description=PS4 unified logger continue after local-fs
 DefaultDependencies=no
@@ -285,16 +301,61 @@ RemainAfterExit=yes
 [Install]
 WantedBy=sysinit.target
 HUE
-  # Drop sudo from hush (PAM audit spam on HDMI)
-  if [[ -f /etc/systemd/system/ps4-hush-console.service ]]; then
-    sed -i 's|^ExecStart=/usr/bin/sudo -n /usr/local/sbin/ps4-hush-console.sh logs|ExecStart=/usr/local/sbin/ps4-hush-console.sh logs|' \
+    cat >/etc/systemd/system/ps4-hush-console.service <<'HU'
+[Unit]
+Description=PS4 console mode (logs=unified quiet; anim=unbind)
+DefaultDependencies=no
+After=local-fs.target ps4-ensure-ttys.service ps4-hush-console-early.service
+Before=getty@tty1.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ps4-hush-console.sh logs
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+HU
+    ln -sf ../ps4-printk-quiet.service /etc/systemd/system/sysinit.target.wants/ps4-printk-quiet.service
+    ln -sf ../ps4-hush-console-early.service /etc/systemd/system/sysinit.target.wants/ps4-hush-console-early.service
+    chmod 644 /etc/systemd/system/ps4-printk-quiet.service \
+      /etc/systemd/system/ps4-hush-console-early.service \
+      /etc/systemd/system/ps4-hush-console.service 2>/dev/null || true
+  else
+    echo "-- ps4-printk-quiet + hush anim (no HDMI boot logs until desktop cover)"
+    cat >/etc/systemd/system/ps4-printk-quiet.service <<'PQ'
+[Unit]
+Description=PS4 printk quiet (Boot animation)
+DefaultDependencies=no
+Before=sysinit.target systemd-sysctl.service systemd-journald.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'printf "0 0 0 0" >/proc/sys/kernel/printk 2>/dev/null; dmesg -n 0 2>/dev/null; command -v auditctl >/dev/null 2>&1 && auditctl -e 0 >/dev/null 2>&1; touch /run/ps4-anim-product-active /run/ps4-printk-quieted 2>/dev/null; rm -f /run/ps4-console-live /run/ps4-logger-only 2>/dev/null; true'
+RemainAfterExit=yes
+[Install]
+WantedBy=sysinit.target
+PQ
+    rm -f /etc/systemd/system/sysinit.target.wants/ps4-hush-console-early.service 2>/dev/null || true
+    ln -sf /dev/null /etc/systemd/system/ps4-hush-console-early.service 2>/dev/null || true
+    cat >/etc/systemd/system/ps4-hush-console.service <<'HU'
+[Unit]
+Description=PS4 console hush (Boot animation — vtcon off)
+DefaultDependencies=no
+After=local-fs.target ps4-printk-quiet.service ps4-ensure-ttys.service
+Before=getty@tty1.service ps4-desktop-prep.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ps4-hush-console.sh anim
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+HU
+    ln -sf ../ps4-printk-quiet.service /etc/systemd/system/sysinit.target.wants/ps4-printk-quiet.service
+    chmod 644 /etc/systemd/system/ps4-printk-quiet.service \
       /etc/systemd/system/ps4-hush-console.service 2>/dev/null || true
   fi
-  mkdir -p /etc/systemd/system/sysinit.target.wants
-  ln -sf ../ps4-printk-quiet.service /etc/systemd/system/sysinit.target.wants/ps4-printk-quiet.service
-  ln -sf ../ps4-hush-console-early.service /etc/systemd/system/sysinit.target.wants/ps4-hush-console-early.service
-  chmod 644 /etc/systemd/system/ps4-printk-quiet.service \
-    /etc/systemd/system/ps4-hush-console-early.service 2>/dev/null || true
+  if [[ -f /etc/systemd/system/ps4-hush-console.service ]]; then
+    sed -i 's|^ExecStart=/usr/bin/sudo -n /usr/local/sbin/ps4-hush-console.sh |ExecStart=/usr/local/sbin/ps4-hush-console.sh |' \
+      /etc/systemd/system/ps4-hush-console.service 2>/dev/null || true
+  fi
   # Stamp next-boot cmdline hint for launcher/sync (also patched into bootargs.txt)
   for _ba in /ps4hdd/system/boot/bootargs.txt /data/linux/boot/bootargs.txt; do
     [[ -f "$_ba" ]] || continue

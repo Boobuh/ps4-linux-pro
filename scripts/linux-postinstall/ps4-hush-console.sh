@@ -8,6 +8,11 @@
 #   lines scrolled away before "ps4-linux:" — geom + dmesg replay in logs mode.
 umask 000
 
+for _p in /bin/ps4-boot-paths.sh /usr/local/lib/ps4-boot-paths.sh /ps4hdd/system/boot/ps4-boot-paths.sh; do
+	[ -f "$_p" ] && . "$_p" 2>/dev/null && break
+done
+unset _p
+
 MODE=anim
 # /run first — works after eumount /proc and after switch_root (mirrored into /newroot/run)
 [ -f /run/ps4-console-live ] && MODE=logs
@@ -19,7 +24,12 @@ grep -q 'ps4_bootdisp=logs' /run/ps4-cmdline 2>/dev/null && MODE=logs
 	grep -qiE '^(logs|log|verbose|console|text)$' /ps4hdd/system/boot/ps4-boot-display.txt 2>/dev/null && MODE=logs
 [ -f /data/linux/boot/ps4-boot-display.txt ] && \
 	grep -qiE '^(logs|log|verbose|console|text)$' /data/linux/boot/ps4-boot-display.txt 2>/dev/null && MODE=logs
-[ -f /ps4hdd/system/boot/ps4-no-boot-anim ] || [ -f /data/linux/boot/ps4-no-boot-anim ] && MODE=logs
+# ps4-no-boot-anim = "fb splash stopped" (desktop handoff), NOT Boot logs product.
+[ -f /run/ps4-anim-product-active ] && MODE=anim
+# Anim product wins over stale console-live / logger-only (heal, old handoff).
+if command -v ps4_boot_is_anim >/dev/null 2>&1 && ps4_boot_is_anim; then
+	MODE=anim
+fi
 
 # Explicit argv wins when provided.
 #   printk|quiet = printk-only hush (NO vtcon unbind — safe before first paint)

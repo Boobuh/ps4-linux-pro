@@ -236,6 +236,7 @@ func ps4SanitizeInitSplashOrder(_ initText: String) -> String {
             "# NEVER blind mkdir — exist check first (HDMI File exists)",
             "for _d in /run /tmp /etc/ps4-splash /dev; do [ -e \"$_d\" ] || mkdir -p \"$_d\" >/dev/null 2>&1 || true; done",
             "PS4_BOOT_PATHS_SOURCED=1; [ -f /bin/ps4-boot-paths.sh ] && . /bin/ps4-boot-paths.sh && ps4_ensure_display_tree 2>/dev/null || true",
+            "command -v ps4_splash_clear_for_new_boot >/dev/null 2>&1 && ps4_splash_clear_for_new_boot || true",
             "rm -f /run/ps4-splash-frozen /run/ps4-splash-closed /run/ps4-splash-closed-armed /run/ps4-splash-stop /ps4hdd/system/boot/ps4-splash-handoff.txt /ps4hdd/system/boot/ps4-splash-closed /data/linux/boot/ps4-splash-handoff.txt /data/linux/boot/ps4-splash-closed 2>/dev/null || true",
             "rm -f /run/ps4-boot-watchdog-cancel 2>/dev/null || true",
             "[ -x /bin/ps4-boot-watchdog.sh ] && { PS4_WATCHDOG_EARLY=1 PS4_WATCHDOG_SEC=120 /bin/ps4-boot-watchdog.sh >/dev/null 2>&1 & echo $! >/run/ps4-boot-watchdog-early.pid; }",
@@ -809,8 +810,9 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
         return nil
     }
     for splashName in [
-        "ps4-boot-paths.sh", "ps4-boot-display.sh", "ps4-boot-log.sh", "ps4-init-splash.sh", "ps4-fbstatus.sh", "ps4-hush-console.sh",
-        "ps4-orbis-reboot.sh", "ps4-boot-watchdog.sh", "ps4-boot-watchdog-arch.sh",
+        "ps4-boot-paths.sh", "ps4-boot-display.sh", "ps4-boot-log.sh", "ps4-init-splash.sh", "ps4-fbstatus.sh", "ps4-hush-console.sh", "ps4-anim-hdmi-guard.sh",
+        "ps4-orbis-reboot.sh", "ps4-shutdown-with-splash.sh", "ps4-install-power-binaries.sh",
+        "ps4-boot-watchdog.sh", "ps4-boot-watchdog-arch.sh",
         // NEVER bundle ps4-initramfs-ssh.sh — no SSH during boot
         "ps4-desktop-start.sh", "ps4-desktop-pre.sh", "ps4-desktop-launch.sh",
         "ps4-fix-permissions.sh", "ps4-fix-xorg-wrap-devnull.sh", "ps4-xorg-log-prep.sh",
@@ -874,6 +876,11 @@ func buildAutoInitramfs(cfg: Config) throws -> URL {
         && !e2fsckBody.contains("ps4_bootdisp=logs")
     {
         throw SyncError.message("e2fsck-arch still has unconditional printk 0 without logs guard")
+    }
+    if !e2fsckBody.contains("ps4_e2fsck_reexec_newest")
+        || !e2fsckBody.contains("e2fsck_splash()")
+    {
+        throw SyncError.message("e2fsck-arch must re-exec newest SoT and define e2fsck_splash early")
     }
     print("Initramfs: verified UFS-safe + logs-aware ps4-e2fsck-arch.sh (\(e2fsckBody.count) chars)")
     // Alpine musl e2fsck — required so Arch.img directory corruption never paints HDMI again.
@@ -1587,6 +1594,11 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
         "break-xorg-bootloop-ps4.sh",
         "ps4-xorg-log-prep.sh",
         "ps4-boot-splash.sh",
+        "ps4-anim-hdmi-guard.sh",
+        "ps4-kb-tray-boot-prep.sh",
+        "ps4-kb-tray-render-glyphs.py",
+        "ps4-desktop-boot-sound.sh",
+        "enable-desktop-boot-sound-ps4.sh",
         "ubuntu-baikal-firstboot-ps4.sh",
         "ps4-linux-slot.sh",
         "enable-ntp-timezone-ps4.sh",
@@ -1599,6 +1611,12 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
         try ftpUpload(local: splashGif, remotePath: "\(user)/ps4-arch-boot-splash.gif", host: cfg.host, port: cfg.port)
         try ftpUpload(local: splashGif, remotePath: "\(data)/ps4-arch-boot-splash.gif", host: cfg.host, port: cfg.port)
         print("Uploaded compact splash GIF (HDD source; boot paints baked fbraw)")
+    }
+    let bootSound = repoRoot.appendingPathComponent("assets/sounds/ps4-desktop-boot.mp3")
+    if FileManager.default.fileExists(atPath: bootSound.path) {
+        try ftpUpload(local: bootSound, remotePath: "\(user)/ps4-desktop-boot.mp3", host: cfg.host, port: cfg.port)
+        try ftpUpload(local: bootSound, remotePath: "\(data)/ps4-desktop-boot.mp3", host: cfg.host, port: cfg.port)
+        print("Uploaded desktop boot sound MP3")
     }
     for name in healNames {
         let local = scripts.appendingPathComponent(name)
@@ -1613,7 +1631,9 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
         try ftpUpload(local: bootOpt, remotePath: "\(data)/ps4-boot-opt.sh", host: cfg.host, port: cfg.port)
     }
 
-    try assertBootSlotsMirrored(host: cfg.host, port: cfg.port, initramfs: initramfs, bzImage: bz)
+    try assertBootSlotsMirrored(
+        host: cfg.host, port: cfg.port, initramfs: initramfs,
+        bzImage: resolveActiveBzImageURL(cfg: cfg))
     // Bootargs text must match on both slots (size alone is not enough).
     let baData = (try? ftpDownloadText(path: "\(data)/bootargs.txt", host: cfg.host, port: cfg.port)) ?? ""
     let baUser = (try? ftpDownloadText(path: "\(user)/bootargs.txt", host: cfg.host, port: cfg.port)) ?? ""
@@ -1624,6 +1644,18 @@ func mirrorBootSlots(cfg: Config, initramfs: URL, arch: URL, installGBFile: URL)
     }
     try assertBaikalHdmiBootargs(baData, label: "ftp-verify-data")
     try assertBaikalHdmiBootargs(baUser, label: "ftp-verify-user")
+}
+
+/// Active `bzImage` on FTP follows ps4-kernel-id (newest neocine pick), not always assets/bzImage bytes.
+func resolveActiveBzImageURL(cfg: Config) -> URL {
+    let kidPath = cfg.assetRoot.appendingPathComponent("ps4-kernel-id.txt")
+    let kernId = ((try? String(contentsOf: kidPath, encoding: .utf8)) ?? "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    let named = cfg.assetRoot.appendingPathComponent("bzImage-\(kernId)")
+    if !kernId.isEmpty, FileManager.default.fileExists(atPath: named.path) {
+        return named
+    }
+    return cfg.assetRoot.appendingPathComponent("bzImage")
 }
 
 func assertBootSlotsMirrored(host: String, port: Int, initramfs: URL, bzImage: URL) throws {
@@ -1926,7 +1958,9 @@ do {
               FileManager.default.fileExists(atPath: bz.path) else {
             throw SyncError.message("Missing local initramfs.cpio.gz or bzImage — run prepare first")
         }
-        try assertBootSlotsMirrored(host: cfg.host, port: cfg.port, initramfs: initramfs, bzImage: bz)
+        try assertBootSlotsMirrored(
+        host: cfg.host, port: cfg.port, initramfs: initramfs,
+        bzImage: resolveActiveBzImageURL(cfg: cfg))
     default:
         print(
             """

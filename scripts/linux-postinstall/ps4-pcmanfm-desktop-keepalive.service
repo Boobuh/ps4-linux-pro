@@ -1,0 +1,14 @@
+[Unit]
+Description=PS4 pcmanfm --desktop keep-alive (icons/wallpaper/RMB + mapped window)
+After=ps4-desktop-prep.service
+ConditionPathExists=/usr/local/sbin/ps4-pcmanfm-desktop-keepalive.sh
+
+[Service]
+Type=oneshot
+KillMode=process
+ExecStart=/usr/local/sbin/ps4-pcmanfm-desktop-keepalive.sh psxita
+Nice=5
+ProtectSystem=false
+
+[Install]
+WantedBy=multi-user.target

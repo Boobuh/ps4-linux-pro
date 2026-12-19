@@ -197,11 +197,20 @@ grep -q "ps4_bootdisp=logs" "$TMP/bin/ps4-init-splash.sh" 2>/dev/null || {
   fail=1
 }
 # resolve: last cmdline assign in resolve_mode must prefer logs over anim
-_res_tail=$(sed -n '/^resolve_mode()/,/^}/p' "$TMP/bin/ps4-boot-display.sh" 2>/dev/null | grep 'ps4_bootdisp=' | tail -1)
-echo "$_res_tail" | grep -q 'bootdisp=logs' || {
-  echo "FAIL: boot-display resolve_mode must end with logs-wins (got: $_res_tail)"
+if [[ -f "$TMP/bin/ps4-boot-display.sh" ]]; then
+  _res_tail=$(sed -n '/resolve_mode()/,/^}/p' "$TMP/bin/ps4-boot-display.sh" 2>/dev/null | grep 'ps4_bootdisp=' | tail -1 || true)
+  if grep -q 'ps4_boot_resolve_mode' "$TMP/bin/ps4-boot-display.sh" 2>/dev/null; then
+    echo "OK boot-display delegates resolve to ps4_boot_resolve_mode"
+  elif [[ -n "$_res_tail" ]] && echo "$_res_tail" | grep -q 'bootdisp=logs'; then
+    echo "OK boot-display resolve_mode logs-wins"
+  else
+    echo "FAIL: boot-display missing logs-wins resolve (got: ${_res_tail:-<empty>})"
+    fail=1
+  fi
+else
+  echo "FAIL: missing bin/ps4-boot-display.sh in initramfs"
   fail=1
-}
+fi
 # Packed e2fsck must be UFS-safe grow (not Dec-16 stub / sparse-extend).
 # Comments / NEVER-AGAIN strings that mention sparse-extend are required docs — OK.
 if [ -f "$TMP/bin/ps4-e2fsck-arch.sh" ]; then

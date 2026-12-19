@@ -13,4 +13,4 @@ Profiles=profile-align-snap;
 
 [X-Action-Profile profile-align-snap]
 Name=Align to grid
-Exec=/usr/local/sbin/ps4-desktop-icon-snap.sh once
+Exec=/usr/local/sbin/ps4-desktop-icon-snap.sh align-grid

@@ -107,6 +107,12 @@ If initramfs reaches `switch_root` and HDMI dies after:
 3. `Xorg=y jwm=n` → rescue_wm / fix .xinitrc — not more ACPI flags.
 4. Dual bootargs diverged? Re-sync; install matching PKG.
 
+## Agent live SSH (2026-12-19)
+
+Stacked SSH heals, `pkill` jwm/X/pcmanfm, and screenshot grabs under high load **wedged the console** (SSH dead, load ~30). That was **agent recklessness**.
+
+Rule: **`.cursor/rules/ps4-agent-live-heal-discipline.mdc`** — default observe / file-only; aggressive live desktop heal **only if the user explicitly allows that turn**.
+
 ## Lint gates (must stay green)
 
 - `check-boot-order.sh`

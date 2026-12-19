@@ -72,12 +72,32 @@ t = re.sub(
     "       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;",
     t,
 )
-if "ps4-tray-order-lock.sh once" not in t and "<StartupCommand>" in t:
-    line = "       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;"
-    t = t.replace("</StartupCommand>", line + "\n    </StartupCommand>", 1)
-# Keep golden language switcher prebooted in <StartupCommand> (only Dock StatusIcon)
 if "/usr/local/bin/ps4-kb-tray &amp;" not in t and "<StartupCommand>" in t:
-    t = t.replace("</StartupCommand>", "           /usr/local/bin/ps4-kb-tray &amp;\n    </StartupCommand>", 1)
+    if "ps4-kb-layout.sh apply-default" in t:
+        t = t.replace(
+            "ps4-kb-layout.sh apply-default &amp;",
+            "ps4-kb-layout.sh apply-default &amp;\n           /usr/local/bin/ps4-kb-tray &amp;",
+            1,
+        )
+    else:
+        t = t.replace(
+            "</StartupCommand>",
+            "           /usr/local/bin/ps4-kb-tray &amp;\n    </StartupCommand>",
+            1,
+        )
+if "ps4-tray-order-lock.sh once" not in t and "<StartupCommand>" in t:
+    if "/usr/local/bin/ps4-kb-tray &amp;" in t:
+        t = t.replace(
+            "/usr/local/bin/ps4-kb-tray &amp;",
+            "/usr/local/bin/ps4-kb-tray &amp;\n       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;",
+            1,
+        )
+    else:
+        t = t.replace(
+            "</StartupCommand>",
+            "       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;\n    </StartupCommand>",
+            1,
+        )
 p.write_text(t, encoding="utf-8")
 print("patched", p)
 PY

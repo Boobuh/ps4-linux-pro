@@ -142,10 +142,22 @@ sync 2>/dev/null || true
 
 case "$ACTION" in
 reboot)
-  systemctl reboot || reboot || true
+  for _rb in /tmp/ps4-orbis-reboot.sh /usr/local/sbin/ps4-orbis-reboot.sh \
+    /ps4hdd/system/boot/ps4-orbis-reboot.sh /data/linux/boot/ps4-orbis-reboot.sh \
+    /bin/ps4-orbis-reboot.sh; do
+    [[ -x "$_rb" ]] || continue
+    bash "$_rb" && exit 0
+  done
+  systemctl reboot 2>/dev/null || reboot -f 2>/dev/null || true
   ;;
 poweroff)
-  systemctl poweroff || poweroff || true
+  # PS4: avoid bare halt that strands "System halted" — prefer Orbis return.
+  for _rb in /tmp/ps4-orbis-reboot.sh /usr/local/sbin/ps4-orbis-reboot.sh \
+    /ps4hdd/system/boot/ps4-orbis-reboot.sh; do
+    [[ -x "$_rb" ]] || continue
+    bash "$_rb" && exit 0
+  done
+  systemctl poweroff 2>/dev/null || poweroff 2>/dev/null || true
   ;;
 esac
 

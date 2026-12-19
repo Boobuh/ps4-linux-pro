@@ -47,11 +47,14 @@ if [[ ! -c /dev/null ]]; then
 else
   chmod 666 /dev/null 2>/dev/null || true
 fi
-# Unified boot SoT — do not truncate; aliases join legacy filenames
-if [[ -x /bin/ps4-boot-paths.sh ]] || [[ -f /usr/local/lib/ps4-boot-paths.sh ]]; then
-  # shellcheck disable=SC1091
-  . /bin/ps4-boot-paths.sh 2>/dev/null || . /usr/local/lib/ps4-boot-paths.sh 2>/dev/null || true
-fi
+# Unified boot SoT — prefer FTP /data over stale HDD copies (NEVER-AGAIN 2026-12-19).
+for _bp in /data/linux/boot/ps4-boot-paths.sh /usr/local/lib/ps4-boot-paths.sh \
+  /bin/ps4-boot-paths.sh "$HDD/ps4-boot-paths.sh"; do
+  [[ -f "$_bp" ]] || continue
+  # shellcheck disable=SC1090
+  . "$_bp" 2>/dev/null && break
+done
+unset _bp
 command -v ps4_boot_log_aliases >/dev/null 2>&1 && ps4_boot_log_aliases 2>/dev/null || true
 # SoT: ps4-boot.log via ps4_boot_log / ps4-boot-log.sh (LOGGER-ONLY — no direct >>)
 command -v ps4_boot_log_ensure >/dev/null 2>&1 && ps4_boot_log_ensure 2>/dev/null || true
@@ -74,6 +77,39 @@ else
   }
 fi
 step "begin $(date -Is 2>/dev/null || date)"
+
+# Getty one-shot before first autologin can thrash recovery issue + startx (NEVER-AGAIN 2026-12-18).
+_ps4_ensure_tty1_getty_once() {
+  [ -e /etc/systemd/system/getty@tty1.service.d ] || mkdir -p /etc/systemd/system/getty@tty1.service.d 2>/dev/null
+  [ -d /etc/systemd/system/getty@tty1.service.d ] || return 0
+  local ag=/sbin/agetty
+  [ -x /usr/bin/agetty ] && ag=/usr/bin/agetty
+  cat >/etc/systemd/system/getty@tty1.service.d/override.conf <<EOF
+[Service]
+ExecStart=
+ExecStart=-$ag --autologin psxita --noclear %I \$TERM
+Type=idle
+Restart=no
+RestartSec=2
+TTYVTDisallocate=no
+EOF
+  systemctl daemon-reload 2>/dev/null || true
+}
+_ps4_ensure_tty1_getty_once
+
+# Power/reboot helpers on tmpfs + HDD first (EIO-safe; works from tty2 any time).
+step "install power binaries (orbis-reboot + shutdown) → /tmp"
+for _pb in \
+  "$HDD/ps4-install-power-binaries.sh" \
+  /usr/local/sbin/ps4-install-power-binaries.sh \
+  "$(dirname "$0")/ps4-install-power-binaries.sh" \
+  /home/psxita/dev/ps4-linux-pro/scripts/linux-postinstall/ps4-install-power-binaries.sh
+do
+  [ -x "$_pb" ] || continue
+  "$_pb" >/dev/null 2>&1 || true
+  break
+done
+unset _pb
 
 # Fail-open background page-cache prefetch (POSIX_FADV_WILLNEED) for Xorg/jwm/pcmanfm.
 # Never blocks boot, never writes to disk, exits 0 silently if anything is missing.
@@ -119,7 +155,12 @@ for _hf in \
   ps4-ui-boot-heal.sh \
   ps4-boot-failsafe.sh ps4-desktop-ensure.sh \
   ps4-desktop-launch.sh ps4-x-input-watchdog.sh \
-  ps4-kb-tray-keepalive.sh ps4-kb-tray-keepalive.service ps4-kb-tray-keepalive.timer
+  ps4-orbis-reboot.sh ps4-shutdown-with-splash.sh ps4-install-power-binaries.sh \
+  ps4-boot-log.sh ps4-boot-splash.sh ps4-anim-hdmi-guard.sh ps4-hush-console.sh \
+  ps4-kb-tray-boot-prep.sh ps4-kb-tray-render-glyphs.py ps4-tray-jwmrc-sot.py \
+  ps4-kb-tray-keepalive.sh ps4-kb-tray-keepalive.service ps4-kb-tray-keepalive.timer \
+  ps4-pcmanfm-desktop-keepalive.sh ps4-pcmanfm-desktop-keepalive.service ps4-pcmanfm-desktop-keepalive.timer \
+  ps4-desktop-icons-failsafe.sh
 do
   # Prefer the newer readable copy. /ps4hdd can return EIO on new dirents
   # while /data/linux/boot still accepts the upload (2026-12-18).
@@ -213,60 +254,25 @@ done
 unset _g
 step "unmasked getty@tty1/2/3 (never leave masked)"
 
-_sysw_if_diff() {
-  local p=$1 val=$2 cur=""
-  [[ -e "$p" ]] || return 0
-  cur=$(cat "$p" 2>/dev/null || true)
-  [[ "$cur" == "$val" ]] && return 0
-  printf '%s' "$val" >"$p" 2>/dev/null || true
-}
-
-reclaim_fbcon() {
-  # Bind real amdgpu fbcon only — never dummy (dummy-bound = black HDMI)
-  # Keep RAW printk quiet — unified logger owns HDMI style through Arch
-  printf '1 4 1 7' >/proc/sys/kernel/printk 2>/dev/null || true
-  dmesg -n 1 2>/dev/null || true
-  # NEVER-AGAIN 2026-12-18: rebinding vtcon after continue-logs blacks HDMI
-  # (flash right after "Arch root — unified logger continues"). Skip when
-  # logger already owns the glass — only reinforce quiet + unblank if needed.
-  if [[ -f /run/ps4-arch-blog-hello || -f /run/ps4-printk-quieted ]]; then
-    _sysw_if_diff /sys/class/graphics/fb0/blank 0
-    return 0
+# HDMI: two products via ps4-boot-display (file logs always via ps4_boot_log below).
+_BDISP=
+for _d in /usr/local/sbin/ps4-boot-display.sh /data/linux/boot/ps4-boot-display.sh \
+  "$HDD/ps4-boot-display.sh" /bin/ps4-boot-display.sh; do
+  [[ -x "$_d" ]] && _BDISP=$_d && break
+done
+if [[ -n "$_BDISP" ]]; then
+  _bd_mode=$("$_BDISP" resolve 2>/dev/null || echo animation)
+  if [[ "$_bd_mode" = logs ]]; then
+    "$_BDISP" arch-pre-logs >/dev/null 2>&1 || true
+    step "logs product — reclaimed fbcon (ps4-boot-display)"
+  else
+    "$_BDISP" arch-pre-anim >/dev/null 2>&1 || true
+    step "anim boot — keep fb splash until X startup cover"
   fi
-  for v in /sys/class/vtconsole/vtcon*; do
-    [ -e "$v/name" ] || continue
-    case "$(cat "$v/name" 2>/dev/null)" in
-      *dummy*) _sysw_if_diff "$v/bind" 0 ;;
-      *'frame buffer'*) _sysw_if_diff "$v/bind" 1 ;;
-    esac
-  done
-  _sysw_if_diff /sys/class/graphics/fb0/blank 0
-}
-
-# Logs mode: reclaim HDMI text early + keep LOGGER-ONLY until X/splash
-if grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null \
-	|| [[ -f /run/ps4-logger-only ]] \
-	|| [[ -f /ps4hdd/system/boot/ps4-no-boot-anim ]] \
-	|| grep -qiE '^(logs|log)$' /ps4hdd/system/boot/ps4-boot-display.txt 2>/dev/null; then
-  reclaim_fbcon
-  step "reclaimed fbcon (logs mode, no dummy)"
-  if [[ -x /usr/local/sbin/ps4-boot-log.sh ]]; then
-    /usr/local/sbin/ps4-boot-log.sh continue-logs >/dev/null 2>&1 || true
-    PS4_BLOG_STAGE=desktop /usr/local/sbin/ps4-boot-log.sh info "desktop-pre: preparing X11 & desktop" >/dev/null 2>&1 || true
-  elif [[ -x /ps4hdd/system/boot/ps4-boot-log.sh ]]; then
-    /ps4hdd/system/boot/ps4-boot-log.sh continue-logs >/dev/null 2>&1 || true
-    PS4_BLOG_STAGE=desktop /ps4hdd/system/boot/ps4-boot-log.sh info "desktop-pre: preparing X11 & desktop" >/dev/null 2>&1 || true
-  fi
+else
+  step "WARN ps4-boot-display missing — HDMI product not applied"
 fi
-
-# Kill splash hard — file-level first (avoid serial systemctl timeouts)
-touch /run/ps4-splash-stop /run/ps4-splash-closed 2>/dev/null || true
-: >/ps4hdd/system/boot/ps4-no-boot-anim 2>/dev/null || true
-ln -sf /dev/null /etc/systemd/system/ps4-boot-splash.service 2>/dev/null || true
-rm -f /etc/systemd/system/multi-user.target.wants/ps4-boot-splash.service 2>/dev/null || true
-[ -x /usr/local/sbin/ps4-boot-splash.sh ] && /usr/local/sbin/ps4-boot-splash.sh stop >/dev/null 2>&1 || true
-# PID-only kill — never pkill -f (matches this script)
-for p in $(pidof ps4-boot-splash 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
+unset _BDISP _bd_mode _d
 
 # Mask broken/dangerous units (symlink to /dev/null — no systemctl wait)
 ln -sf /dev/null /etc/systemd/system/ps4-desktop.service 2>/dev/null || true
@@ -301,7 +307,7 @@ else
   fi
   _perms_cur=$(_perms_fp 2>/dev/null || true)
   if [ -n "$_perms_cur" ]; then
-    mkdir -p /var/cache/ps4 2>/dev/null || true
+    [ -e /var/cache/ps4 ] || mkdir -p /var/cache/ps4 2>/dev/null || true
     printf '%s\n' "$_perms_cur" >"$_PERMS_STAMP" 2>/dev/null || true
   fi
 fi
@@ -342,8 +348,9 @@ for pf in /home/psxita/.bash_profile /home/psxita/.profile; do
 done
 unset _PROF_WANT
 
-reclaim_fbcon
-step "fbcon reclaim (frame buffer only)"
+# Product-specific vtcon/printk handled above via ps4-boot-display arch-pre-*.
+printf '0' >/sys/class/graphics/fb0/blank 2>/dev/null || true
+step "fb unblank (frame buffer only)"
 
 # Broken /etc/resolv.conf → ../run/systemd/resolve/stub-resolv.conf (file missing)
 # makes blueman NAP popup: "Failed to apply network settings" / dnsmasq.
@@ -388,6 +395,20 @@ elif [ -x "$HDD/ps4-tray-dock-forbid.sh" ]; then
 elif [ -x /usr/local/sbin/ps4-blueman-divert-tray.sh ]; then
   /usr/local/sbin/ps4-blueman-divert-tray.sh >/dev/null 2>&1 || true
 fi
+
+# Language switcher: prerender EN/UA + golden kb-tray + jwmrc startup order (pre-X).
+step "language tray boot-prep (prerender glyphs + golden preboot)"
+for _kp in \
+  /usr/local/sbin/ps4-kb-tray-boot-prep.sh \
+  "$HDD/ps4-kb-tray-boot-prep.sh" \
+  /data/linux/boot/ps4-kb-tray-boot-prep.sh \
+  "$(dirname "$0")/ps4-kb-tray-boot-prep.sh"
+do
+  [ -x "$_kp" ] || continue
+  timeout 25 "$_kp" >/dev/null 2>&1 || true
+  break
+done
+unset _kp
 
 # Fast UI heal (tray/Start/desktop helpers + jwmrc) — hard ≤10s via size cache
 step "ui boot heal ≤10s (tray/Start/desktop files)"
@@ -511,6 +532,26 @@ if pgrep -x Xorg >/dev/null 2>&1 && pgrep -x jwm >/dev/null 2>&1; then
   systemctl enable ps4-kb-tray-keepalive.timer 2>/dev/null || true
   systemctl start --no-block ps4-kb-tray-keepalive.timer 2>/dev/null || true
   systemctl start --no-block ps4-kb-tray-keepalive.service 2>/dev/null || true
+  for _kf in ps4-pcmanfm-desktop-keepalive.sh ps4-pcmanfm-desktop-keepalive.service ps4-pcmanfm-desktop-keepalive.timer; do
+  _kf_src=
+  for _d in "$HDD" /data/linux/boot; do
+    [ -f "$_d/$_kf" ] && [ -r "$_d/$_kf" ] && _kf_src="$_d/$_kf" && break
+  done
+  [ -n "$_kf_src" ] || continue
+    case "$_kf" in
+      *.sh)
+        cp -f "$_kf_src" /usr/local/sbin/"$_kf" 2>/dev/null || true
+        chmod 755 /usr/local/sbin/"$_kf" 2>/dev/null || true
+        ;;
+      *)
+        cp -f "$_kf_src" /etc/systemd/system/"$_kf" 2>/dev/null || true
+        ;;
+    esac
+  done
+  systemctl daemon-reload 2>/dev/null || true
+  systemctl enable ps4-pcmanfm-desktop-keepalive.timer 2>/dev/null || true
+  systemctl start --no-block ps4-pcmanfm-desktop-keepalive.timer 2>/dev/null || true
+  systemctl start --no-block ps4-pcmanfm-desktop-keepalive.service 2>/dev/null || true
   # NEVER-AGAIN: wedged X (xset dead) after GPU hang left KB/mouse dead
   if [ -f "$HDD/ps4-x-input-watchdog.sh" ]; then
     cp -f "$HDD/ps4-x-input-watchdog.sh" /usr/local/sbin/ps4-x-input-watchdog.sh 2>/dev/null || true

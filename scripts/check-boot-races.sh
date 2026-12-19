@@ -40,11 +40,12 @@ need "$BP" 'ps4_splash_is_closed' "start_animate must refuse after close/error"
 need "$SPL" 'ps4_splash_is_closed' "animate mode must refuse restart when closed"
 # Arch splash must support stop (desktop-start used to call missing 'stop')
 need "$REPO/scripts/linux-postinstall/ps4-boot-splash.sh" 'stop\\|stop-ok' "Arch splash must implement stop|stop-ok"
-need "$REPO/scripts/linux-postinstall/ps4-boot-splash.sh" 'pgrep -x Xorg' "Arch splash must self-exit when Xorg up"
+need "$REPO/scripts/linux-postinstall/ps4-boot-splash.sh" 'desktop-startup-splash-armed' "Arch splash must yield HDMI to X startup cover"
 # Desktop SoT: desktop-pre → desktop-launch (legacy desktop-start is a shim).
 DP="$REPO/scripts/linux-postinstall/ps4-desktop-pre.sh"
 DL="$REPO/scripts/linux-postinstall/ps4-desktop-launch.sh"
-need "$DP" 'ps4-splash-stop|ps4-splash-closed' "desktop-pre must stop splash before X takes fb0"
+need "$DP" 'ps4-boot-display.sh' "desktop-pre must branch HDMI via ps4-boot-display"
+need "$DP" 'arch-pre-anim' "desktop-pre must call arch-pre-anim for splash product"
 need "$DL" 'mate-session' "desktop-launch must support Mate when opted-in"
 need "$DL" 'ps4-boot.log' "desktop must persist logs to unified SoT (diagnose BOOTING stuck)"
 need "$DL" 'jwm' "desktop-launch must start jwm (default WM)"
@@ -57,7 +58,7 @@ if grep -n 'ps4-boot-splash.sh start' "$SNIP" | grep -v 'ExecStart=' | grep -v '
   fail=1
 fi
 need "$SNIP" 'NEVER restart splash here|ps4-boot-display.sh handoff' "heal/handoff must not revive splash after freeze"
-need "$REPO/scripts/linux-postinstall/ps4-boot-splash.sh" 'handoff' "Arch splash must skip animate after handoff"
+need "$REPO/scripts/linux-postinstall/ps4-boot-splash.sh" 'ps4_bootdisp=anim' "Arch splash must resume after initramfs handoff in anim mode"
 # Product split: snippet may call boot-display handoff → handoff_freeze inside
 need "$SNIP" 'ps4_splash_handoff_freeze|ps4-boot-display.sh handoff' "snippet must freeze splash BEFORE switch_root"
 need "$OVL/bin/ps4-boot-display.sh" 'starting Arch desktop' "anim handoff must freeze proven last status line"

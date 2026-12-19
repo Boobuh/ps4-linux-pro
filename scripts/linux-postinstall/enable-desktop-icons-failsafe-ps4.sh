@@ -27,11 +27,12 @@ Wants=graphical-session.target
 Type=simple
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=%h/.Xauthority
-ExecStart=/usr/local/sbin/ps4-desktop-icons-failsafe.sh once
-Restart=on-failure
-RestartSec=4
+ExecStart=/usr/local/sbin/ps4-desktop-icons-failsafe.sh watch
+Restart=always
+RestartSec=3
 StartLimitIntervalSec=120
-StartLimitBurst=10
+StartLimitBurst=30
+OOMScoreAdjust=-400
 
 [Install]
 WantedBy=default.target
@@ -77,5 +78,11 @@ runuser -u "$U" -- env DISPLAY=:0 ${AUTH:+XAUTHORITY="$AUTH"} HOME="$H" \
   DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/"$(id -u "$U")"/bus \
   nohup /usr/local/sbin/ps4-desktop-icons-failsafe.sh watch >/tmp/ps4-desktop-icons-failsafe-watch.log 2>&1 &
 
-echo "OK — desktop icons failsafe installed (once+watch); icons must stay mapped"
+if [[ -x "$SCRIPT_DIR/enable-pcmanfm-desktop-keepalive-ps4.sh" ]]; then
+  bash "$SCRIPT_DIR/enable-pcmanfm-desktop-keepalive-ps4.sh" || true
+elif [[ -x /usr/local/sbin/enable-pcmanfm-desktop-keepalive-ps4.sh ]]; then
+  /usr/local/sbin/enable-pcmanfm-desktop-keepalive-ps4.sh || true
+fi
+
+echo "OK — desktop icons failsafe installed (watch + keepalive timer); pcmanfm must stay mapped"
 exit 0

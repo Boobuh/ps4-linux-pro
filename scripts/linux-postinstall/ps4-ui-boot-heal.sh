@@ -176,6 +176,15 @@ bad = bh < 18 or bw < 24 or bright < 180 or aspect < 1.15 or aspect > 2.6
 raise SystemExit(0 if bad else 1)
 PY
   }
+  if command -v timeout >/dev/null 2>&1 && [[ -x /usr/local/sbin/ps4-kb-tray-boot-prep.sh ]]; then
+    for _lab in en ua; do
+      if lang_bad "$H/.icons/jwm/ps4-kb-tray-${_lab}.png"; then
+        log "glyphs bad — boot-prep prerender"
+        timeout 20 /usr/local/sbin/ps4-kb-tray-boot-prep.sh >/dev/null 2>&1 || true
+        break
+      fi
+    done
+  fi
   for lab in en ua; do
     live="$H/.icons/jwm/ps4-kb-tray-${lab}.png"
     if lang_bad "$live"; then

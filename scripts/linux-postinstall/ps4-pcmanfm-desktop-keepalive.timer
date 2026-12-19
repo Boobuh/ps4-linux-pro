@@ -1,0 +1,12 @@
+[Unit]
+Description=PS4 pcmanfm desktop keep-alive timer (wallpaper + shortcuts + RMB)
+After=ps4-desktop-prep.service
+
+[Timer]
+OnBootSec=20
+OnUnitInactiveSec=15
+AccuracySec=3
+Unit=ps4-pcmanfm-desktop-keepalive.service
+
+[Install]
+WantedBy=timers.target

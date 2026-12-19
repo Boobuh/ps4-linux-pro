@@ -11,7 +11,9 @@ exit 0 forever); **systemd oneshot `KillMode=control-group`** reaped tray childr
 | Layer | Requirement |
 |-------|-------------|
 | Wrapper | Flock on **fd 8** only (never fd 9). Steal lock if held but applet dead. |
-| Launch | `start_language_tray_now` before SUCCESS + arm `order-lock watch` |
+| Launch | `start_language_tray_now` waits **Dock embed** before SUCCESS + arm `order-lock watch` |
+| StartupCommand | **`ps4-kb-tray` before `ps4-tray-order-lock.sh once`** — reload with empty Dock = shortcuts-only tray |
+| Splash | `ps4-desktop-startup-splash.sh` holds cover until `language-wait` embedded (up to +8s) |
 | Ensure | Busy-lock path still calls `ps4-kb-tray-keepalive.sh` |
 | Keepalive | Timer enabled; clears stale wrapper/**kb-tray.lock** and **order-watch.lock** (`timeout 2 fuser -k` — bare fuser hangs); `setsid -f` spawn; service **`KillMode=process`** |
 | Order-lock | `ensure_kb_tray` kills stuck bash wrappers; `setsid -f` spawn; golden bin in sync |

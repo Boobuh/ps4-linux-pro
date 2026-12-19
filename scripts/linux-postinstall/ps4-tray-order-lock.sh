@@ -153,6 +153,29 @@ kb_tray_embedded() {
 # ANSWERED misses; an unqueryable X is "unknown" and never restarts.
 KB_TRAY_MISS_MAX=6   # 6 watch ticks (~48s) of "alive but not in Dock"
 
+# Wait for EN/UA StatusIcon in <Dock/> before exposing tray (boot / reload / splash).
+wait_kb_tray_embedded() {
+  local tries="${1:-20}" i state
+  for ((i = 0; i < tries; i++)); do
+    if kb_tray_embedded; then
+      return 0
+    fi
+    state=$(kb_tray_dock_state)
+    case "$state" in
+      embedded) return 0 ;;
+      missing)
+        if ! pgrep -u "$uid" -f 'python.*ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
+          ensure_kb_tray
+        fi
+        ;;
+      unknown) ;;
+    esac
+    sleep 0.2
+  done
+  log "wait_kb_tray_embedded: timeout after $tries tries"
+  return 1
+}
+
 # Prints: embedded | missing | unknown (X not queryable — never restart on this).
 kb_tray_dock_state() {
   local xa="" out
@@ -348,6 +371,22 @@ shortcuts_ok() {
     && grep -q 'ps4-tray-shortcut.sh' /home/psxita/.jwmrc 2>/dev/null
 }
 
+if [[ "$MODE" == "language-wait" ]]; then
+  tries="${2:-25}"
+  ensure_kb_tray
+  if wait_kb_tray_embedded "$tries"; then
+    echo "language=kb-tray-embedded"
+    exit 0
+  fi
+  kb_tray_embedded && exit 0
+  if pgrep -u "$uid" -f 'ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
+    echo "language=kb-tray-ORPHAN"
+    exit 1
+  fi
+  echo "language=kb-tray-MISSING"
+  exit 1
+fi
+
 if [[ "$MODE" == "status" ]]; then
   echo "mode=shortcuts+lang-applet"
   if shortcuts_ok; then
@@ -408,6 +447,10 @@ if [[ "$(id -u)" -eq 0 ]] && [[ -x /usr/local/sbin/ps4-tray-dock-forbid.sh ]]; t
   /usr/local/sbin/ps4-tray-dock-forbid.sh >/dev/null 2>&1 || true
 fi
 
+# Language must be in <Dock/> before any jwm -reload reprerenders shortcuts-only tray.
+ensure_kb_tray
+wait_kb_tray_embedded 15 || true
+
 _before=$(jwmrc_hash)
 ensure_shortcuts_jwmrc
 _after=$(jwmrc_hash)
@@ -417,13 +460,17 @@ clear_dock_plugs || true
 # (reload = brief empty bar + clock-only frame + Dock icon scramble).
 if [[ -n "$_before" && "$_before" != "$_after" ]]; then
   log "once: jwmrc changed — reload tray once"
+  ensure_kb_tray
   jwm_reload
   kill_legacy_applets
   clear_dock_plugs || true
+  ensure_kb_tray
+  wait_kb_tray_embedded 25 || log "once: WARN language not embedded after reload"
 else
   log "once: jwmrc unchanged — skip reload (keep tray stable)"
 fi
 ensure_kb_tray
+wait_kb_tray_embedded 10 || true
 ensure_tray_clock
 ensure_start_easter
 

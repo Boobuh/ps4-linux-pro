@@ -1,38 +1,29 @@
 #!/bin/sh
-# PS4 boot display — CLEAR SEPARATION of two products:
-#   logs  = HDMI console from t=0 (no splash)
-#   anim  = splash / boot animation (independent; tune frames/fps here only)
+# PS4 boot display — TWO HDMI products, ONE file log stack (ps4_boot_log / ps4-boot.log):
+#   logs  = HDMI >>> console (never calls splash animate)
+#   anim  = fb splash (never calls start-logs / >>> on vtcon)
+# Mode SoT: ps4_boot_resolve_mode in ps4-boot-paths.sh
 #
 # Usage:
-#   ps4-boot-display.sh resolve          → prints logs|animation
-#   ps4-boot-display.sh apply-logs       → enable console-from-start
-#   ps4-boot-display.sh apply-anim       → hush + start splash animator
-#   ps4-boot-display.sh handoff-logs     → P5 keep/raise console (idempotent)
-#   ps4-boot-display.sh handoff-anim     → P5 freeze splash before Arch
+#   resolve | apply | apply-logs | apply-anim | handoff | handoff-logs | handoff-anim
+#   arch-pre-logs | arch-pre-anim  — Arch ps4-desktop-pre HDMI only (no full init splash)
 set -u
 umask 000
+
+for _p in /bin/ps4-boot-paths.sh /usr/local/lib/ps4-boot-paths.sh \
+	/data/linux/boot/ps4-boot-paths.sh /ps4hdd/system/boot/ps4-boot-paths.sh; do
+	[ -f "$_p" ] && . "$_p" 2>/dev/null && break
+done
+unset _p
 
 cmd=${1:-resolve}
 
 resolve_mode() {
-	MODE=animation
-	grep -q 'ps4_bootdisp=anim' /proc/cmdline 2>/dev/null && MODE=animation
-	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && MODE=logs
-	_anim_file=0
-	for _bd in /data/linux/boot/ps4-boot-display.txt /ps4hdd/system/boot/ps4-boot-display.txt; do
-		[ -f "$_bd" ] || continue
-		_bv=$(cat "$_bd" 2>/dev/null | tr -d ' \n\r\t' | tr 'A-Z' 'a-z')
-		case "$_bv" in
-		logs|log|verbose|console|text) MODE=logs ;;
-		animation|anim|splash) _anim_file=1 ;;
-		esac
-	done
-	[ "$MODE" != "logs" ] && [ "$_anim_file" = 1 ] && MODE=animation
-	# Cmdline wins (launcher WriteBootFiles). If both tokens ever appear, LOGS wins —
-	# NEVER-AGAIN: anim-last made Boot logs resolve→animation → splash hush → ~11s mute.
-	grep -q 'ps4_bootdisp=anim' /proc/cmdline 2>/dev/null && MODE=animation
-	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && MODE=logs
-	echo "$MODE"
+	if command -v ps4_boot_resolve_mode >/dev/null 2>&1; then
+		ps4_boot_resolve_mode
+		return 0
+	fi
+	echo animation
 }
 
 persist_mode() {
@@ -50,6 +41,7 @@ persist_mode() {
 
 # --- LOGS PRODUCT (do not call splash helpers) ---
 apply_logs() {
+	rm -f /run/ps4-anim-product-active 2>/dev/null || true
 	touch /run/ps4-console-live /run/ps4-splash-stop /run/ps4-splash-closed 2>/dev/null || true
 	: >/ps4hdd/system/boot/ps4-no-boot-anim 2>/dev/null || true
 	: >/data/linux/boot/ps4-no-boot-anim 2>/dev/null || true
@@ -115,13 +107,18 @@ handoff_logs() {
 
 # --- ANIMATION PRODUCT (splash only — tune fps/frames in ps4-init-splash.sh) ---
 apply_anim() {
+	touch /run/ps4-anim-product-active 2>/dev/null || true
 	rm -f /run/ps4-console-live /ps4hdd/system/boot/ps4-no-boot-anim /data/linux/boot/ps4-no-boot-anim 2>/dev/null || true
+	command -v ps4_splash_clear_for_new_boot >/dev/null 2>&1 && ps4_splash_clear_for_new_boot || true
 	[ -e /proc/sys/kernel/printk ] && printf '0 0 0 0' >/proc/sys/kernel/printk || true
 	dmesg -n 0 2>/dev/null || true
 	[ -x /bin/ps4-hush-console.sh ] && /bin/ps4-hush-console.sh anim || true
 	persist_mode animation
-
+	# NEVER-AGAIN 2026-12-19: early return on is_closed skipped fill → black HDMI entire boot
+	[ -x /bin/ps4-init-splash.sh ] && /bin/ps4-init-splash.sh fill >/dev/null 2>&1 || true
+	printf '0' >/sys/class/graphics/fb0/blank 2>/dev/null || true
 	if command -v ps4_splash_is_closed >/dev/null 2>&1 && ps4_splash_is_closed; then
+		[ -x /bin/ps4-fbstatus.sh ] && /bin/ps4-fbstatus.sh >/dev/null 2>&1 || true
 		return 0
 	fi
 	if command -v ps4_splash_stop_clean >/dev/null 2>&1; then
@@ -143,6 +140,7 @@ apply_anim() {
 }
 
 handoff_anim() {
+	touch /run/ps4-anim-product-active 2>/dev/null || true
 	# ONLY anim→desktop bridge: graceful stop + freeze this exact status line.
 	# Proven last splash marker from SUCCESS caches: "starting Arch desktop..."
 	if command -v ps4_splash_handoff_freeze >/dev/null 2>&1; then
@@ -157,6 +155,62 @@ handoff_anim() {
 	# Never allow a later apply-anim to revive the spinner this boot
 	command -v ps4_splash_mark_closed >/dev/null 2>&1 && ps4_splash_mark_closed "handoff:starting Arch desktop..." || true
 	[ -e /proc/sys/kernel/printk ] && printf '%s' '0' >/proc/sys/kernel/printk || true
+}
+
+# --- Arch desktop-pre HDMI hooks (reuse products; no initramfs splash restart) ---
+_bdisp_sysw() {
+	[ "$#" -ge 2 ] || return 0
+	[ -e "$1" ] || return 0
+	_cur=$(cat "$1" 2>/dev/null || true)
+	[ "$_cur" = "$2" ] && return 0
+	printf '%s' "$2" >"$1" 2>/dev/null || true
+}
+
+arch_pre_logs() {
+	printf '1 4 1 7' >/proc/sys/kernel/printk 2>/dev/null || true
+	dmesg -n 1 2>/dev/null || true
+	if [ ! -f /run/ps4-arch-blog-hello ] && [ ! -f /run/ps4-printk-quieted ]; then
+		for _v in /sys/class/vtconsole/vtcon*; do
+			[ -e "$_v/name" ] || continue
+			case "$(cat "$_v/name" 2>/dev/null)" in
+			*dummy*) _bdisp_sysw "$_v/bind" 0 ;;
+			*'frame buffer'*) _bdisp_sysw "$_v/bind" 1 ;;
+			esac
+		done
+	fi
+	_bdisp_sysw /sys/class/graphics/fb0/blank 0
+	_blog=
+	for _c in /usr/local/sbin/ps4-boot-log.sh /bin/ps4-boot-log.sh /ps4hdd/system/boot/ps4-boot-log.sh; do
+		[ -x "$_c" ] && _blog=$_c && break
+	done
+	if [ -n "$_blog" ]; then
+		"$_blog" continue-logs >/dev/null 2>&1 || true
+		PS4_BLOG_STAGE=desktop "$_blog" info "desktop-pre: preparing X11 & desktop" >/dev/null 2>&1 || true
+	fi
+	touch /run/ps4-splash-stop /run/ps4-splash-closed /run/ps4-console-live 2>/dev/null || true
+	: >/ps4hdd/system/boot/ps4-no-boot-anim 2>/dev/null || true
+	: >/data/linux/boot/ps4-no-boot-anim 2>/dev/null || true
+	ln -sf /dev/null /etc/systemd/system/ps4-boot-splash.service 2>/dev/null || true
+	rm -f /etc/systemd/system/multi-user.target.wants/ps4-boot-splash.service 2>/dev/null || true
+	_spl=/usr/local/sbin/ps4-boot-splash.sh
+	[ -x "$_spl" ] || _spl=/ps4hdd/system/boot/ps4-boot-splash.sh
+	[ -x "$_spl" ] && "$_spl" stop >/dev/null 2>&1 || true
+	for _p in $(pidof ps4-boot-splash 2>/dev/null); do kill -9 "$_p" 2>/dev/null || true; done
+	persist_mode logs
+}
+
+arch_pre_anim() {
+	touch /run/ps4-anim-product-active 2>/dev/null || true
+	rm -f /run/ps4-console-live /run/ps4-logger-only 2>/dev/null || true
+	printf '0 0 0 0\n' >/proc/sys/kernel/printk 2>/dev/null || true
+	dmesg -n 0 2>/dev/null || true
+	ln -sf /dev/null /etc/systemd/system/ps4-hush-console-early.service 2>/dev/null || true
+	rm -f /etc/systemd/system/sysinit.target.wants/ps4-hush-console-early.service 2>/dev/null || true
+	for _ag in /usr/local/sbin/ps4-anim-hdmi-guard.sh /data/linux/boot/ps4-anim-hdmi-guard.sh \
+		/bin/ps4-anim-hdmi-guard.sh /ps4hdd/system/boot/ps4-anim-hdmi-guard.sh; do
+		[ -x "$_ag" ] && "$_ag" >/dev/null 2>&1 && break
+	done
+	persist_mode animation
 }
 
 case "$cmd" in
@@ -174,6 +228,12 @@ handoff-logs)
 	;;
 handoff-anim)
 	handoff_anim
+	;;
+arch-pre-logs)
+	arch_pre_logs
+	;;
+arch-pre-anim)
+	arch_pre_anim
 	;;
 apply)
 	# Convenience: resolve then apply the matching product
@@ -195,7 +255,7 @@ handoff)
 	fi
 	;;
 *)
-	echo "usage: $0 resolve|apply|apply-logs|apply-anim|handoff|handoff-logs|handoff-anim" >&2
+	echo "usage: $0 resolve|apply|apply-logs|apply-anim|handoff|handoff-logs|handoff-anim|arch-pre-logs|arch-pre-anim" >&2
 	exit 1
 	;;
 esac

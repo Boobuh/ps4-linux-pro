@@ -33,8 +33,8 @@ chown "$U:$U" "$H"/.jwmrc* 2>/dev/null || true
 # Align menu: add Snap now
 for j in "$H/.jwmrc" "$H"/.jwmrc-en_US "$H"/.jwmrc-uk_UA; do
   [[ -f "$j" ]] || continue
-  if grep -q 'PS4-ALIGN-SUBMENU-BEGIN' "$j" && ! grep -q 'ps4-desktop-icon-snap.sh once' "$j"; then
-    sed -i '/PS4-ALIGN-SUBMENU-BEGIN/a\        <Program icon="view-grid.svg" label="Snap to grid now">/usr/local/sbin/ps4-desktop-icon-snap.sh once</Program>' "$j" || true
+  if grep -q 'PS4-ALIGN-SUBMENU-BEGIN' "$j" && ! grep -q 'ps4-desktop-icon-snap.sh align-grid' "$j"; then
+    sed -i '/PS4-ALIGN-SUBMENU-BEGIN/a\        <Program icon="view-grid.svg" label="Snap to grid now">/usr/local/sbin/ps4-desktop-icon-snap.sh align-grid</Program>' "$j" || true
   fi
 done
 

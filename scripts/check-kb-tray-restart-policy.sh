@@ -30,6 +30,41 @@ EN_KB="$REPO/scripts/linux-postinstall/enable-kb-tray-ps4.sh"
 EN_ORD="$REPO/scripts/linux-postinstall/enable-tray-order-ps4.sh"
 
 grep -q '/usr/local/bin/ps4-kb-tray &amp;' "$GOLDEN_JWM" || bad "golden jwmrc-default.xml missing ps4-kb-tray in StartupCommand"
+SOT="$REPO/scripts/linux-postinstall/ps4-tray-jwmrc-sot.py"
+grep -q 'normalize_startup_tray_order' "$SOT" || bad "ps4-tray-jwmrc-sot.py must normalize kb-tray before order-lock"
+python3 - <<'PY' || bad "normalize_startup_tray_order unit"
+import importlib.util
+from pathlib import Path
+import os
+p = Path(os.environ["REPO"]) / "scripts/linux-postinstall/ps4-tray-jwmrc-sot.py"
+spec = importlib.util.spec_from_file_location("sot", p)
+sot = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sot)
+sample = """<StartupCommand>
+       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;
+           /usr/local/bin/ps4-kb-tray &amp;
+    </StartupCommand>"""
+out = sot.normalize_startup_tray_order(sample)
+assert out.index("ps4-kb-tray") < out.index("ps4-tray-order-lock"), out
+print("OK unit: normalize_startup_tray_order")
+PY
+grep -q 'wait_kb_tray_embedded' "$LOCK" || bad "order-lock must wait_kb_tray_embedded before jwm reload"
+export REPO
+python3 - <<'PY' || bad "golden StartupCommand: ps4-kb-tray must precede ps4-tray-order-lock.sh once"
+import re, os, sys
+from pathlib import Path
+p = Path(os.environ["REPO"]) / "scripts/linux-postinstall/assets/psxitarch-safe-default/jwmrc-default.xml"
+t = p.read_text(encoding="utf-8", errors="replace")
+m = re.search(r"<StartupCommand>.*?</StartupCommand>", t, re.S)
+if not m:
+    sys.exit(1)
+block = m.group(0)
+kb = block.find("ps4-kb-tray")
+lock = block.find("ps4-tray-order-lock.sh")
+if kb < 0 or lock < 0 or kb > lock:
+    sys.exit(1)
+print("OK unit: startup kb-tray before order-lock")
+PY
 [[ -f "$GOLDEN_BIN/ps4-kb-tray" && -f "$GOLDEN_BIN/ps4-kb-tray-applet.py" ]] || bad "golden bin missing ps4-kb-tray wrapper or applet"
 grep -q '/usr/local/bin/ps4-kb-tray' "$LAUNCH" || bad "ps4-desktop-launch.sh does not preboot ps4-kb-tray"
 grep -q 'start_language_tray_now' "$LAUNCH" || bad "ps4-desktop-launch.sh missing start_language_tray_now (must arm EN/UA before SUCCESS)"
@@ -38,6 +73,8 @@ grep -q 'ps4-kb-tray-keepalive' "$REPO/scripts/linux-postinstall/ps4-desktop-ens
 [[ -f "$REPO/scripts/linux-postinstall/ps4-kb-tray-keepalive.sh" ]] || bad "missing ps4-kb-tray-keepalive.sh"
 [[ -f "$REPO/scripts/linux-postinstall/ps4-kb-tray-keepalive.timer" ]] || bad "missing ps4-kb-tray-keepalive.timer"
 grep -q 'ps4-kb-tray-keepalive.timer' "$REPO/scripts/linux-postinstall/ps4-desktop-pre.sh" || bad "desktop-pre must enable kb-tray keepalive timer"
+grep -q 'ps4-kb-tray-boot-prep' "$REPO/scripts/linux-postinstall/ps4-desktop-pre.sh" || bad "desktop-pre must run kb-tray boot-prep (prerender + preboot)"
+grep -q 'order-lock once is NOT here' "$LAUNCH" || bad "session_helpers must not race order-lock once before language embed"
 grep -q 'exec 8>' "$REPO/scripts/linux-postinstall/ps4-kb-tray.sh" || bad "ps4-kb-tray.sh must flock on fd 8 (not ensure's fd 9)"
 grep -q 'exec 9>' "$REPO/scripts/linux-postinstall/ps4-kb-tray.sh" && bad "ps4-kb-tray.sh still uses fd 9 (steals desktop-ensure.lock)"
 grep -q 'exec 8>' "$GOLDEN_BIN/ps4-kb-tray" || bad "golden ps4-kb-tray must flock on fd 8"

@@ -56,9 +56,14 @@ need "$E2" '/ps4hdd/system/boot/ps4-arch-grow-gb' "e2fsck-arch must still accept
 need "$E2" '/data/linux/boot/ps4-arch-grow-gb' "e2fsck-arch must also accept data grow flag"
 need "$E2" 'NEVER sparse-extend' "e2fsck-arch must document ban on sparse-extend"
 need "$HDR" 'kOrbisSizeSoTPaths' "ArchGrowLogic.h must list size SoT paths"
-need "$SNIP" '/ps4hdd/system/boot/ps4-e2fsck-arch\.sh' "init must prefer HDD e2fsck over /bin stub"
+need "$SNIP" '/bin/ps4-e2fsck-arch\.sh' "init must mirror packed /bin e2fsck to UFS + /data"
+need "$E2" 'ps4_e2fsck_reexec_newest' "e2fsck must re-exec newest SoT (bin → data → hdd)"
+need "$E2" 'e2fsck_splash()' "e2fsck_splash must be defined before any caller"
 need "$E2" 'ps4-boot-watchdog-cancel' "grow must pause watchdog"
-need "$E2" '900' "grow must bump watchdog budget"
+need "$E2" 'grow_arm_watchdog' "grow must arm extended watchdog (dual-write)"
+need "$E2" 'grow_e2fsck_budget_sec' "grow must scale e2fsck timeout (NEVER fixed 300s on 150G)"
+need "$E2" 'e2fsck-preen' "grow must retry -fp preen when -fyv fails/times out"
+need "$E2" 'grow_resize_budget_sec' "grow must scale resize2fs timeout"
 # Active sparse-extend *command* only (comments/NEVER-AGAIN strings are OK)
 if grep -nE 'sparse-extend' "$E2" | grep -vE ':[0-9]+:\s*#|NEVER|never|ban|no-op|NO-OP|UFS' | grep -q .; then
   echo "FAIL: e2fsck-arch still has active sparse-extend"
@@ -79,13 +84,17 @@ if grep -nE 'sparse-extend' "$OVL_E2" | grep -vE ':[0-9]+:\s*#|NEVER|never|ban|n
   fail=1
 fi
 
-need "$SNIP" '/ps4hdd/system/boot/ps4-e2fsck-arch\.sh' "init snippet must prefer HDD e2fsck-arch"
 need "$SNIP" '_e2=' "init snippet must select e2fsck via _e2"
-# Order: HDD before baked
-hdd_line=$(grep -n '/ps4hdd/system/boot/ps4-e2fsck-arch.sh' "$SNIP" | head -1 | cut -d: -f1)
-bin_line=$(grep -n '/bin/ps4-e2fsck-arch.sh' "$SNIP" | head -1 | cut -d: -f1)
-if [[ -n "$hdd_line" && -n "$bin_line" && "$hdd_line" -gt "$bin_line" ]]; then
-  echo "FAIL: init snippet tries /bin e2fsck before HDD copy"
+# Order: /bin then /data then HDD (initramfs PKG wins over stale FTP mtime)
+data_line=$(grep -n '_e2=/data/linux/boot/ps4-e2fsck-arch.sh' "$SNIP" | head -1 | cut -d: -f1)
+bin_line=$(grep -n '_e2=/bin/ps4-e2fsck-arch.sh' "$SNIP" | head -1 | cut -d: -f1)
+hdd_line=$(grep -n '_e2=/ps4hdd/system/boot/ps4-e2fsck-arch.sh' "$SNIP" | head -1 | cut -d: -f1)
+if [[ -n "$data_line" && -n "$bin_line" && "$bin_line" -gt "$data_line" ]]; then
+  echo "FAIL: init snippet must pick /bin e2fsck before /data (initramfs)"
+  fail=1
+fi
+if [[ -n "$bin_line" && -n "$hdd_line" && "$bin_line" -gt "$hdd_line" ]]; then
+  echo "FAIL: init snippet must pick /bin e2fsck before stale HDD copy"
   fail=1
 fi
 

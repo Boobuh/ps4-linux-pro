@@ -64,7 +64,9 @@ grep -q 'ps4_blog_cliff_catchup' "$BLOG" || bad "boot-log missing cliff catch-up
 grep -q 'ExecStart=/usr/local/sbin/ps4-hush-console.sh logs' "$SNIP" || bad "hush unit must not use sudo"
 grep -q 'sudo -n /usr/local/sbin/ps4-hush-console' "$SNIP" && bad "hush unit still uses sudo (PAM audit spam)"
 grep -q '_skip_vtcon' "$HUSH" || bad "hush must skip vtcon rebind after continue"
-grep -q 'ps4-arch-blog-hello' "$PRE" || bad "desktop-pre reclaim must skip rebind after continue"
+DISP="$POST/ps4-boot-display.sh"
+grep -q 'ps4-arch-blog-hello' "$DISP" || grep -q 'ps4-arch-blog-hello' "$PRE" \
+  || bad "boot-display/desktop-pre reclaim must skip rebind after continue"
 grep -q 'zzz-ps4-logger-only.conf' "$HEAL" || bad "heal must install zzz printk quiet"
 grep -q 'ps4-logger-only-quiet' "$HEAL" || bad "heal must install quiet generator"
 ! grep -qE 'kernel\.printk\s*=\s*6' "$POST/fix-jwm-console-ps4.sh" \

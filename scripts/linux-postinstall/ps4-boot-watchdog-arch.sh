@@ -16,7 +16,7 @@ fi
 [[ "$SEC" =~ ^[0-9]+$ ]] || SEC=300
 # Enforce 5-minute class guardrail (never shorter than 240s via stale override)
 (( SEC < 240 )) && SEC=300
-(( SEC > 900 )) && SEC=900
+(( SEC > 2400 )) && SEC=2400
 # Mirror health to FTP-visible path
 [ -e /data/linux/boot ] || mkdir -p /data/linux/boot 2>/dev/null || true
 [ -e /ps4hdd/system/boot ] || mkdir -p /ps4hdd/system/boot 2>/dev/null || true

@@ -65,6 +65,25 @@ module_param(tx_len_reg, int, 0644);
 MODULE_PARM_DESC(tx_len_reg, "TX length register (default 0x59, heuristic)");
 
 /*
+ * Fill-only variants (tx_mode=1) from docs/PS4-CEC-TX-GUESS-MAP.md — no kick.
+ *   0 = write plain len to tx_len_reg (default)
+ *   1 = H5: write (len | 0x80) to tx_len_reg (some bridges encode "go" in len)
+ *   2 = H6: after plain len, write tx_aux_reg = tx_aux_val (default 0x5a=1)
+ * NEVER use with tx_mode=2 until Orbis UART proves a kick sequence.
+ */
+static int tx_fill_variant = 0;
+module_param(tx_fill_variant, int, 0644);
+MODULE_PARM_DESC(tx_fill_variant, "fill-only variant 0/1(H5)/2(H6); tx_mode=1 only");
+
+static int tx_aux_reg = 0x5a;
+module_param(tx_aux_reg, int, 0644);
+MODULE_PARM_DESC(tx_aux_reg, "H6 aux reg after len (default 0x5a)");
+
+static int tx_aux_val = 1;
+module_param(tx_aux_val, int, 0644);
+MODULE_PARM_DESC(tx_aux_val, "H6 aux value (default 1)");
+
+/*
  * Default kick left at 0x8f for param compatibility but NEVER used unless
  * tx_mode=2. That value wedged ICC on 2026-12-18 — treat as unproven.
  */
@@ -163,7 +182,14 @@ static int ps4_cec_push_msg(struct i2c_client *client, const struct cec_msg *msg
 		if (ret < 0)
 			return ret;
 	}
-	return ps4_cec_wr(client, (u8)tx_len_reg, msg->len);
+	/* H5/H6 variants only in fill-only mode — never alter len/aux before kick. */
+	if (ps4_cec_effective_mode() == PS4_CEC_TX_FILL && tx_fill_variant == 1)
+		return ps4_cec_wr(client, (u8)tx_len_reg, (u8)(msg->len | 0x80));
+	ret = ps4_cec_wr(client, (u8)tx_len_reg, msg->len);
+	if (ret < 0 ||
+	    ps4_cec_effective_mode() != PS4_CEC_TX_FILL || tx_fill_variant != 2)
+		return ret;
+	return ps4_cec_wr(client, (u8)tx_aux_reg, (u8)tx_aux_val);
 }
 
 static void ps4_cec_rx_poll(struct work_struct *work)

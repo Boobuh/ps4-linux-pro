@@ -216,18 +216,44 @@ if [ ! -f "$PS4_ROOT_IMG" ]; then
 fi
 
 # Optional e2fsck / Arch.img grow. The script skips a clean superblock (no scan).
-# Prefer HDD script (UFS-safe grow + resize2fs) — baked /bin copy can lag behind.
+# Initramfs /bin is canonical (PKG cpio); mirror to UFS + FTP tree so HDD never lags.
 # Splash stays on "root image" unless the script itself starts a repair.
 ps4_blog "root image ${PS4_ROOT_IMG##*/}..."
 _e2=
-if [ -x /ps4hdd/system/boot/ps4-e2fsck-arch.sh ]; then
-	_e2=/ps4hdd/system/boot/ps4-e2fsck-arch.sh
-elif [ -x /bin/ps4-e2fsck-arch.sh ]; then
+# NEVER-AGAIN: stale FTP /data e2fsck broke HDMI (e2fsck_splash not found on old line 591).
+if [ -f /bin/ps4-e2fsck-arch.sh ]; then
+	cp -f /bin/ps4-e2fsck-arch.sh /ps4hdd/system/boot/ps4-e2fsck-arch.sh 2>/dev/null || true
+	chmod 755 /ps4hdd/system/boot/ps4-e2fsck-arch.sh 2>/dev/null || true
+	[ -d /data/linux/boot ] && cp -f /bin/ps4-e2fsck-arch.sh /data/linux/boot/ps4-e2fsck-arch.sh 2>/dev/null || true
+	chmod 755 /data/linux/boot/ps4-e2fsck-arch.sh 2>/dev/null || true
+elif [ -f /data/linux/boot/ps4-e2fsck-arch.sh ]; then
+	cp -f /data/linux/boot/ps4-e2fsck-arch.sh /ps4hdd/system/boot/ps4-e2fsck-arch.sh 2>/dev/null || true
+	chmod 755 /ps4hdd/system/boot/ps4-e2fsck-arch.sh 2>/dev/null || true
+fi
+for _bf in ps4-boot-paths.sh ps4-boot-display.sh ps4-init-splash.sh ps4-anim-hdmi-guard.sh; do
+	[ -f "/bin/$_bf" ] || continue
+	cp -f "/bin/$_bf" "/ps4hdd/system/boot/$_bf" 2>/dev/null || true
+	chmod 755 "/ps4hdd/system/boot/$_bf" 2>/dev/null || true
+	[ -d /data/linux/boot ] && cp -f "/bin/$_bf" "/data/linux/boot/$_bf" 2>/dev/null || true
+	chmod 755 "/data/linux/boot/$_bf" 2>/dev/null || true
+done
+unset _bf
+_e2=
+if [ -x /bin/ps4-e2fsck-arch.sh ]; then
 	_e2=/bin/ps4-e2fsck-arch.sh
+elif [ -x /data/linux/boot/ps4-e2fsck-arch.sh ]; then
+	_e2=/data/linux/boot/ps4-e2fsck-arch.sh
+elif [ -x /ps4hdd/system/boot/ps4-e2fsck-arch.sh ]; then
+	_e2=/ps4hdd/system/boot/ps4-e2fsck-arch.sh
 fi
 if [ -n "$_e2" ]; then
 	ps4_blog "root-image check via $_e2"
 	"$_e2" >>"$INIT_LOG" 2>&1 && ps4_blog "root image ok" || ps4_blog "root image check finished (non-fatal)"
+	if grep -q 'e2fsck_splash: not found' "$INIT_LOG" 2>/dev/null && [ -x /bin/ps4-e2fsck-arch.sh ]; then
+		ps4_blog "WARN stale e2fsck on disk — retry from initramfs /bin"
+		/bin/ps4-e2fsck-arch.sh >>"$INIT_LOG" 2>&1 || true
+	fi
+	[ -x /bin/ps4-anim-hdmi-guard.sh ] && /bin/ps4-anim-hdmi-guard.sh 2>/dev/null || true
 fi
 unset _e2
 # Keep unified logger owning HDMI (quiet raw printk). NEVER printk 8 in logs —
@@ -374,14 +400,18 @@ GETTY
 			/newroot/var/lib/ps4-linux-boot/known-good/files/usr/local/sbin/ps4-boot-splash.sh 2>/dev/null || true
 	fi
 	# Thin helpers from HDD/initramfs
-	for _hf in ps4-desktop-pre.sh ps4-desktop-polish.sh ps4-desktop-launch.sh ps4-startx-once.sh ps4-hush-console.sh ps4-boot-log.sh heal-boot-warnings-ps4.sh ps4-jwmrc-failsafe.sh ps4-boot-failsafe.sh; do
+	for _hf in ps4-desktop-pre.sh ps4-desktop-polish.sh ps4-desktop-launch.sh ps4-startx-once.sh \
+		ps4-hush-console.sh ps4-boot-log.sh ps4-boot-paths.sh ps4-boot-display.sh \
+		ps4-anim-hdmi-guard.sh ps4-e2fsck-arch.sh heal-boot-warnings-ps4.sh \
+		ps4-jwmrc-failsafe.sh ps4-boot-failsafe.sh; do
 		_src=
-		[ -f "/bin/$_hf" ] && _src="/bin/$_hf"
-		[ -f "/data/linux/boot/$_hf" ] && _src="/data/linux/boot/$_hf"
-		[ -f "/ps4hdd/system/boot/$_hf" ] && _src="/ps4hdd/system/boot/$_hf"
+		for _d in /data/linux/boot /bin /ps4hdd/system/boot; do
+			[ -f "$_d/$_hf" ] && _src="$_d/$_hf" && break
+		done
 		[ -n "$_src" ] || continue
 		cp -f "$_src" "/newroot/usr/local/sbin/$_hf" 2>/dev/null || true
 		chmod 755 "/newroot/usr/local/sbin/$_hf" 2>/dev/null || true
+		[ "$_hf" = ps4-boot-paths.sh ] && cp -f "$_src" /newroot/usr/local/lib/ps4-boot-paths.sh 2>/dev/null || true
 	done
 	# Unified logger on PATH for Arch (einfo continuity + desktop scripts)
 	[ -x /newroot/usr/local/sbin/ps4-boot-log.sh ] && \
@@ -513,6 +543,66 @@ command -v auditctl >/dev/null 2>&1 && auditctl -e 0 >/dev/null 2>&1 || true
 exit 0
 GEN
 		chmod 755 /newroot/etc/systemd/system-generators/ps4-logger-only-quiet 2>/dev/null || true
+	else
+		# Anim: printk quiet + vtcon off — NEVER continue-logs / console-live on HDMI
+		cat >/newroot/etc/systemd/system/ps4-printk-quiet.service <<'PQ'
+[Unit]
+Description=PS4 printk quiet (Boot animation)
+DefaultDependencies=no
+Before=sysinit.target systemd-sysctl.service systemd-journald.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'printf "0 0 0 0" >/proc/sys/kernel/printk 2>/dev/null; dmesg -n 0 2>/dev/null; command -v auditctl >/dev/null 2>&1 && auditctl -e 0 >/dev/null 2>&1; touch /run/ps4-anim-product-active /run/ps4-printk-quieted 2>/dev/null; true'
+RemainAfterExit=yes
+[Install]
+WantedBy=sysinit.target
+PQ
+		ln -sf ../ps4-printk-quiet.service \
+			/newroot/etc/systemd/system/sysinit.target.wants/ps4-printk-quiet.service 2>/dev/null || true
+		cat >/newroot/etc/systemd/system/ps4-ensure-ttys.service <<'TTY'
+[Unit]
+Description=PS4 ensure tty device nodes
+DefaultDependencies=no
+After=local-fs.target
+Before=ps4-hush-console.service getty@tty1.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'for n in 0 1 2 3 4 5 6 7; do [ -e /dev/tty$n ] || mknod -m 620 /dev/tty$n c 4 $n; done; true'
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+TTY
+		ln -sf ../ps4-ensure-ttys.service \
+			/newroot/etc/systemd/system/multi-user.target.wants/ps4-ensure-ttys.service 2>/dev/null || true
+		cat >/newroot/etc/systemd/system/ps4-hush-console.service <<'HU'
+[Unit]
+Description=PS4 console hush (Boot animation — vtcon off)
+DefaultDependencies=no
+After=local-fs.target ps4-printk-quiet.service ps4-ensure-ttys.service
+Before=getty@tty1.service ps4-desktop-prep.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ps4-hush-console.sh anim
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+HU
+		ln -sf ../ps4-hush-console.service \
+			/newroot/etc/systemd/system/multi-user.target.wants/ps4-hush-console.service 2>/dev/null || true
+		rm -f /newroot/etc/systemd/system/sysinit.target.wants/ps4-hush-console-early.service 2>/dev/null || true
+		ln -sf /dev/null /newroot/etc/systemd/system/ps4-hush-console-early.service 2>/dev/null || true
+		rm -f /newroot/etc/systemd/system.conf.d/ps4-logger-only.conf \
+			/newroot/etc/systemd/system-generators/ps4-logger-only-quiet \
+			/newroot/etc/sysctl.d/zzz-ps4-logger-only.conf 2>/dev/null || true
+		for _hf in ps4-boot-splash.sh ps4-desktop-startup-splash.sh ps4-anim-hdmi-guard.sh; do
+			_src=
+			[ -x "/bin/$_hf" ] && _src="/bin/$_hf"
+			[ -f "/data/linux/boot/$_hf" ] && _src="/data/linux/boot/$_hf"
+			[ -f "/ps4hdd/system/boot/$_hf" ] && _src="/ps4hdd/system/boot/$_hf"
+			[ -n "$_src" ] || continue
+			cp -f "$_src" "/newroot/usr/local/sbin/$_hf" 2>/dev/null || true
+			chmod 755 "/newroot/usr/local/sbin/$_hf" 2>/dev/null || true
+		done
 	fi
 	# profile.d backup so startx runs even if .bash_profile skipped
 	ps4_ensure_dir /newroot/etc/profile.d
@@ -560,20 +650,23 @@ DESK
 		_he "desktop-start from ${_ds_src}"
 	fi
 	# Anim-only splash unit (logs mode already masked above). After=hush so P6 order holds.
-	if [ "$PS4_BOOT_DISPLAY" != "logs" ] && [ -x /bin/ps4-init-splash.sh ]; then
+	if [ "$PS4_BOOT_DISPLAY" != "logs" ]; then
 		cat >/newroot/etc/systemd/system/ps4-boot-splash.service <<'SPL'
 [Unit]
-Description=PS4 boot splash (anim mode only)
+Description=PS4 boot splash (anim — fb spinner until X cover)
 DefaultDependencies=no
 After=local-fs.target ps4-hush-console.service
-Before=getty@tty1.service
+Before=getty@tty1.service ps4-desktop-prep.service
 [Service]
-Type=oneshot
-ExecStart=/bin/true
+Type=forking
+ExecStart=/usr/local/sbin/ps4-boot-splash.sh start
+ExecStop=/usr/local/sbin/ps4-boot-splash.sh stop
 RemainAfterExit=yes
 [Install]
 WantedBy=multi-user.target
 SPL
+		ln -sf ../ps4-boot-splash.service \
+			/newroot/etc/systemd/system/multi-user.target.wants/ps4-boot-splash.service 2>/dev/null || true
 	fi
 	# Health marker only — NEVER chroot failsafe repair here
 	printf 'BOOTING\n' >/ps4hdd/system/boot/ps4-boot-health 2>/dev/null || true
@@ -644,11 +737,16 @@ if [ -r /proc/cmdline ]; then
 	cp -f /proc/cmdline /run/ps4-cmdline 2>/dev/null || true
 	cp -f /proc/cmdline /newroot/run/ps4-cmdline 2>/dev/null || true
 fi
-printf '%s\n' "${PS4_BOOT_DISPLAY:-logs}" >/run/ps4-boot-display 2>/dev/null || true
-printf '%s\n' "${PS4_BOOT_DISPLAY:-logs}" >/newroot/run/ps4-boot-display 2>/dev/null || true
-touch /run/ps4-console-live /newroot/run/ps4-console-live 2>/dev/null || true
-touch /run/ps4-logger-only /newroot/run/ps4-logger-only 2>/dev/null || true
-[ -f /run/ps4-logs-started ] && touch /newroot/run/ps4-logs-started 2>/dev/null || true
+printf '%s\n' "${PS4_BOOT_DISPLAY:-animation}" >/run/ps4-boot-display 2>/dev/null || true
+printf '%s\n' "${PS4_BOOT_DISPLAY:-animation}" >/newroot/run/ps4-boot-display 2>/dev/null || true
+if [ "$PS4_BOOT_DISPLAY" = "logs" ]; then
+	touch /run/ps4-console-live /newroot/run/ps4-console-live 2>/dev/null || true
+	touch /run/ps4-logger-only /newroot/run/ps4-logger-only 2>/dev/null || true
+	[ -f /run/ps4-logs-started ] && touch /newroot/run/ps4-logs-started 2>/dev/null || true
+else
+	touch /run/ps4-anim-product-active /newroot/run/ps4-anim-product-active 2>/dev/null || true
+	rm -f /newroot/run/ps4-console-live /newroot/run/ps4-logger-only 2>/dev/null || true
+fi
 # Prevent Arch hush from clear+Welcome+full dmesg replay (black screen / PnP freeze look)
 [ -f /run/ps4-dmesg-replayed ] && touch /newroot/run/ps4-dmesg-replayed 2>/dev/null || true
 # NEVER-AGAIN Boot I: prev-health must survive switch_root (/run is replaced)
@@ -660,7 +758,11 @@ if [ -r /proc/uptime ]; then
 	cut -d. -f1 /proc/uptime >/run/ps4-switch-root-mono 2>/dev/null || true
 	cp -f /run/ps4-switch-root-mono /newroot/run/ps4-switch-root-mono 2>/dev/null || true
 fi
-ps4_blog "Arch /sbin/init next — printk stays quiet; hush-early resumes LOGGER-ONLY"
+if [ "$PS4_BOOT_DISPLAY" = "logs" ]; then
+	ps4_blog "Arch /sbin/init next — LOGGER-ONLY continues on HDMI"
+else
+	ps4_blog "Arch /sbin/init next — boot animation owns HDMI until desktop"
+fi
 # logger-only already mirrored above → Arch continue-logs (no second Welcome)
 # Arch must keep the same emitter binary (initramfs /bin vanishes at switch_root).
 # Prefer HDD/data SoT so packed init cannot wipe cliff/catch-up fixes every Boot.

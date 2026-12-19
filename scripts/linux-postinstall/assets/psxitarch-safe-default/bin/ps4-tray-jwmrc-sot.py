@@ -52,6 +52,7 @@ BUTTONS_END = "<!-- PS4-TRAY-SHORTCUTS-END -->"
 LOCK_LINE = "       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;\n"
 KB_TRAY_LINE = "       /usr/local/bin/ps4-kb-tray &amp;\n"
 CLOCK_LINE = "       /usr/local/bin/ps4-tray-clock &amp;\n"
+START_EASTER_LINE = "       /usr/local/bin/ps4-start-easter-egg &amp;\n"
 
 
 def load_enabled_lr() -> list[tuple[str, str, str]]:
@@ -89,8 +90,9 @@ def buttons_xml(items: list[tuple[str, str, str]]) -> str:
     for tid, icon, sid in items:
         if tid in DOCK_LIVE:
             continue
+        # Fixed 48×48 so a fat mid-tray clock Spacer cannot squeeze glyphs
         lines.append(
-            f'        <TrayButton icon="{icon}">'
+            f'        <TrayButton width="48" height="48" icon="{icon}">'
             f"exec:/usr/local/bin/ps4-tray-shortcut.sh {sid}</TrayButton>"
         )
     lines.append("        " + BUTTONS_END)
@@ -211,8 +213,56 @@ def patch(text: str) -> str:
     )
     if "<StartupCommand>" in t and "ps4-tray-clock &amp;" not in t:
         t = t.replace("</StartupCommand>", CLOCK_LINE + "    </StartupCommand>", 1)
+    t = re.sub(
+        r"[ \t]*/usr/local/bin/ps4-start-easter-egg(?:\.py)?[ \t]*&amp;[ \t]*\n",
+        "",
+        t,
+    )
+    if "<StartupCommand>" in t and "ps4-start-easter-egg &amp;" not in t:
+        t = t.replace("</StartupCommand>", START_EASTER_LINE + "    </StartupCommand>", 1)
 
+    t = normalize_startup_tray_order(t)
     return t
+
+
+def normalize_startup_tray_order(text: str) -> str:
+    """ps4-kb-tray MUST run before ps4-tray-order-lock.sh once.
+
+    order-lock can jwm -reload; if kb-tray is not in <Dock/> yet the first painted
+    tray bar is shortcuts-only (language switcher missing — NEVER-AGAIN 2026-12-18).
+    """
+    m = re.search(r"(<StartupCommand>)(.*?)(</StartupCommand>)", text, re.S)
+    if not m:
+        return text
+
+    body = m.group(2)
+    lines = [ln for ln in body.splitlines(keepends=True) if ln.strip()]
+    kb_re = re.compile(r"/usr/local/bin/ps4-kb-tray\s*&amp;")
+    lock_re = re.compile(r"ps4-tray-order-lock\.sh\s+once\s*&amp;")
+
+    kb = [ln for ln in lines if kb_re.search(ln) and "applet" not in ln]
+    lock = [ln for ln in lines if lock_re.search(ln)]
+    rest = [ln for ln in lines if ln not in kb and ln not in lock]
+
+    if not language_enabled(load_enabled_lr()):
+        return text
+
+    kb_out = kb if kb else [KB_TRAY_LINE]
+    lock_out = lock if lock else [LOCK_LINE]
+
+    out: list[str] = []
+    inserted = False
+    for ln in rest:
+        out.append(ln)
+        if not inserted and "ps4-kb-layout.sh apply-default" in ln:
+            out.extend(kb_out)
+            out.extend(lock_out)
+            inserted = True
+    if not inserted:
+        out.extend(kb_out)
+        out.extend(lock_out)
+    body_new = "".join(out)
+    return text[: m.start(2)] + body_new + text[m.end(2) :]
 
 
 def main() -> int:

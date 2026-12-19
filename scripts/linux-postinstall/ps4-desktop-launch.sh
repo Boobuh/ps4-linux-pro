@@ -294,12 +294,11 @@ start_session_helpers_bg() {
     if pgrep -u "$UID_U" -x jwm >/dev/null 2>&1 \
       && ! pgrep -u "$UID_U" -f 'ps4-kb-tray-applet\.py' >/dev/null 2>&1 \
       && [ -x /usr/local/bin/ps4-kb-tray ]; then
-      run_as_user /usr/local/bin/ps4-kb-tray >/tmp/ps4-kb-tray.log 2>&1 &
+      ( exec 9>&-; run_as_user /usr/local/bin/ps4-kb-tray ) </dev/null >/tmp/ps4-kb-tray.log 2>&1 &
+      disown $! 2>/dev/null || true
     fi
-    if pgrep -u "$UID_U" -x jwm >/dev/null 2>&1 \
-      && [ -x /usr/local/sbin/ps4-tray-order-lock.sh ]; then
-      run_as_user /usr/local/sbin/ps4-tray-order-lock.sh once >/tmp/ps4-tray-order-once.log 2>&1 &
-    fi
+    # order-lock once is NOT here — it can jwm -reload before language embeds.
+    # start_language_tray_now + jwm StartupCommand + order-lock watch own the tray.
     if ! pgrep -u "$UID_U" -f '/usr/bin/blueman-applet' >/dev/null 2>&1; then
       if [ -x /usr/local/sbin/ps4-blueman-backend.sh ]; then
         run_as_user /usr/local/sbin/ps4-blueman-backend.sh >/tmp/ps4-blueman-backend.log 2>&1 &
@@ -320,6 +319,13 @@ start_session_helpers() { start_session_helpers_bg; }
 
 # Language StatusIcon must be up with the first painted desktop (NEVER wait for timer).
 # Call after jwm is alive, before SUCCESS — Dock must exist for Gtk StatusIcon.
+play_desktop_boot_sound_once() {
+  [ -x /usr/local/sbin/ps4-desktop-boot-sound.sh ] || return 0
+  ( exec 9>&-; run_as_user /usr/local/sbin/ps4-desktop-boot-sound.sh once ) \
+    </dev/null >>/tmp/ps4-desktop-boot-sound.log 2>&1 &
+  disown $! 2>/dev/null || true
+}
+
 start_language_tray_now() {
   local i
   [ -x /usr/local/bin/ps4-kb-tray ] || return 0
@@ -333,19 +339,31 @@ start_language_tray_now() {
   disown $! 2>/dev/null || true
   for i in 1 2 3 4 5 6 7 8 9 10; do
     if pgrep -u "$UID_U" -f 'ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
-      step "language tray up"
-      # Arm continuous Dock healer so EN/UA cannot vanish after Dock races
-      if ! pgrep -u "$UID_U" -f 'ps4-tray-order-lock\.sh watch' >/dev/null 2>&1 \
-        && [ -x /usr/local/sbin/ps4-tray-order-lock.sh ]; then
-        ( exec 9>&-; run_as_user /usr/local/sbin/ps4-tray-order-lock.sh watch ) \
-          </dev/null >/tmp/ps4-tray-order-watch.log 2>&1 &
-        disown $! 2>/dev/null || true
-      fi
-      return 0
+      break
     fi
     sleep 0.3
   done
-  step "WARN language tray not yet visible — ensure/order-lock will retry"
+  # Do not mark desktop SUCCESS / drop splash until EN/UA is embedded (not orphan).
+  if [ -x /usr/local/sbin/ps4-tray-order-lock.sh ]; then
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+      if run_as_user /usr/local/sbin/ps4-tray-order-lock.sh language-wait 5 2>/dev/null | grep -q 'embedded'; then
+        step "language tray embedded in Dock"
+        break
+      fi
+      sleep 0.2
+    done
+  elif pgrep -u "$UID_U" -f 'ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
+    step "language tray process up (embed check skipped)"
+  else
+    step "WARN language tray not yet visible — ensure/order-lock will retry"
+  fi
+  # Arm continuous Dock healer so EN/UA cannot vanish after Dock races
+  if ! pgrep -u "$UID_U" -f 'ps4-tray-order-lock\.sh watch' >/dev/null 2>&1 \
+    && [ -x /usr/local/sbin/ps4-tray-order-lock.sh ]; then
+    ( exec 9>&-; run_as_user /usr/local/sbin/ps4-tray-order-lock.sh watch ) \
+      </dev/null >/tmp/ps4-tray-order-watch.log 2>&1 &
+    disown $! 2>/dev/null || true
+  fi
 }
 
 XBIN=/usr/lib/Xorg
@@ -385,6 +403,7 @@ if [ -n "$_have_x" ] \
   chvt 1 2>/dev/null || true
   start_language_tray_now
   start_session_helpers
+  play_desktop_boot_sound_once
   step "already have X+WM — SUCCESS (seat + session helpers)"
   printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
   printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
@@ -455,7 +474,14 @@ sleep 0.2
 # Emit key boot milestones to HDMI via unified logger when in logs mode (before X owns VT1).
 _hdmi_step() {
   step "$1"
-  if grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null || [ -f /run/ps4-logger-only ]; then
+  for _p in /usr/local/lib/ps4-boot-paths.sh /bin/ps4-boot-paths.sh "$HDD/ps4-boot-paths.sh"; do
+    [ -f "$_p" ] && . "$_p" 2>/dev/null && break
+  done
+  if command -v ps4_boot_is_anim >/dev/null 2>&1 && ps4_boot_is_anim; then
+    return 0
+  fi
+  if grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null || \
+    grep -q 'ps4_bootdisp=logs' /run/ps4-cmdline 2>/dev/null; then
     local _b
     for _b in /usr/local/sbin/ps4-boot-log.sh /bin/ps4-boot-log.sh /ps4hdd/system/boot/ps4-boot-log.sh; do
       [ -x "$_b" ] || continue
@@ -499,10 +525,22 @@ restore_text_console() {
   done
   chvt 1 2>/dev/null || true
 }
+for _p in /usr/local/lib/ps4-boot-paths.sh /bin/ps4-boot-paths.sh "$HDD/ps4-boot-paths.sh"; do
+  [ -f "$_p" ] && . "$_p" 2>/dev/null && break
+done
+if command -v ps4_boot_is_anim >/dev/null 2>&1 && ps4_boot_is_anim; then
+  [ -x /usr/local/sbin/ps4-anim-hdmi-guard.sh ] && \
+    /usr/local/sbin/ps4-anim-hdmi-guard.sh >/dev/null 2>&1 || true
+fi
 _hdmi_step "starting Xorg (1920x1080@60, keeping fbcon bound)"
 release_console_for_x
+if command -v ps4_boot_is_anim >/dev/null 2>&1 && ps4_boot_is_anim; then
+  [ -x /usr/local/sbin/ps4-boot-splash.sh ] && \
+    /usr/local/sbin/ps4-boot-splash.sh repaint-once >/dev/null 2>&1 || true
+fi
 
-rm -f /run/user/1000/ps4-startx-attempted /tmp/ps4-startx-attempted-1000 2>/dev/null || true
+# NEVER clear ps4-startx-attempted here — getty would re-enter startx-once and thrash
+# launch/HDMI (break-xorg-bootloop / manual retry clears the marker explicitly).
 rm -f /tmp/.X0-lock /tmp/.X1-lock /tmp/.X11-unix/X0 /tmp/.X11-unix/X1 2>/dev/null || true
 
 # Prefer :0; if orphan abstract @/tmp/.X11-unix/X0 blocks bind, use :1 (NEVER ask cable unplug)
@@ -613,6 +651,7 @@ for _i in 1 2 3 4 5 6 7 8 9 10; do
   if pgrep -x jwm >/dev/null 2>&1 || pgrep -x mate-session >/dev/null 2>&1; then
     start_language_tray_now
     start_session_helpers
+    play_desktop_boot_sound_once
     printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
     printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
     for _d in "$HDD" /data/linux/boot /var/lib/ps4-linux-boot /run; do
@@ -642,6 +681,7 @@ if [ "$WM" = mate-session ] && [ -x /usr/bin/jwm ]; then
     if pgrep -x jwm >/dev/null 2>&1; then
       start_language_tray_now
       start_session_helpers
+      play_desktop_boot_sound_once
       printf 'SUCCESS\n' >"$HDD/ps4-boot-health" 2>/dev/null || true
       printf 'SUCCESS\n' >/data/linux/boot/ps4-boot-health 2>/dev/null || true
       for _d in "$HDD" /data/linux/boot /var/lib/ps4-linux-boot /run; do

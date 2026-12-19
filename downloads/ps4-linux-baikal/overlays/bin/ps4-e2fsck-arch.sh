@@ -28,6 +28,43 @@ command -v ps4_boot_log_aliases >/dev/null 2>&1 && ps4_boot_log_aliases 2>/dev/n
 FORCE=/ps4hdd/system/boot/ps4-arch-e2fsck-force
 DONE=/ps4hdd/system/boot/ps4-arch-e2fsck-done
 SKIP=/ps4hdd/system/boot/ps4-arch-e2fsck-skip
+# NEVER-AGAIN: stale /ps4hdd copy called e2fsck_splash before it existed → silent
+# boot hang + kernel spam on HDMI. Pick newest SoT (FTP /data, initramfs /bin).
+ps4_e2fsck_reexec_newest() {
+	[ "${PS4_E2FSCK_REEXEC:-0}" = 1 ] && return 0
+	_best=
+	_best_m=0
+	for _c in /data/linux/boot/ps4-e2fsck-arch.sh /bin/ps4-e2fsck-arch.sh \
+		/ps4hdd/system/boot/ps4-e2fsck-arch.sh; do
+		[ -f "$_c" ] || continue
+		_m=$(stat -c %Y "$_c" 2>/dev/null || echo 0)
+		[ "$_m" -gt "$_best_m" ] && _best=$_c && _best_m=$_m
+	done
+	[ -n "$_best" ] || return 0
+	case "$0" in
+	*"$_best"*) return 0 ;;
+	esac
+	PS4_E2FSCK_REEXEC=1 export PS4_E2FSCK_REEXEC
+	exec /bin/sh "$_best"
+}
+ps4_e2fsck_reexec_newest
+# Boot logs → HDMI + file; anim → fb status + splash (never silent kernel only).
+ps4_e2_logs_mode() {
+	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && return 0
+	[ -f /run/ps4-console-live ] && return 0
+	return 1
+}
+# HDMI status during grow/repair — defined FIRST so no stale partial script can miss it.
+e2fsck_splash() {
+	if [ -x /bin/ps4-fbstatus.sh ]; then
+		/bin/ps4-fbstatus.sh set "$*" 2>/dev/null || true
+	fi
+	[ -e /run ] && printf '%s\n' "$*" >/run/ps4-boot-status 2>/dev/null || true
+	ps4_e2_logs_mode && return 0
+	for _ag in /bin/ps4-anim-hdmi-guard.sh /usr/local/sbin/ps4-anim-hdmi-guard.sh; do
+		[ -x "$_ag" ] && "$_ag" 2>/dev/null && break
+	done
+}
 E2FSCK=/sbin/e2fsck
 BB=/bin/busybox
 SLEEP="$BB sleep"
@@ -38,13 +75,7 @@ export LD_LIBRARY_PATH="/lib:/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 [ -f "$IMG" ] || exit 0
 printf 'ps4-linux: e2fsck-arch begin img=%s\n' "$IMG" >/dev/kmsg 2>/dev/null || true
-
-# Boot logs → HDMI + file; anim → file only (splash owns HDMI).
-ps4_e2_logs_mode() {
-	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && return 0
-	[ -f /run/ps4-console-live ] && return 0
-	return 1
-}
+e2fsck_splash "Checking root image…"
 
 # Nazky >>> helpers (grow + regular e2fsck share these in logs mode)
 _e2_out=/dev/tty0
@@ -99,7 +130,10 @@ grow_banner() { grow_log "$*"; }
 
 # HDMI only (no second LOG append — caller already wrote the durable line)
 grow_hdmi() {
-	# LOGGER-ONLY — never raw printf to tty (SoT already written by grow_log when used)
+	# Animation: always paint fb status (not silent kernel); logs use boot-log HDMI.
+	if ! ps4_e2_logs_mode; then
+		e2fsck_splash "$*"
+	fi
 	ps4_e2_logs_mode || return 0
 	PS4_BLOG_STAGE=grow
 	PS4_BLOG_HDMI_ONLY=1
@@ -158,6 +192,13 @@ grow_stream_cmd() {
 				esac
 			done
 		fi
+		# Heartbeat when progress stalls (animation + logs) — avoids "frozen boot" during long e2fsck
+		if [ $((_t % 60)) -eq 0 ] && [ "$_t" -gt 0 ] 2>/dev/null; then
+			_hb="${_lbl}: still running (${_t}s / max ${_max}s)"
+			echo "$_hb" >>"$LOG" 2>/dev/null || true
+			e2fsck_splash "$_hb"
+			grow_hdmi "$_hb"
+		fi
 		# Soft timeout only (no periodic timer lines on HDMI)
 		if [ "$_t" -ge "$_max" ] 2>/dev/null; then
 			grow_err "TIMEOUT ${_lbl} (limit ${_max}s) — see stamps above for duration"
@@ -172,6 +213,42 @@ grow_stream_cmd() {
 	STREAM_RC=$?
 	grow_log "${_lbl}: finished rc=$STREAM_RC"
 	return 0
+}
+
+# NEVER-AGAIN 2026-12-18: grow_stream_cmd cap 300s → SIGKILL e2fsck (rc=137) on 150G+.
+grow_e2fsck_budget_sec() {
+	_gb=${1:-100}
+	_sec=$((480 + _gb * 6))
+	[ "$_sec" -lt 600 ] 2>/dev/null && _sec=600
+	[ "$_sec" -gt 1800 ] 2>/dev/null && _sec=1800
+	echo "$_sec"
+}
+
+grow_resize_budget_sec() {
+	_gb=${1:-150}
+	_sec=$((300 + _gb * 3))
+	[ "$_sec" -lt 420 ] 2>/dev/null && _sec=420
+	[ "$_sec" -gt 900 ] 2>/dev/null && _sec=900
+	echo "$_sec"
+}
+
+grow_arm_watchdog() {
+	_sec=${1:-1200}
+	touch /run/ps4-boot-watchdog-cancel 2>/dev/null || true
+	for _d in /ps4hdd/system/boot /data/linux/boot /user/system/boot; do
+		[ -d "$_d" ] || mkdir -p "$_d" 2>/dev/null || true
+		[ -d "$_d" ] || continue
+		touch "$_d/ps4-boot-watchdog-cancel" 2>/dev/null || true
+		printf '%s\n' "$_sec" >"$_d/ps4-boot-watchdog-sec.txt" 2>/dev/null || true
+		chmod 0666 "$_d/ps4-boot-watchdog-sec.txt" 2>/dev/null || true
+	done
+}
+
+grow_restore_watchdog_default() {
+	for _d in /ps4hdd/system/boot /data/linux/boot; do
+		[ -d "$_d" ] || continue
+		printf '300\n' >"$_d/ps4-boot-watchdog-sec.txt" 2>/dev/null || true
+	done
 }
 
 # =============================================================================
@@ -276,8 +353,7 @@ ${_verdict}
 	case "$_st" in
 	DONE|SKIP_ALREADY)
 		grow_meta_arch_gb_write "$_ig"
-		# Restore normal 300s watchdog once grow is done (never leave 900s sticky)
-		printf '300\n' >/ps4hdd/system/boot/ps4-boot-watchdog-sec.txt 2>/dev/null || true
+		grow_restore_watchdog_default
 		;;
 	esac
 	# Always mirror the one-line verdict into the boot SoT (grep-friendly).
@@ -352,12 +428,12 @@ grow_flag_clear() {
 if [ -n "$SIZE_SOT" ]; then
 	grow_size_sot_write "$SIZE_SOT"
 	grow_banner "ARCH IMAGE GROW — explicit progress (do NOT power off)"
+	touch /run/ps4-arch-grow-ran 2>/dev/null || true
+	e2fsck_splash "Arch grow in progress — may take 15–25 min"
 	grow_log "=== ps4-arch-grow $(date 2>/dev/null || echo now) ==="
 	grow_log "size SoT: ${SIZE_SOT}G (from $SIZE_SOT_SRC)"
-	# Grow can exceed default 300s watchdog (e2fsck 300 + extend + resize2fs 300).
-	# Pause WD for this boot; desktop SUCCESS still marks health later.
-	touch /run/ps4-boot-watchdog-cancel /ps4hdd/system/boot/ps4-boot-watchdog-cancel 2>/dev/null || true
-	printf '900\n' >/ps4hdd/system/boot/ps4-boot-watchdog-sec.txt 2>/dev/null || true
+	# Grow can exceed default 300s watchdog (scaled e2fsck + resize2fs).
+	grow_arm_watchdog 1200
 	umount /newroot 2>/dev/null || true
 	target_gb=$SIZE_SOT
 	grow_log "image: $IMG"
@@ -404,11 +480,35 @@ if [ -n "$SIZE_SOT" ]; then
 				grow_status_write NEEDED "$cur_gb" "$target_gb" \
 					"not enough free space on /ps4hdd (need ~${need_mb}M, have ${avail_mb}M) — stamp KEPT"
 			else
-				grow_banner "STEP 1/3 — e2fsck -fyv -C0 (verbose + % progress)  ${cur_gb}G→${target_gb}G"
-				grow_log "Pass detail + completion % on HDMI; durable copy in $LOG"
-				grow_stream_cmd "e2fsck" 300 "$E2FSCK" -fyv -C 0 "$IMG"
-				ckrc=${STREAM_RC:-127}
-				grow_log "e2fsck_before_grow_rc=$ckrc"
+				e2fsck_probe_fs
+				ckrc=127
+				_grow_need_full=0
+				if [ -f "$FORCE" ] || [ -f /data/linux/boot/ps4-arch-e2fsck-force ]; then
+					_grow_need_full=1
+				fi
+				case "${FS_KIND:-}" in
+				errors) _grow_need_full=1 ;;
+				esac
+				if [ "$_grow_need_full" != 1 ]; then
+					grow_banner "STEP 1/3 — e2fsck journal_only (fast gate, max 300s) ${cur_gb}G→${target_gb}G"
+					grow_stream_cmd "e2fsck-journal" 300 "$E2FSCK" -fp -E journal_only -C 0 "$IMG"
+					ckrc=${STREAM_RC:-127}
+					grow_log "e2fsck_journal_before_grow_rc=$ckrc"
+				fi
+				if [ "$_grow_need_full" = 1 ] || { [ "$ckrc" != "0" ] && [ "$ckrc" != "1" ]; }; then
+					_e2_budget=$(grow_e2fsck_budget_sec "$cur_gb")
+					grow_banner "STEP 1/3 — e2fsck -fyv -C0 (max ${_e2_budget}s) ${cur_gb}G→${target_gb}G"
+					grow_log "Pass detail + completion % on HDMI; durable copy in $LOG"
+					grow_stream_cmd "e2fsck" "$_e2_budget" "$E2FSCK" -fyv -C 0 "$IMG"
+					ckrc=${STREAM_RC:-127}
+					grow_log "e2fsck_before_grow_rc=$ckrc"
+					if [ "$ckrc" != "0" ] && [ "$ckrc" != "1" ]; then
+						grow_warn "e2fsck -fyv rc=$ckrc — retry journal_only for grow gate"
+						grow_stream_cmd "e2fsck-preen" 300 "$E2FSCK" -fp -E journal_only -C 0 "$IMG"
+						ckrc=${STREAM_RC:-127}
+						grow_log "e2fsck_preen_before_grow_rc=$ckrc"
+					fi
+				fi
 				if [ "$ckrc" = "0" ] || [ "$ckrc" = "1" ]; then
 					grow_ok "STEP 1/3 done — filesystem clean enough to grow (rc=$ckrc)"
 					# NEVER-AGAIN 2026-12-17: on PS4 UFS, `dd count=0 seek=` is a NO-OP
@@ -446,11 +546,12 @@ if [ -n "$SIZE_SOT" ]; then
 						grow_ok "STEP 2/3 done — Arch.img file is now ${new_gb}G on disk"
 						grow_banner "STEP 3/3 — resize2fs (grow ext FS; -p % if supported)"
 						# Prefer -fp (force + percentage). Fallback -f if musl build lacks -p.
-						grow_stream_cmd "resize2fs" 300 "$RESIZE2FS" -fp "$IMG"
+						_rsz_budget=$(grow_resize_budget_sec "$target_gb")
+						grow_stream_cmd "resize2fs" "$_rsz_budget" "$RESIZE2FS" -fp "$IMG"
 						rrc=${STREAM_RC:-127}
 						if [ "$rrc" != "0" ] && grep -qiE 'invalid option|unrecognized' /run/ps4-e2-stream.out /tmp/ps4-e2-stream.out 2>/dev/null; then
 							grow_warn "resize2fs -p not supported — retrying -f only"
-							grow_stream_cmd "resize2fs" 300 "$RESIZE2FS" -f "$IMG"
+							grow_stream_cmd "resize2fs" "$_rsz_budget" "$RESIZE2FS" -f "$IMG"
 							rrc=${STREAM_RC:-127}
 						fi
 						grow_log "resize2fs_rc=$rrc"
@@ -495,6 +596,18 @@ if [ -n "$SIZE_SOT" ]; then
 	fi
 	grow_log "=== ps4-arch-grow end (grep VERDICT: for outcome — ignore older cur_mb lines) ==="
 	grow_log ""
+	# NEVER chain a second full e2fsck after grow already scanned (watchdog FORCE → 300s hang loop).
+	for _gf in /ps4hdd/system/boot/ps4-arch-grow-status /data/linux/boot/ps4-arch-grow-status; do
+		[ -f "$_gf" ] || continue
+		_gst=$(grep '^STATE=' "$_gf" 2>/dev/null | head -1)
+		case "$_gst" in
+		STATE=NEEDED|STATE=RUNNING|STATE=FAILED)
+			rm -f "$FORCE" /data/linux/boot/ps4-arch-e2fsck-force 2>/dev/null || true
+			grow_log "post-grow: skip duplicate e2fsck ($_gst) — continuing boot"
+			exit 0
+			;;
+		esac
+	done
 fi
 
 # Previous boot health is captured by init BEFORE health_set BOOTING.
@@ -567,14 +680,6 @@ e2fsck_probe_fs() {
 		return 0
 	fi
 	FS_KIND=clean
-}
-
-e2fsck_splash() {
-	if [ -x /bin/ps4-fbstatus.sh ]; then
-		/bin/ps4-fbstatus.sh set "$*" 2>/dev/null || true
-	fi
-	[ -e /run ] || return 0
-	printf '%s\n' "$*" >/run/ps4-boot-status 2>/dev/null || true
 }
 
 # Sets E2_MODE=skip|journal|full and E2_REASON.
@@ -719,9 +824,12 @@ grow_log "e2fsck: $_e2ver"
 # -v -C 0 = pass detail + % on HDMI. journal_only does not walk the inode tables.
 case "$E2_MODE" in
 full)
+	_img_gb=$(( $(stat -c %s "$IMG" 2>/dev/null || echo 0) / 1073741824 ))
+	[ "$_img_gb" -lt 1 ] && _img_gb=100
+	_full_budget=$(grow_e2fsck_budget_sec "$_img_gb")
 	e2fsck_splash "e2fsck repair ($E2_REASON)..."
-	grow_banner "e2fsck FULL — -fyv -C0 ($E2_REASON, max 300s)"
-	grow_stream_cmd "e2fsck" 300 "$E2FSCK" -fyv -C 0 "$IMG"
+	grow_banner "e2fsck FULL — -fyv -C0 ($E2_REASON, max ${_full_budget}s)"
+	grow_stream_cmd "e2fsck" "$_full_budget" "$E2FSCK" -fyv -C 0 "$IMG"
 	rc=${STREAM_RC:-127}
 	;;
 journal)

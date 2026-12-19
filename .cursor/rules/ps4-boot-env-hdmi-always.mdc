@@ -1,0 +1,27 @@
+# Boot env + HDMI output (NEVER-AGAIN 2026-12-19)
+
+Incident: stale `/ps4hdd/.../ps4-e2fsck-arch.sh` called `e2fsck_splash` before it
+existed → boot hung after minimal heal; HDMI showed only `ps4_gbe` kernel spam.
+
+## Required
+
+| Layer | Rule |
+|-------|------|
+| **e2fsck** | `ps4_e2fsck_reexec_newest` — pick `/data/linux/boot` → `/bin` → `/ps4hdd`; `e2fsck_splash()` defined **before** any caller |
+| **init** | Mirror FTP e2fsck to HDD; run **data → bin → hdd**; retry `/bin` if log contains `e2fsck_splash: not found`; call `ps4-anim-hdmi-guard.sh` after e2fsck on anim |
+| **heal** | Thin helpers copied **data → bin → hdd** (include `ps4-boot-paths.sh`, `ps4-anim-hdmi-guard.sh`, `ps4-e2fsck-arch.sh`) |
+| **desktop-pre** | Source `ps4-boot-paths.sh` from `/data` first; anim branch runs anim hdmi guard from all paths |
+| **anim HDMI** | `e2fsck_splash` + `grow_hdmi` paint **fb status** on anim (not silent printk); logs mode uses `ps4-boot-log.sh` |
+| **sync** | Lint gate `check-boot-env-hdmi-always.sh`; full sync mirrors boot SoT |
+
+## Forbidden
+
+- Preferring stale HDD e2fsck over `/data/linux/boot` or initramfs `/bin`
+- Anim boot with no fb splash/status during root-image check or early Arch
+- Claiming boot OK when SoT log stops right after `minimal heal done` with no desktop-pre
+
+## Check
+
+```bash
+bash scripts/check-boot-env-hdmi-always.sh
+```

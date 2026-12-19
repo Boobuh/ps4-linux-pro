@@ -40,8 +40,8 @@ CQ page `0x80` ≠ this SMBus map. IRQ useful only as **observer** (`CQ 0x10f7` 
 | H2 | Kick = **set bit0 @ `0x8f`** | Heuristic + ADV-like “start bit” | **Banned** — wedged ICC | Power-hold |
 | H3 | Kick = **toggle `0x8f`** (clear then set, or pulse) | `0x8f` writable; idle `0x01` | Banned until Orbis sniff | High |
 | H4 | Kick = bit in **`0x8d`** (e.g. bit0/1) not `0x8f` | Nearby writable ctrl | Ban live kick; RO watch only | High |
-| H5 | Kick = write **len last** with bit7 set (`0x59 = len\|0x80`) | Some bridges encode “go” in len | Try as **fill-only** variant (write len with high bit, still no extra kick reg) | Medium if bit triggers HW |
-| H6 | Kick = write **`0x5a` or `0x5b`** after len | Extra W bytes next to len | Fill-only: set `0x5a=1` after len | Medium |
+| H5 | Kick = write **len last** with bit7 set (`0x59 = len\|0x80`) | Some bridges encode “go” in len | **Driver:** `tx_mode=1 tx_fill_variant=1` (no kick reg) | Medium if bit triggers HW |
+| H6 | Kick = write **`0x5a` or `0x5b`** after len | Extra W bytes next to len | **Driver:** `tx_mode=1 tx_fill_variant=2` (`tx_aux_reg=0x5a tx_aux_val=1`) | Medium |
 | H7 | Need **LA / logical addr reg** before TX | LA stayed unallocated | Soft: find LA map via RO diff under Orbis… needs sniff | — |
 | H8 | Need **IRQ unmask** on page `0x10` before TX | f0f RX uses IRQ; TX may too | CQ **READ** only for now | CQ WRITE = unknown |
 | H9 | TX is **EMC-only** (`hdmiw` / `cec_task`); Linux SMBus can fill but never start | Orbis owns sequencer | Explains fill OK + all kicks wedge | Accept until UART |
@@ -63,6 +63,16 @@ flowchart TD
   J --> K[Diff Orbis TX writes → proven kick]
   K --> L[tx_mode=2 with THAT reg only]
 ```
+
+### Driver module params (`ps4_cec.ko`)
+
+| Param | Default | Meaning |
+|-------|---------|---------|
+| `tx_mode` | 0 | 0=soft, 1=fill, **2=kick (banned live)** |
+| `tx_fill_variant` | 0 | 0=plain len@`0x59`; **1=H5** `len\|0x80`; **2=H6** aux after len |
+| `tx_aux_reg` / `tx_aux_val` | `0x5a` / `1` | Used only when `tx_fill_variant=2` and `tx_mode=1` |
+
+Live ladder: `scripts/linux-postinstall/ps4-cec-instigate-safe.sh` (CQ RO → SMBus RO window → fill baseline → H5/H6 → back to `tx_mode=0`). Gate: `scripts/check-ps4-cec-fill-variant.sh`.
 
 ### Allowed without UART
 

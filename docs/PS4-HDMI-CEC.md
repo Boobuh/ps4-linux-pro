@@ -70,7 +70,7 @@ Gladius DP ──► MN864729 (DP→HDMI) ──► HDMI plug (+ CEC wire)
 | SMBus RO dump | RX `0x61–69` idle `0`; window `0x50–0x5f` / `0x80` / `0x8d` / `0x8f=0x01` — **TX start still unknown** |
 | TV Sync | **Not proven on wire.** **`tx_mode=1` fill-only** OK (no wedge). Any **`tx_mode=2` / kick** wedges ICC → power-hold. Default **`tx_mode=0`**. |
 | Clean Boot soft session | 2026-12-18 ~09:52: `insmod` cec+ps4_cec `tx_mode=0` → `/dev/cec0`; CQ RO OK; phys `1.0.0.0`; **D=0**; Lightshot desktop OK — see **Experiment log** below |
-| Helpers | `ps4-cec-tv-switch.sh`, `ps4-cec-tx-fill-probe.sh` (fill-only); **`ps4-cec-cq-ro-probe.sh`** (CQ READ only) |
+| Helpers | `ps4-cec-instigate-safe.sh` (ladder); `ps4-cec-smbus-ro-window.sh`; `ps4-cec-tx-fill-probe.sh` (fill-only); **`ps4-cec-cq-ro-probe.sh`** (CQ READ only); `ps4-cec-tv-switch.sh` |
 | Recovery today | `ps4-hdmi-mode-bounce.sh` (720p↔1080p) — never ask to unplug |
 | Driver | `vendor/ps4-mn864729-cec/` — RX poll (f0f) + **async** TX workqueue; `tx_mode` 0/1/2 |
 | Build gates | `check-ps4-cec-prebuild.sh` → Docker `build-neocine-mts-cec.sh` → `CLEAN_ps4_cec=1` / `CLEAN_ps4_tree=1` / `NOUNUSED_OK` |
@@ -112,6 +112,7 @@ Chronology of live discovery on Baikal Pro (`.7` / `.11`). Goal: Bravia Sync TV 
 | Sick rootfs reboot | `/usr/local/sbin/ps4-orbis-reboot.sh` EIO on dying `loop0` | **scp helper → `/tmp` + sysrq `b`** → Orbis (user-confirmed) |
 | HDD check | Post-reboot e2fsck on Arch.img | Long; SSH returns after |
 | Clean Boot soft | 09:52 load `tx_mode=0`; CQ RO reconfirm; phys `1.0.0.0`; Lightshot | Desktop OK; **D=0**; Sync still open |
+| Instigate (repo) | `tx_fill_variant` H5/H6 in driver; `ps4-cec-instigate-safe.sh`; SMBus RO `0x50–0x8f` | **Offline + next live SSH** — no kick; run instigate when session stable |
 
 **Still open:** proven TX start (kick) register/sequence — see **Offline TX map hunt** below.
 

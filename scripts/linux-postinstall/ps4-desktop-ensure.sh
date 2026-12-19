@@ -22,6 +22,9 @@ exec 9>"$LOCK"
 if ! flock -n 9; then
   # NEVER-AGAIN 2026-12-18: even when ensure.lock is busy, still arm language tray.
   # Full desktop heal can wait; EN/UA StatusIcon must not stay missing for minutes.
+  if [ -x /usr/local/sbin/ps4-pcmanfm-desktop-keepalive.sh ]; then
+    /usr/local/sbin/ps4-pcmanfm-desktop-keepalive.sh psxita >/dev/null 2>&1 || true
+  fi
   if ! pgrep -u psxita -f 'ps4-kb-tray-applet\.py' >/dev/null 2>&1; then
     if [ -x /usr/local/sbin/ps4-kb-tray-keepalive.sh ]; then
       /usr/local/sbin/ps4-kb-tray-keepalive.sh psxita >/dev/null 2>&1 || true
@@ -127,10 +130,13 @@ x_responsive() {
 desktop_procs_up() {
   pgrep -x Xorg >/dev/null 2>&1 || return 1
   [ -S /tmp/.X11-unix/X0 ] || return 1
-  pgrep -x jwm >/dev/null 2>&1 && return 0
-  # rare opt-in mate
-  [ -f "$HDD/ps4-want-mate" ] && pgrep -x mate-session >/dev/null 2>&1 && return 0
-  return 1
+  # rare opt-in mate (no pcmanfm)
+  if [ -f "$HDD/ps4-want-mate" ] && pgrep -x mate-session >/dev/null 2>&1; then
+    return 0
+  fi
+  pgrep -x jwm >/dev/null 2>&1 || return 1
+  pgrep -u psxita -f 'pcmanfm --desktop' >/dev/null 2>&1 || return 1
+  return 0
 }
 
 desktop_up() {
@@ -234,6 +240,9 @@ fi
 if [ "$_X_PROBED_OK" = 1 ] && desktop_procs_up; then
   hold_gettys
   ensure_language_tray
+  if [ -x /usr/local/sbin/ps4-pcmanfm-desktop-keepalive.sh ]; then
+    /usr/local/sbin/ps4-pcmanfm-desktop-keepalive.sh psxita >/dev/null 2>&1 || true
+  fi
   # Rate-limit success spam (timer fires forever)
   now=$(date +%s 2>/dev/null || echo 0)
   last=0
@@ -245,14 +254,26 @@ if [ "$_X_PROBED_OK" = 1 ] && desktop_procs_up; then
       /usr/local/sbin/ps4-jwmrc-failsafe.sh status psxita >/dev/null 2>&1 || true
     fi
   fi
+  # Wallpaper-only / ghost-JWM: pcmanfm mapped but shortcuts or tray not rendered.
+  SHORTCUTS_STAMP=/run/user/1000/ps4-desktop-shortcuts-heal-stamp
+  _sh_last=0
+  [ -f "$SHORTCUTS_STAMP" ] && _sh_last=$(cat "$SHORTCUTS_STAMP" 2>/dev/null || echo 0)
+  if [ -x /usr/local/sbin/ps4-desktop-icons-failsafe.sh ] \
+    && [ $((now - _sh_last)) -ge 90 ] 2>/dev/null; then
+    if command -v timeout >/dev/null 2>&1; then
+      timeout 40 /usr/local/sbin/ps4-desktop-icons-failsafe.sh once >/dev/null 2>&1 || true
+    else
+      /usr/local/sbin/ps4-desktop-icons-failsafe.sh once >/dev/null 2>&1 || true
+    fi
+    echo "$now" >"$SHORTCUTS_STAMP" 2>/dev/null || true
+  fi
   exit 0
 fi
 
 rm -f "$OK_STAMP" 2>/dev/null || true
 hold_gettys
 
-# Clear helpers that previously hung launch (leave X alone until we decide to reset)
-pkill -f 'ps4-desktop-icons-failsafe' 2>/dev/null || true
+# Do not kill icons-failsafe watch here — keepalive/timer restore pcmanfm (NEVER-AGAIN wallpaper-only).
 pkill -f 'bluetoothctl' 2>/dev/null || true
 
 # Partial desktop: X without WM, or orphan WM / stale socket → clean slate for launch
@@ -283,6 +304,20 @@ if pgrep -x Xorg >/dev/null 2>&1 \
     rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 2>/dev/null || true
     sleep 1
   fi
+fi
+
+LAUNCH_FAIL=/run/ps4-desktop-launch-fail-stamp
+LAUNCH_FAIL_N=/run/ps4-desktop-launch-fail-count
+_lfc=0
+[ -f "$LAUNCH_FAIL_N" ] && _lfc=$(cat "$LAUNCH_FAIL_N" 2>/dev/null || echo 0)
+_lf_last=0
+[ -f "$LAUNCH_FAIL" ] && _lf_last=$(cat "$LAUNCH_FAIL" 2>/dev/null || echo 0)
+# Back off HDMI/log spam when X never stays up (getty already one-shot via startx-once hold).
+_lf_wait=$((30 + _lfc * 15))
+[ "$_lf_wait" -gt 180 ] && _lf_wait=180
+if [ "$_lfc" -ge 2 ] && [ $((now - _lf_last)) -lt "$_lf_wait" ] 2>/dev/null; then
+  step "launch backoff ${_lf_wait}s (fail count=${_lfc}) — skip"
+  exit 0
 fi
 
 step "desktop missing — launching (bounded 90s)"
@@ -316,8 +351,11 @@ if desktop_up; then
   ensure_language_tray
   chvt 1 2>/dev/null || true
   date +%s >"$OK_STAMP" 2>/dev/null || true
+  rm -f "$LAUNCH_FAIL" "$LAUNCH_FAIL_N" 2>/dev/null || true
   step "SUCCESS after launch rc=$rc"
   exit 0
 fi
+echo $((_lfc + 1)) >"$LAUNCH_FAIL_N" 2>/dev/null || true
+date +%s >"$LAUNCH_FAIL" 2>/dev/null || true
 step "FAIL still no desktop rc=$rc — timer will retry"
 exit 1

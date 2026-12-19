@@ -98,10 +98,15 @@ paint_raw() {
   sz=$(wc -c <"$raw" | tr -d ' ')
   [[ "$sz" == "$need" ]] || return 1
   unblank_fb
-  # Single sized write — reduces mid-scan tearing vs streaming cat
-  dd if="$raw" of="$FBDEV" bs="$need" count=1 conv=fsync status=none 2>/dev/null || \
+  # Anim path: skip fsync — steady ~12fps; fsync stalls the spinner half the time.
+  if [[ "${PS4_SPLASH_FAST:-0}" == "1" ]]; then
     dd if="$raw" of="$FBDEV" bs="$need" count=1 status=none 2>/dev/null || \
-    cat "$raw" >"$FBDEV" 2>/dev/null || return 1
+      cat "$raw" >"$FBDEV" 2>/dev/null || return 1
+  else
+    dd if="$raw" of="$FBDEV" bs="$need" count=1 conv=fsync status=none 2>/dev/null || \
+      dd if="$raw" of="$FBDEV" bs="$need" count=1 status=none 2>/dev/null || \
+      cat "$raw" >"$FBDEV" 2>/dev/null || return 1
+  fi
   return 0
 }
 
@@ -178,26 +183,34 @@ show_error_console() {
 
 cmd="${1:-start}"
 case "$cmd" in
+repaint-once)
+  touch /run/ps4-anim-product-active 2>/dev/null || true
+  export PS4_SPLASH_FAST=1
+  PS4_SPLASH_FRAME=$(($(date +%s 2>/dev/null || echo 0) % 12)) paint_splash || true
+  exit 0
+  ;;
 start)
   # Menu Boot logs → never paint Arch boot animation; desktop owns HDMI.
   _bd=$(tr -d ' \n\r\t' </ps4hdd/system/boot/ps4-boot-display.txt 2>/dev/null | tr 'A-Z' 'a-z')
   [[ -z "$_bd" ]] && _bd=$(tr -d ' \n\r\t' </data/linux/boot/ps4-boot-display.txt 2>/dev/null | tr 'A-Z' 'a-z')
   if [[ "$_bd" == "logs" || "$_bd" == "log" || "$_bd" == "verbose" || "$_bd" == "console" ]] || \
-     [[ -f /ps4hdd/system/boot/ps4-no-boot-anim ]] || [[ -f /data/linux/boot/ps4-no-boot-anim ]] || \
      grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null; then
     echo ok >"$MODEFILE"
     touch /run/ps4-splash-stop /run/ps4-splash-closed 2>/dev/null || true
     echo "splash start refused — Boot logs / no-anim (go to desktop)"
     exit 0
   fi
-  # NEVER restart if already exited/closed/failed/handoff (wipes text / fights Mate).
+  # Resumable after initramfs handoff freeze (anim product clears durable close flags).
+  if grep -q 'ps4_bootdisp=anim' /proc/cmdline 2>/dev/null; then
+    touch /run/ps4-anim-product-active 2>/dev/null || true
+    rm -f /ps4hdd/system/boot/ps4-splash-handoff.txt /data/linux/boot/ps4-splash-handoff.txt \
+      /ps4hdd/system/boot/ps4-splash-closed /data/linux/boot/ps4-splash-closed 2>/dev/null || true
+    rm -f /run/ps4-splash-closed /run/ps4-splash-frozen /run/ps4-splash-stop 2>/dev/null || true
+  fi
+  # NEVER restart if already exited/closed/failed (wipes text / fights Mate).
   _mode_now=$(cat "$MODEFILE" 2>/dev/null || true)
   if [[ "$_mode_now" == "ok" || "$_mode_now" == "fail" ]] || \
      [[ -f /run/ps4-splash-closed ]] || [[ -f /run/ps4-splash-frozen ]] || \
-     [[ -f /ps4hdd/system/boot/ps4-splash-closed ]] || \
-     [[ -f /ps4hdd/system/boot/ps4-splash-handoff.txt ]] || \
-     [[ -f /data/linux/boot/ps4-splash-closed ]] || \
-     [[ -f /data/linux/boot/ps4-splash-handoff.txt ]] || \
      [[ -f /run/ps4-boot-success ]] || [[ -f /run/ps4-linux-boot/failed ]]; then
     echo ok >"$MODEFILE"
     touch /run/ps4-splash-stop /run/ps4-splash-closed 2>/dev/null || true
@@ -209,76 +222,124 @@ start)
     exit 0
   fi
   echo splash >"$MODEFILE"
+  touch /run/ps4-anim-product-active 2>/dev/null || true
   mount -o remount,rw,errors=continue / 2>/dev/null || true
-  echo 0 >/proc/sys/kernel/printk 2>/dev/null || true
+  printf '0 0 0 0\n' >/proc/sys/kernel/printk 2>/dev/null || true
   dmesg -n 0 2>/dev/null || true
   for v in /sys/class/vtconsole/vtcon*; do
     [[ -e "$v/bind" ]] && echo 0 >"$v/bind" 2>/dev/null || true
   done
-  # Stop any leftover initramfs animator
-  touch /run/ps4-splash-stop 2>/dev/null || true
-  [[ -f /run/ps4-splash.pid ]] && kill "$(cat /run/ps4-splash.pid)" 2>/dev/null || true
   unblank_fb
   umask 000
   mkdir -p /var/log /tmp
   chmod 1777 /tmp
-  # Keep /var/log root-owned 755 — 1777 breaks logrotate ("can't create"/skip wtmp)
   chmod 755 /var/log 2>/dev/null || true
   rm -f /var/log/Xorg.*.log /var/log/Xorg.*.log.old /tmp/Xorg.*.log /tmp/Xorg.*.log.old 2>/dev/null || true
 
-  # First paint immediately, then ~4 fps until desktop (Xorg/jwm) is ready
+  # First paint before stopping initramfs animator — avoids frozen handoff gap on HDMI.
+  export PS4_SPLASH_FAST=1
   PS4_SPLASH_FRAME=0 paint_splash || true
+  touch /run/ps4-splash-stop 2>/dev/null || true
+  [[ -f /run/ps4-splash.pid ]] && kill "$(cat /run/ps4-splash.pid)" 2>/dev/null || true
+
   (
-    fr=0
-    while [[ -f "$MODEFILE" ]] && [[ "$(cat "$MODEFILE" 2>/dev/null)" == splash ]]; do
-      # Desktop ready — jwm/mate, or Xorg without fatal log (not bare pgrep Xorg)
-      _x_ok=0
-      if pgrep -x jwm >/dev/null 2>&1 || pgrep -x mate-session >/dev/null 2>&1; then
-        _x_ok=1
-      elif pgrep -x Xorg >/dev/null 2>&1; then
-        if [[ ! -f /tmp/startx.log ]] || ! grep -qE 'Only console users|Fatal server error' /tmp/startx.log 2>/dev/null; then
-          _x_ok=1
-        fi
-      fi
-      if [[ "$_x_ok" -eq 1 ]]; then
-        echo ok >"$MODEFILE"
-        touch /run/ps4-boot-success 2>/dev/null || true
+    set +e
+    command -v renice >/dev/null 2>&1 && renice -n -15 -p $$ >/dev/null 2>&1 || true
+    command -v ionice >/dev/null 2>&1 && ionice -c1 -n0 -p $$ >/dev/null 2>&1 || true
+
+    local w h bpp stride need _spin_us=83333 fr=0 tick=0
+    read -r w h bpp stride need < <(fb_geom)
+    [[ "$need" -gt 0 ]] || need=8294400
+
+    # Tmpfs frame cache — never read 8MB HDD fbraw inside the hot loop.
+    local _ram=/run/ps4-splash-frames
+    mkdir -p "$_ram" 2>/dev/null || true
+    local _i _idx _raw _best
+    for _i in $(seq 0 11); do
+      _idx=$(printf '%02d' "$_i")
+      _best=
+      for _raw in \
+        "$_ram/frame${_idx}.fbraw" \
+        "$SPLASH_DIR/ps4-arch-boot-splash-frame${_idx}.fbraw" \
+        "/data/linux/boot/ps4-arch-boot-splash-frame${_idx}.fbraw" \
+        "/ps4hdd/system/boot/ps4-arch-boot-splash-frame${_idx}.fbraw"
+      do
+        [[ -r "$_raw" ]] || continue
+        _best=$_raw
         break
+      done
+      [[ -n "$_best" ]] || continue
+      if [[ "$_best" != "$_ram/frame${_idx}.fbraw" ]]; then
+        cp -f "$_best" "$_ram/frame${_idx}.fbraw" 2>/dev/null || true
       fi
-      if [[ -f /run/ps4-boot-success ]] || [[ -f /run/ps4-splash-stop ]]; then
-        echo ok >"$MODEFILE"
-        break
-      fi
+    done
+
+    spin_paint() {
+      local n=$1
+      local idx
+      idx=$(printf '%02d' "$(( n % 12 ))")
+      local f="$_ram/frame${idx}.fbraw"
+      [[ -r "$f" ]] || return 1
+      paint_raw "$f" "$need"
+    }
+
+    spin_usleep() {
+      local u=$1
+      [[ "$u" -gt 0 ]] || return 0
       if command -v usleep >/dev/null 2>&1; then
-        usleep 250000
-      elif [[ -x /bin/busybox ]]; then
-        /bin/busybox usleep 250000 2>/dev/null || sleep 1
-      else
-        sleep 1
+        usleep "$u" 2>/dev/null && return 0
       fi
-      [[ "$(cat "$MODEFILE" 2>/dev/null)" == splash ]] || break
+      if [[ -x /bin/busybox ]]; then
+        /bin/busybox usleep "$u" 2>/dev/null && return 0
+      fi
+      sleep 1 2>/dev/null || true
+    }
+
+    while [[ -f "$MODEFILE" ]] && [[ "$(cat "$MODEFILE" 2>/dev/null)" == splash ]]; do
+      if [[ -f /run/ps4-desktop-startup-splash-armed ]] || [[ -f /run/ps4-boot-success ]]; then
+        echo ok >"$MODEFILE"
+        break
+      fi
+      if [[ -f /run/ps4-splash-stop ]] && [[ ! -f /run/ps4-splash-frozen ]]; then
+        echo ok >"$MODEFILE"
+        break
+      fi
+
+      spin_paint "$fr" || PS4_SPLASH_FRAME=$fr paint_splash || true
       fr=$(( (fr + 1) % 12 ))
-      PS4_SPLASH_FRAME=$fr paint_splash || true
-      # Auto-heal startx from systemd (Xorg.wrap + /dev/null) — stop infinite spinner
-      for _sxlog in /ps4hdd/system/boot/ps4-startx.log /data/linux/boot/ps4-startx.log /tmp/startx.log; do
-        [[ -r "$_sxlog" ]] || continue
-        if grep -qE 'Only console users|/dev/null: Permission denied' "$_sxlog" 2>/dev/null; then
-          if [[ -x /usr/local/sbin/ps4-fix-xorg-wrap-devnull.sh ]]; then
-            /usr/local/sbin/ps4-fix-xorg-wrap-devnull.sh || true
+      tick=$((tick + 1))
+
+      if [[ $((tick % 12)) -eq 0 ]]; then
+        [[ -x /usr/local/sbin/ps4-hush-console.sh ]] && \
+          /usr/local/sbin/ps4-hush-console.sh printk >/dev/null 2>&1 || true
+      fi
+      if [[ $((tick % 24)) -eq 0 ]] && [[ -x /usr/local/sbin/ps4-anim-hdmi-guard.sh ]]; then
+        /usr/local/sbin/ps4-anim-hdmi-guard.sh >/dev/null 2>&1 || true
+      fi
+      # Heavy heals off the hot path (~4s) — grepping HDD every frame froze the spinner.
+      if [[ $((tick % 48)) -eq 0 ]]; then
+        for _sxlog in /tmp/startx.log /data/linux/boot/ps4-startx.log /ps4hdd/system/boot/ps4-startx.log; do
+          [[ -r "$_sxlog" ]] || continue
+          if grep -qE 'Only console users|/dev/null: Permission denied' "$_sxlog" 2>/dev/null; then
+            [[ -x /usr/local/sbin/ps4-fix-xorg-wrap-devnull.sh ]] && \
+              /usr/local/sbin/ps4-fix-xorg-wrap-devnull.sh || true
             systemctl reset-failed ps4-desktop.service 2>/dev/null || true
             systemctl restart ps4-desktop.service 2>/dev/null || true
+            break
           fi
-          break
+        done
+        if systemctl is-failed --quiet local-fs.target 2>/dev/null; then
+          show_error_console "local-fs.target failed"
+          exit 0
         fi
-      done
-      if systemctl is-failed --quiet local-fs.target 2>/dev/null; then
-        show_error_console "local-fs.target failed"
-        exit 0
+        if [[ -f /run/ps4-linux-boot/failed ]]; then
+          show_error_console "$(cat /run/ps4-linux-boot/failed 2>/dev/null || echo boot failed)"
+          exit 0
+        fi
       fi
-      if [[ -f /run/ps4-linux-boot/failed ]]; then
-        show_error_console "$(cat /run/ps4-linux-boot/failed 2>/dev/null || echo boot failed)"
-        exit 0
-      fi
+
+      spin_usleep "$_spin_us"
+      [[ "$(cat "$MODEFILE" 2>/dev/null)" == splash ]] || break
     done
     rm -f "$PIDFILE" 2>/dev/null || true
   ) &

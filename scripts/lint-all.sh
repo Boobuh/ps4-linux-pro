@@ -45,16 +45,23 @@ for c in \
   check-tray-clock-viewable.sh \
   check-desktop-refresh-no-move.sh \
   check-desktop-refresh-heal.sh \
+  check-desktop-shortcuts-render.sh \
+  check-pcmanfm-desktop-keepalive.sh \
+  check-desktop-align-grid.sh \
   check-xorg-no-llvm-preload.sh \
   check-x-input-watchdog-no-boot-reboot.sh \
   check-boot-speed-skip.sh \
   check-kb-tray-restart-policy.sh \
   check-hdmi-no-modeset-boot.sh \
+  check-boot-anim-no-log-leak.sh \
+  check-boot-display-two-products.sh \
+  check-boot-env-hdmi-always.sh \
   run-cpp-unit-tests.sh \
   check-no-blind-mkdir.sh \
   check-no-bare-sysrq.sh \
   check-baikal-acpi-off.sh \
-  check-pkg-single.sh
+  check-pkg-single.sh \
+  check-ps4-cec-fill-variant.sh
 do
   [[ -x "$REPO/scripts/$c" || -f "$REPO/scripts/$c" ]] || continue
   echo "=== $c ==="

@@ -25,17 +25,14 @@ PS4_BLOG_ERR='\033[1;30m>\033[0;31m>\033[1;31m>'
 PS4_BLOG_RESET='\033[0m'
 
 ps4_blog_is_logs() {
-	# /run flags first — survive eumount /proc (cmdline vanishes with /proc)
+	# HDMI >>> product only — delegate to boot-paths (shared with hush/display/e2fsck).
+	if command -v ps4_boot_is_logs >/dev/null 2>&1; then
+		ps4_boot_is_logs
+		return $?
+	fi
+	# Minimal fallback if paths not sourced yet (initramfs early)
 	[ -f /run/ps4-console-live ] && return 0
-	[ -f /run/ps4-logs-started ] && return 0
-	[ -f /run/ps4-boot-display ] && \
-		grep -qiE '^(logs|log|verbose|console|text)$' /run/ps4-boot-display 2>/dev/null && return 0
 	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && return 0
-	grep -q 'ps4_bootdisp=logs' /run/ps4-cmdline 2>/dev/null && return 0
-	[ -f /ps4hdd/system/boot/ps4-boot-display.txt ] && \
-		grep -qiE '^(logs|log|verbose|console|text)$' /ps4hdd/system/boot/ps4-boot-display.txt 2>/dev/null && return 0
-	[ -f /data/linux/boot/ps4-boot-display.txt ] && \
-		grep -qiE '^(logs|log|verbose|console|text)$' /data/linux/boot/ps4-boot-display.txt 2>/dev/null && return 0
 	return 1
 }
 
@@ -249,6 +246,18 @@ ps4_blog_emit() {
 	*[![:space:]]*) ;;
 	*) return 0 ;;
 	esac
+	# Boot animation: SoT/file only — NEVER >>> on /dev/console (cliff FORCE included).
+	if ! ps4_blog_is_logs; then
+		[ "${PS4_BLOG_HDMI_ONLY:-0}" = "1" ] && return 0
+		_stage=${PS4_BLOG_STAGE:-console}
+		if command -v ps4_boot_log >/dev/null 2>&1; then
+			ps4_boot_log "$_stage" "$_msg"
+		else
+			printf '%s [%s] %s\n' "$(ps4_blog_stamp)" "$_stage" "$_msg" \
+				>>/ps4hdd/system/boot/ps4-boot.log 2>/dev/null || true
+		fi
+		return 0
+	fi
 	# Before unified takeover: queue (no half-screen raw paint)
 	if [ "${PS4_BLOG_FORCE:-0}" != "1" ] && [ ! -f /run/ps4-logs-started ]; then
 		ps4_blog_queue_early "$_kind" "$_msg"
@@ -449,7 +458,12 @@ ps4_blog_await_video() {
 # Raw HDMI must already be quiet (ps4-printk-quiet / quiet_raw); this is SoT+HDMI catch-up.
 ps4_blog_cliff_catchup() {
 	[ -f /run/ps4-cliff-caught ] && return 0
-	ps4_blog_is_logs || return 0
+	if ! ps4_blog_is_logs; then
+		touch /run/ps4-cliff-caught 2>/dev/null || true
+		[ -x /usr/local/sbin/ps4-anim-hdmi-guard.sh ] && \
+			/usr/local/sbin/ps4-anim-hdmi-guard.sh 2>/dev/null || true
+		return 0
+	fi
 	command -v dmesg >/dev/null 2>&1 || {
 		touch /run/ps4-cliff-caught 2>/dev/null || true
 		return 0
@@ -502,7 +516,13 @@ ps4_blog_cliff_catchup() {
 # NEVER-AGAIN 2026-12-18: second start-logs wiped stamps → black HDMI + full
 # dmesg replay again → looked frozen on "pnp: PnP ACPI: disabled".
 ps4_blog_continue_logs() {
-	ps4_blog_is_logs || return 0
+	if ! ps4_blog_is_logs; then
+		rm -f /run/ps4-console-live /run/ps4-logger-only 2>/dev/null || true
+		touch /run/ps4-anim-product-active 2>/dev/null || true
+		[ -x /usr/local/sbin/ps4-anim-hdmi-guard.sh ] && \
+			/usr/local/sbin/ps4-anim-hdmi-guard.sh 2>/dev/null || true
+		return 0
+	fi
 	[ -e /run ] || [ -d /run ] || mkdir -p /run >/dev/null 2>&1 || true
 	ps4_blog_console_quiet_raw
 	# Skip geom/stty when already continued — tty resize mid-paint blinks HDMI

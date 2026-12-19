@@ -1,0 +1,23 @@
+# Boot display — two HDMI products, one log stack (NEVER-AGAIN)
+
+Docs: `docs/PS4-BOOT-DISPLAY.md`.
+
+## Architecture
+
+| Shared | Logs HDMI | Animation HDMI |
+|--------|-----------|----------------|
+| `ps4_boot_log` / `ps4-boot.log` | `apply-logs`, `arch-pre-logs` | `apply-anim`, `arch-pre-anim` |
+| `ps4_boot_resolve_mode` | `ps4_boot_is_logs` | `ps4_boot_is_anim` |
+
+## Required
+
+- Mode SoT: **`ps4_boot_resolve_mode`** + **`ps4_boot_is_logs`** in `ps4-boot-paths.sh`
+- HDMI dispatch: **`ps4-boot-display.sh`** only — init `apply`/`handoff`, desktop-pre `arch-pre-*`
+- **`ps4_blog_is_logs`** delegates to **`ps4_boot_is_logs`** (no duplicate grep trees)
+- Animation changes stay in splash/anim-guard — **must not** call `start-logs` or rebound vtcon in logs product
+
+## Forbidden
+
+- New scattered `grep ps4_bootdisp` instead of boot-paths helpers
+- `apply-logs` calling splash animate; `apply-anim` calling `start-logs` HDMI
+- Breaking logs path while tuning animation (gate: `check-boot-display-two-products.sh`)

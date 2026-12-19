@@ -49,13 +49,15 @@ if [[ -S /tmp/.X11-unix/X0 ]]; then
   esac
 fi
 
-# Match ps4-desktop-icon-snap.sh (centered cells; room for icon+label)
-CELL_W=152
-CELL_H=140
-MARGIN_L=24
-MARGIN_T=24
-MARGIN_R=24
-MARGIN_B=64
+# Match ps4-desktop-icon-snap.sh lattice (shared invisible grid lines)
+CELL_W=240
+CELL_H=224
+MARGIN_L=12
+MARGIN_T=56
+MARGIN_R=12
+MARGIN_B=40
+ICON_W=64
+OX=$(( (CELL_W - ICON_W) / 2 ))
 USABLE_W=$((W - MARGIN_L - MARGIN_R))
 USABLE_H=$((HGT - MARGIN_T - MARGIN_B))
 [[ $USABLE_W -lt $CELL_W ]] && USABLE_W=$CELL_W
@@ -147,7 +149,7 @@ EOF
       row=$((i / COLS))
       col=$((i % COLS))
     fi
-    x=$((MARGIN_L + col * CELL_W))
+    x=$((MARGIN_L + col * CELL_W + OX))
     y=$((MARGIN_T + row * CELL_H))
     printf '\n[%s]\nx=%d\ny=%d\n' "$key" "$x" "$y"
     i=$((i + 1))

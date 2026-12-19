@@ -21,12 +21,15 @@ E2="$REPO/scripts/linux-postinstall/ps4-e2fsck-arch.sh"
 
 need "$LAUNCH" '\[ "\$cur" = "1" \] \|\| echo 1' "ps4-desktop-launch.sh must guard vtcon bind writes (no blind fbcon rebind flash)"
 need "$LAUNCH" '_hdmi_step' "ps4-desktop-launch.sh must emit unified HDMI milestone before Xorg"
-need "$PRE" '_sysw_if_diff' "ps4-desktop-pre.sh must guard vtcon/fb0 writes with _sysw_if_diff"
-need "$PRE" 'desktop-pre: preparing X11' "ps4-desktop-pre.sh must emit unified HDMI milestone in logs mode"
+DISP="$REPO/scripts/linux-postinstall/ps4-boot-display.sh"
+need "$DISP" '_bdisp_sysw' "boot-display arch-pre must guard vtcon/fb0 writes"
+need "$DISP" 'desktop-pre: preparing X11' "boot-display arch-pre-logs must emit unified HDMI milestone"
+need "$PRE" 'ps4-boot-display.sh' "desktop-pre must delegate HDMI to boot-display"
 need "$HUSH" '\*/bind\|\*/blank' "ps4-hush-console.sh sysw() must skip redundant bind/blank writes"
 need "$STAY" 'Skip modeset if already at 1920x1080' "ps4-hdmi-unblank.sh must skip xrandr modeset when already at 1920x1080"
 need "$STAY" '/run/ps4-boot-success' "ps4-hdmi-bravia-heal.sh must not bounce HDMI before /run/ps4-boot-success"
-need "$E2" "printf '300\\\\n' >/ps4hdd/system/boot/ps4-boot-watchdog-sec.txt" "ps4-e2fsck-arch.sh must reset watchdog to 300s on grow DONE"
+need "$E2" 'grow_restore_watchdog_default' "ps4-e2fsck-arch.sh must reset watchdog to 300s on grow DONE"
+need "$E2" "printf '300\\\\n' >\"\\\$_d/ps4-boot-watchdog-sec.txt\"" "grow DONE must restore ps4-boot-watchdog-sec.txt to 300s (UFS + /data)"
 
 if [[ "$fail" -ne 0 ]]; then
   echo "check-hdmi-no-modeset-boot: FAILED"

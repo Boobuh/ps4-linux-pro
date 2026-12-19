@@ -95,7 +95,7 @@ case "$SEC" in
 	''|*[!0-9]*) SEC=300 ;;
 esac
 [ "$SEC" -lt 60 ] && SEC=60
-[ "$SEC" -gt 900 ] && SEC=900
+[ "$SEC" -gt 2400 ] && SEC=2400
 
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 if command -v ps4_ensure_boot_tree >/dev/null 2>&1; then

@@ -8,11 +8,11 @@ pcmanfm --desktop &amp;
        /usr/local/sbin/ps4-cec-ignore.sh &amp;
        ( sleep 2; bluetoothctl power on; bluetoothctl pairable on ) &amp;
        /usr/local/bin/ps4-kb-layout.sh apply-default &amp;
+           /usr/local/bin/ps4-kb-tray &amp;
        /usr/local/sbin/ps4-tray-order-lock.sh once &amp;
        /usr/local/sbin/ps4-desktop-icon-snap.sh watch &amp;
            /usr/local/sbin/ps4-desktop-icons-failsafe.sh once &amp;
        /usr/local/sbin/ps4-desktop-icons-failsafe.sh watch &amp;
-           /usr/local/bin/ps4-kb-tray &amp;
            /usr/local/bin/ps4-tray-clock &amp;
            /usr/local/bin/ps4-start-easter-egg &amp;
     </StartupCommand>
@@ -62,7 +62,7 @@ pcmanfm --desktop &amp;
         <Program icon="reload.svg" label="Restore safe desktop">sudo /usr/local/sbin/restore-jwm-safe-default-ps4.sh</Program>
         <!-- /PS4-SAFE-DEFAULT-RESTORE -->
         <!-- PS4-ALIGN-SUBMENU-BEGIN -->
-        <Program icon="view-grid.svg" label="Snap to grid now">/usr/local/sbin/ps4-desktop-icon-snap.sh once</Program>
+        <Program icon="view-grid.svg" label="Snap to grid now">/usr/local/sbin/ps4-desktop-icon-snap.sh align-grid</Program>
         <Menu icon="view-grid.svg" label="Align Icons">
         <Program icon="object-flip-horizontal.svg" label="Horizontally">/usr/local/sbin/ps4-align-desktop-icons.sh horizontal</Program>
         <Program icon="object-flip-vertical.svg" label="Vertically">/usr/local/sbin/ps4-align-desktop-icons.sh vertical</Program>

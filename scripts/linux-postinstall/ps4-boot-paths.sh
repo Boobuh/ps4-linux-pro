@@ -500,6 +500,69 @@ ps4_watchdog_start_postufs() {
 }
 
 # =============================================================================
+# Boot display products — logs vs animation (HDMI only). File SoT (ps4_boot_log) is
+# shared; never branch anim helpers inside the logs product or vice versa.
+# Resolver: ps4_boot_resolve_mode → logs | animation
+# =============================================================================
+ps4_boot_resolve_mode() {
+	MODE=animation
+	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && MODE=logs
+	grep -q 'ps4_bootdisp=logs' /run/ps4-cmdline 2>/dev/null && MODE=logs
+	_anim_file=0
+	for _bd in /data/linux/boot/ps4-boot-display.txt /ps4hdd/system/boot/ps4-boot-display.txt; do
+		[ -f "$_bd" ] || continue
+		_bv=$(cat "$_bd" 2>/dev/null | tr -d ' \n\r\t' | tr 'A-Z' 'a-z')
+		case "$_bv" in
+		logs | log | verbose | console | text) MODE=logs ;;
+		animation | anim | splash) _anim_file=1 ;;
+		esac
+	done
+	if [ -f /run/ps4-boot-display ]; then
+		_bv=$(tr -d ' \n\r\t' </run/ps4-boot-display 2>/dev/null | tr 'A-Z' 'a-z')
+		case "$_bv" in
+		logs | log | verbose | console | text) MODE=logs ;;
+		animation | anim | splash) MODE=animation ;;
+		esac
+	fi
+	[ "$MODE" != "logs" ] && [ "$_anim_file" = 1 ] && MODE=animation
+	# Cmdline wins (if both tokens, logs wins — NEVER-AGAIN anim-last bug)
+	grep -q 'ps4_bootdisp=anim' /proc/cmdline 2>/dev/null && MODE=animation
+	grep -q 'ps4_bootdisp=anim' /run/ps4-cmdline 2>/dev/null && MODE=animation
+	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && MODE=logs
+	grep -q 'ps4_bootdisp=logs' /run/ps4-cmdline 2>/dev/null && MODE=logs
+	printf '%s\n' "$MODE"
+}
+
+# HDMI >>> / console product (never true during anim HDMI unless logs cmdline says so).
+ps4_boot_is_logs() {
+	[ -f /run/ps4-console-live ] && return 0
+	[ -f /run/ps4-logs-started ] && return 0
+	case "$(ps4_boot_resolve_mode 2>/dev/null || echo animation)" in
+	logs | log | verbose | console | text) return 0 ;;
+	esac
+	if [ -f /run/ps4-anim-product-active ]; then
+		grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && return 0
+		grep -q 'ps4_bootdisp=logs' /run/ps4-cmdline 2>/dev/null && return 0
+		return 1
+	fi
+	return 1
+}
+
+# Animation product — fb/X splash owns HDMI until desktop startup cover ends.
+ps4_boot_is_anim() {
+	ps4_boot_is_logs && return 1
+	if [ -f /run/ps4-anim-product-active ]; then
+		return 0
+	fi
+	case "$(ps4_boot_resolve_mode 2>/dev/null || echo animation)" in
+	animation | anim | splash) return 0 ;;
+	esac
+	grep -q 'ps4_bootdisp=anim' /proc/cmdline 2>/dev/null && return 0
+	grep -q 'ps4_bootdisp=anim' /run/ps4-cmdline 2>/dev/null && return 0
+	return 1
+}
+
+# =============================================================================
 # Unified boot log SoT — ONE durable file (NEVER dual-append).
 # Canonical: /ps4hdd/system/boot/ps4-boot.log
 # Visible aliases (symlinks → same file, not copies):

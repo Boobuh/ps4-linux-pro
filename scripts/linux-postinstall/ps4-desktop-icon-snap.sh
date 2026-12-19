@@ -160,17 +160,19 @@ snap_conf() {
   fi
   rm -f "$BUSY" 2>/dev/null || true
   FORCE_REMAP="${FORCE_REMAP:-0}"
+  ALIGN_ALL="${PS4_SNAP_ALIGN_ALL:-0}"
   python3 - "$ITEMS" "$GRIDSTATE" "$CELL_W" "$CELL_H" "$ICON_W" "$ICON_H" \
     "$MARGIN_L" "$MARGIN_T" "$MARGIN_R" "$MARGIN_B" "$W" "$HGT" "$FORCE_REMAP" \
-    "$SNAP_TOL" <<'PY'
+    "$SNAP_TOL" "$ALIGN_ALL" <<'PY'
 import json, os, re, sys, time
 (
-    path, state_path, cw, ch, iw, ih, ml, mt, mr, mb, sw, sh, force, snap_tol
-) = sys.argv[1:15]
+    path, state_path, cw, ch, iw, ih, ml, mt, mr, mb, sw, sh, force, snap_tol, align_all
+) = sys.argv[1:16]
 cw, ch, iw, ih, ml, mt, mr, mb, sw, sh, snap_tol = map(
     int, (cw, ch, iw, ih, ml, mt, mr, mb, sw, sh, snap_tol)
 )
 force = force == "1"
+align_all = align_all == "1"
 if not os.path.isfile(path):
     sys.exit(0)
 
@@ -253,7 +255,7 @@ if not icons:
     sys.exit(0)
 
 # Pitch/constants changed: bookkeep new cell map from current pixels, leave x/y.
-if cell_geom_changed and not force:
+if cell_geom_changed and not force and not align_all:
     newcells = {}
     for name, x, y in icons:
         c, r = xy_to_cell(x, y)
@@ -329,14 +331,23 @@ def _ord_key(t):
 ordered.sort(key=_ord_key)
 
 for _prio, name, x, y, sc in ordered:
-    if screen_changed and sc is not None:
+    if align_all:
+        # Desktop RMB / Start "Align to grid" — snap every icon to shared lattice
+        # from current pixels (ignore stale cell map + snap deadband).
+        prefer = xy_to_cell(x, y)
+    elif screen_changed and sc is not None:
         prefer = clamp_cell(sc[0], sc[1])
     else:
         prefer = xy_to_cell(x, y)
-        gx, gy = cell_to_xy(*prefer)
-        # Already on this cell (tight deadband) and free → keep
-        if abs(gx - x) <= snap_tol and abs(gy - y) <= snap_tol and prefer not in occupied:
-            pass
+        if not align_all:
+            gx, gy = cell_to_xy(*prefer)
+            # Already on this cell (tight deadband) and free → keep
+            if (
+                abs(gx - x) <= snap_tol
+                and abs(gy - y) <= snap_tol
+                and prefer not in occupied
+            ):
+                pass
     cell = take_cell(prefer, name)
     nx, ny = cell_to_xy(*cell)
     newpos[name] = (nx, ny)
@@ -426,6 +437,25 @@ reload_desktop() {
     pcmanfm --desktop >/tmp/ps4-pcmanfm-desktop.log 2>&1 &
   fi
   sleep 1.0
+}
+
+# User chose "Align to grid" — force every icon onto shared vertical/horizontal cells.
+do_align_grid() {
+  set +e
+  rm -f "$SUPPRESS" 2>/dev/null || true
+  PS4_SNAP_ALIGN_ALL=1 snap_conf
+  rc=$?
+  set -e
+  log "align-grid rc=$rc"
+  if [[ $rc -eq 10 ]]; then
+    local i
+    for i in $(seq 1 40); do
+      pointer_busy || break
+      sleep 0.1
+    done
+    reload_desktop
+  fi
+  return 0
 }
 
 do_once() {
@@ -558,11 +588,12 @@ do_watch() {
 
 case "$MODE" in
   once) do_once ;;
+  align-grid|align|grid) do_align_grid ;;
   remap) FORCE_REMAP=1 do_once ;;
   status) do_status ;;
   watch) do_watch ;;
   *)
-    echo "usage: $0 watch|once|remap|status" >&2
+    echo "usage: $0 watch|once|align-grid|remap|status" >&2
     exit 2
     ;;
 esac

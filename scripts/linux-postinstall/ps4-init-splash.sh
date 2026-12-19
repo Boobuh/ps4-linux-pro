@@ -368,7 +368,7 @@ paint_file() {
 	[ -e "$FB" ] || return 1
 	unblank
 	if [ "${ANIM_PAINT:-0}" = "1" ]; then
-		# Steady animation: hold FB lock for frame+status so blit cannot tear
+		# Steady animation: hold FB lock for frame; status blit is outside (animate loop).
 		command -v ps4_fb_lock >/dev/null 2>&1 && ps4_fb_lock || true
 		PS4_FB_LOCK_HELD=1
 		export PS4_FB_LOCK_HELD
@@ -379,7 +379,6 @@ paint_file() {
 				command -v ps4_fb_unlock >/dev/null 2>&1 && ps4_fb_unlock || true
 				return 1
 			}
-		[ "${PS4_SKIP_STATUS:-0}" = "1" ] || paint_status
 		PS4_FB_LOCK_HELD=0
 		command -v ps4_fb_unlock >/dev/null 2>&1 && ps4_fb_unlock || true
 		return 0
@@ -560,8 +559,6 @@ MODE=${1:-once}
 ps4_splash_logs_forbid() {
 	grep -q 'ps4_bootdisp=logs' /proc/cmdline 2>/dev/null && return 0
 	[ -f /run/ps4-console-live ] && return 0
-	[ -f /ps4hdd/system/boot/ps4-no-boot-anim ] && return 0
-	[ -f /data/linux/boot/ps4-no-boot-anim ] && return 0
 	for _bd in /ps4hdd/system/boot/ps4-boot-display.txt /data/linux/boot/ps4-boot-display.txt; do
 		[ -f "$_bd" ] || continue
 		_bv=$(tr -d ' \n\r\t' <"$_bd" 2>/dev/null | tr 'A-Z' 'a-z')
@@ -771,15 +768,19 @@ if [ "$MODE" = animate ]; then
 		idx=$((frame_i % nframes))
 		eval "f=\$F_$idx"
 		if [ -n "$f" ]; then
-			# paint_file(ANIM) already blits status under FB lock
 			paint_file "$f" || true
+			paint_status
 		else
 			fill_blue || true
 			paint_status
 		fi
-		# Re-hush occasionally — e2fsck/mount paths used to rebind vtcon mid-spin
-		if [ $((frame_i % 24)) -eq 0 ]; then
-			hush
+		# Re-quiet printk only — full anim hush every frame fought e2fsck for CPU/IO.
+		if [ $((frame_i % 96)) -eq 0 ]; then
+			if [ -x /bin/ps4-hush-console.sh ]; then
+				/bin/ps4-hush-console.sh printk || true
+			else
+				unbind_vtcon
+			fi
 		fi
 		frame_i=$((frame_i + 1))
 		# Sleep until next deadline (wake early if stop/frozen)

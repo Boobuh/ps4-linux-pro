@@ -33,17 +33,24 @@ fi
 touch "$M" 2>/dev/null || true
 
 # NEVER bare startx as psxita — DRM master fails. Use proven root launcher.
+_rc=0
 if [ -x /usr/local/sbin/ps4-desktop-launch.sh ]; then
   _slog "startx-once: sudo ps4-desktop-launch.sh"
-  /usr/bin/sudo -n /usr/local/sbin/ps4-desktop-launch.sh >>"$_SOT" 2>&1 \
-    || _slog "startx-once: launch failed rc=$?"
+  /usr/bin/sudo -n /usr/local/sbin/ps4-desktop-launch.sh >>"$_SOT" 2>&1 || _rc=$?
 elif [ -x /ps4hdd/system/boot/ps4-desktop-launch.sh ]; then
   _slog "startx-once: sudo HDD ps4-desktop-launch.sh"
-  /usr/bin/sudo -n /bin/bash /ps4hdd/system/boot/ps4-desktop-launch.sh >>"$_SOT" 2>&1 \
-    || _slog "startx-once: launch failed rc=$?"
+  /usr/bin/sudo -n /bin/bash /ps4hdd/system/boot/ps4-desktop-launch.sh >>"$_SOT" 2>&1 || _rc=$?
 else
   _slog "startx-once: MISSING ps4-desktop-launch.sh — giving up (no bare startx)"
+  _rc=127
 fi
 chmod 0666 "$_SOT" 2>/dev/null || true
-_slog "startx-once: finished"
+if [ "$_rc" != 0 ] && ! pgrep -x jwm >/dev/null 2>&1; then
+  _slog "startx-once: launch failed rc=$_rc — holding tty (no getty respawn loop)"
+  # Keep autologin shell alive so tty1 does not re-print recovery issue every second.
+  while ! pgrep -x jwm >/dev/null 2>&1; do
+    sleep 60
+  done
+fi
+_slog "startx-once: finished rc=$_rc"
 return 0 2>/dev/null || exit 0

@@ -156,6 +156,9 @@ run_once desktop-icons-failsafe enable-desktop-icons-failsafe-ps4.sh
 step "desktop icon snap-to-grid"
 run_once icon-snap enable-desktop-icon-snap-ps4.sh
 
+step "desktop boot sound (Windows-like once)"
+run_once desktop-boot-sound enable-desktop-boot-sound-ps4.sh
+
 step "my ps4 pro desktop shortcut"
 run_once my-ps4-pro enable-my-ps4-pro-desktop-ps4.sh
 
@@ -437,8 +440,7 @@ TTYVTDisallocate=no
 EOF
 sctl daemon-reload
 
-
-rm -f /run/user/1000/ps4-startx-attempted /tmp/ps4-startx-attempted-1000 2>/dev/null || true
+# NEVER clear ps4-startx-attempted here (getty thrash). break-xorg-bootloop clears it.
 
 # ALWAYS-BOOT-DESKTOP: install ensure helper (HDD copy preferred, else embedded)
 step "install desktop-ensure (always-on retries)"

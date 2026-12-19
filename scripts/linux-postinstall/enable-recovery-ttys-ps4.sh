@@ -37,8 +37,17 @@ done
 
 # Hint on tty1 console when possible
 mkdir -p /etc/issue.d 2>/dev/null || true
-printf '\nPS4 Linux recovery: SSH root@10.0.1.11 or: systemctl start getty@tty2\n' \
-  >/etc/issue.d/ps4-recovery.issue 2>/dev/null || true
+if [ -x /usr/local/sbin/ps4-install-power-binaries.sh ]; then
+  /usr/local/sbin/ps4-install-power-binaries.sh 2>/dev/null || true
+elif [ -x /ps4hdd/system/boot/ps4-install-power-binaries.sh ]; then
+  bash /ps4hdd/system/boot/ps4-install-power-binaries.sh 2>/dev/null || true
+fi
+{
+  printf '%s\n' \
+    '' \
+    'PS4 Linux recovery: SSH root@10.0.1.11 or: systemctl start getty@tty2' \
+    '  Orbis reboot: sudo bash /tmp/ps4-orbis-reboot.sh'
+} >/etc/issue.d/ps4-recovery.issue 2>/dev/null || true
 
 if [ "$desktop_up" = 1 ]; then
   echo "OK — recovery drop-ins installed; getty@tty2/3 stopped (desktop owns seat0)"

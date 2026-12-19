@@ -148,7 +148,7 @@ needle = "</RootMenu>"
 block = """
         <!-- PS4-ALIGN-SUBMENU-BEGIN -->
         <Menu icon="view-grid.svg" label="Align Icons">
-        <Program icon="view-grid.svg" label="Snap to grid now">/usr/local/sbin/ps4-desktop-icon-snap.sh once</Program>
+        <Program icon="view-grid.svg" label="Snap to grid now">/usr/local/sbin/ps4-desktop-icon-snap.sh align-grid</Program>
         <Program icon="object-flip-horizontal.svg" label="Horizontally">/usr/local/sbin/ps4-align-desktop-icons.sh horizontal</Program>
         <Program icon="object-flip-vertical.svg" label="Vertically">/usr/local/sbin/ps4-align-desktop-icons.sh vertical</Program>
         </Menu>
