@@ -868,10 +868,10 @@
     "semantic_hash": "d925c631166a4078dd5bbca3dab50675"
   },
   "scripts/linux-postinstall/fix-bluetooth-ps4.sh": {
-    "mtime": 1797386677.7814212,
-    "seen": 1797540858.17016,
-    "ast_hash": "ab1af84aac1804e2e92b3d672d5c9f50",
-    "semantic_hash": "ab1af84aac1804e2e92b3d672d5c9f50"
+    "mtime": 1797709328.924387,
+    "seen": 1797711862.990743,
+    "ast_hash": "67149a3984a20c5bbcb7c9ed78df14ee",
+    "semantic_hash": ""
   },
   "scripts/linux-postinstall/fix-desktop-rightclick-ps4.sh": {
     "mtime": 1797399140.030187,
@@ -1366,9 +1366,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-tray-jwmrc-sot.py": {
-    "mtime": 1797603803.8012793,
-    "seen": 1797639917.5007832,
-    "ast_hash": "75a6918e0cbb317da565466c57e28f3a",
+    "mtime": 1797709348.2316773,
+    "seen": 1797711862.990866,
+    "ast_hash": "146169a7397d92a0189c2d5e45d02686",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-tray-lightshot.sh": {
@@ -1396,10 +1396,10 @@
     "semantic_hash": "b757d9bbfaf3590c1d07ab37f17aca89"
   },
   "scripts/linux-postinstall/ps4-tray-shortcut.sh": {
-    "mtime": 1797468847.5496557,
-    "seen": 1797540858.1723058,
-    "ast_hash": "21dc830018e1ffaa236075bdbacb9c19",
-    "semantic_hash": "21dc830018e1ffaa236075bdbacb9c19"
+    "mtime": 1797709310.584486,
+    "seen": 1797711862.99087,
+    "ast_hash": "3c5a815f068303f14bb421d1a13e7904",
+    "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-tray-sot.py": {
     "mtime": 1797441962.8094444,
@@ -1948,9 +1948,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BLUETOOTH-TRAY.md": {
-    "mtime": 1797581912.45153,
-    "seen": 1797582050.287457,
-    "ast_hash": "1d1a715c9941ca38e0052f73d007c590",
+    "mtime": 1797709334.9849606,
+    "seen": 1797711862.990979,
+    "ast_hash": "0341125b262bf458bfb74f076f57c1f9",
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-LOGS.md": {
@@ -2014,9 +2014,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-LINUX-REMOTE-CONTROL.md": {
-    "mtime": 1797707751.028144,
-    "seen": 1797707896.867148,
-    "ast_hash": "fce31eef6e2c366980a84b85f6325175",
+    "mtime": 1797709506.7816904,
+    "seen": 1797711862.990997,
+    "ast_hash": "aac779071464d364accd9b847ba16b93",
     "semantic_hash": ""
   },
   "docs/PS4-LINUX-TESTING.md": {
@@ -2068,9 +2068,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-TRAY.md": {
-    "mtime": 1797560028.1922183,
-    "seen": 1797560031.700381,
-    "ast_hash": "798a8bcc8d5738bd6ec0fb73f291fe32",
+    "mtime": 1797709348.2338338,
+    "seen": 1797711862.991007,
+    "ast_hash": "4a5fa6d1682dc17a7bc9d5dfaf461e4c",
     "semantic_hash": ""
   },
   "docs/SHARED-MAC-GIT.md": {
@@ -2644,9 +2644,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-tray-jwmrc-sot.py": {
-    "mtime": 1797603821.8108802,
-    "seen": 1797639917.5006342,
-    "ast_hash": "75a6918e0cbb317da565466c57e28f3a",
+    "mtime": 1797709348.5767121,
+    "seen": 1797711862.9907022,
+    "ast_hash": "146169a7397d92a0189c2d5e45d02686",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-tray-normalize-shortcut-icons.py": {
@@ -2662,9 +2662,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-tray-shortcut.sh": {
-    "mtime": 1797565137.0,
-    "seen": 1797565184.219717,
-    "ast_hash": "21dc830018e1ffaa236075bdbacb9c19",
+    "mtime": 1797709318.3689559,
+    "seen": 1797711862.990705,
+    "ast_hash": "3c5a815f068303f14bb421d1a13e7904",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-ui-boot-heal.sh": {
@@ -3172,9 +3172,39 @@
     "semantic_hash": ""
   },
   "scripts/macos-ps4-hdmi-mode-bounce.sh": {
-    "mtime": 1797707851.356248,
-    "seen": 1797707896.86706,
-    "ast_hash": "3db7de6a83f4de847536a2a5a072d90f",
+    "mtime": 1797710278.694251,
+    "seen": 1797711862.99091,
+    "ast_hash": "1d6732f69ba0156a833d6d8ce7efb236",
+    "semantic_hash": ""
+  },
+  "scripts/lib/ps4-mac-ssh.sh": {
+    "mtime": 1797710259.2959595,
+    "seen": 1797711862.9906812,
+    "ast_hash": "4b83210c9c7c2a1902e0639143734481",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/ps4-bluetooth-tray-jwm-menu": {
+    "mtime": 1797709310.5837553,
+    "seen": 1797711862.990784,
+    "ast_hash": "cbbef65087c49d9aaad4369aa4202b04",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/ps4-bluetooth-tray-menu.py": {
+    "mtime": 1797709334.9783914,
+    "seen": 1797711862.9907851,
+    "ast_hash": "bc0fbc49c3db62631e64724d332f22f3",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/ps4-bt-adapter.sh": {
+    "mtime": 1797709283.5273151,
+    "seen": 1797711862.990794,
+    "ast_hash": "698c8dd564610a0c92c616fce93d2504",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/ps4-bt-device.sh": {
+    "mtime": 1797709283.5273259,
+    "seen": 1797711862.990796,
+    "ast_hash": "1925ba5e234381d98e13037e8fc72ab3",
     "semantic_hash": ""
   }
 }
