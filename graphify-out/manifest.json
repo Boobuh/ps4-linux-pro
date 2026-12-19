@@ -2014,9 +2014,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-LINUX-REMOTE-CONTROL.md": {
-    "mtime": 1797652517.7249143,
-    "seen": 1797652521.603013,
-    "ast_hash": "d0f77482f86dcfbf5d3f962d19eb5f68",
+    "mtime": 1797707751.028144,
+    "seen": 1797707896.867148,
+    "ast_hash": "fce31eef6e2c366980a84b85f6325175",
     "semantic_hash": ""
   },
   "docs/PS4-LINUX-TESTING.md": {
@@ -3169,6 +3169,12 @@
     "mtime": 1797661706.1180558,
     "seen": 1797661710.357685,
     "ast_hash": "ec9143713259ac8720f5fc95233a1c22",
+    "semantic_hash": ""
+  },
+  "scripts/macos-ps4-hdmi-mode-bounce.sh": {
+    "mtime": 1797707851.356248,
+    "seen": 1797707896.86706,
+    "ast_hash": "3db7de6a83f4de847536a2a5a072d90f",
     "semantic_hash": ""
   }
 }
