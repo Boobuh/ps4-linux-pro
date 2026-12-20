@@ -60,9 +60,9 @@ ps4_slot_resolve_archive() {
 	do
 		[ -f "$_p" ] || continue
 		# Require a plausible archive size (> 8 MiB).
-		_b=$(wc -c "$_p" 2>/dev/null | tr -s ' \t' ' ')
-		_b=${_b# }
-		_b=${_b%% *}
+		# NEVER-AGAIN 2026-12-20: busybox `wc -c FILE` reads every byte — 53s cold on
+		# the 1.8 GB arch.tar.xz, every boot (init + each e2fsck run). stat only.
+		_b=$(ps4_slot_image_bytes "$_p")
 		[ "${_b:-0}" -gt 8388608 ] || continue
 		echo "$_p"
 		return 0

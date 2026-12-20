@@ -29,9 +29,12 @@ for f in wow-forever-potato-config.sh wow-forever-launch-ps4.sh \
 done
 
 # Wrapper on PATH for user
-cat >"$H/.local/bin/wow-forever" <<EOF
+# Desktop icons discard stdout/stderr — always keep a launch log (2026-12-20: silent no-launch).
+cat >"$H/.local/bin/wow-forever" <<'EOF'
 #!/bin/bash
-exec /usr/local/sbin/wow-forever-launch-ps4.sh "\$@"
+LOG=/tmp/wow-launch.log
+{ echo "=== $(date '+%F %T') wow-forever $* ==="; } >>"$LOG" 2>/dev/null
+exec /usr/local/sbin/wow-forever-launch-ps4.sh "$@" >>"$LOG" 2>&1
 EOF
 chmod 755 "$H/.local/bin/wow-forever"
 chown "$U:$U" "$H/.local/bin/wow-forever"

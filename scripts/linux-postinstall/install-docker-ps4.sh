@@ -19,25 +19,31 @@ install -m 644 "$_timer_src" /etc/systemd/system/ps4-docker-after-desktop.timer
 systemctl daemon-reload
 systemctl enable ps4-docker-after-desktop.timer
 systemctl disable docker.service
-systemctl start docker.service
 unset _timer_src
 
 if id "$U" >/dev/null 2>&1; then
   usermod -aG docker "$U"
 fi
 
-# Mild defaults for low-RAM console
+# Mild defaults for low-RAM console.
+# 2026-12-20: the PS4 kernel has no ip_tables / bridge modules → dockerd died with
+# "failed to create NAT chain DOCKER" and systemd retried it ~17× per boot (during desktop
+# prep). No iptables + no default bridge → starts in ~2 s; containers use --network host.
 mkdir -p /etc/docker
-if [[ ! -f /etc/docker/daemon.json ]]; then
+if [[ ! -f /etc/docker/daemon.json ]] || ! grep -q '"iptables": false' /etc/docker/daemon.json; then
   cat >/etc/docker/daemon.json <<'JSON'
 {
   "log-driver": "json-file",
   "log-opts": { "max-size": "10m", "max-file": "3" },
-  "live-restore": true
+  "live-restore": true,
+  "iptables": false,
+  "ip6tables": false,
+  "bridge": "none"
 }
 JSON
-  systemctl restart docker.service
 fi
+systemctl reset-failed docker.service docker.socket 2>/dev/null || true
+systemctl restart docker.service || { journalctl -u docker -n 20 --no-pager; exit 1; }
 
 docker version
 docker compose version 2>/dev/null || docker-compose version 2>/dev/null || true

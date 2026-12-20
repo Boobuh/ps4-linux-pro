@@ -50,6 +50,9 @@
 | Trust Mac `/data` SUCCESS while `/user` is BOOTING | Dual-slot lie; heal/failsafe use `/user` |
 | Leaving recovery `getty@tty2`/`tty3` active under desktop | Steals seat0 → USB KB/mouse dead in X (2026-12-16) |
 | `systemctl enable --now getty@tty2` from heal while X is up | Same seat steal |
+| Treating an **inactive** getty as harmless in `stop_getty` | A **queued** `getty@tty1` start (prep `Before=getty@tty1`) fires when prep exits → agetty on vt1 under live X → "Switching VT failed" → X dies (2026-12-20). Use `systemctl stop --no-block` to cancel the job |
+| `wc -c FILE` for sizes in initramfs (busybox) | Reads every byte: 53s on 1.8 GB arch.tar.xz each boot (2026-12-20). Use `stat -c %s` / `ps4_slot_image_bytes` |
+| Grepping the never-truncated SoT `ps4-boot.log` for current-boot errors | Matches history forever (second e2fsck every boot, 2026-12-20). Grep the current run output file |
 | `systemctl mask getty@tty1`/`tty2`/`tty3` | Persists across reboot; if desktop-launch fails → kernel logs only, no X, no login (2026-12-16) |
 | `runuser -u psxita` for jwm **without** `XDG_RUNTIME_DIR=/run/user/1000` + session dbus | Black desktop (no pcmanfm icons/wallpaper); blueman/nm-applet die on `/run/user/0` (2026-12-16) |
 | Leaving `pcmanfm --desktop` **UnMapped** (process up, window not viewable) | No desktop icons + RMB hits X root (2026-12-16) — use `ps4-desktop-icons-failsafe.sh` |

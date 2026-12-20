@@ -111,6 +111,27 @@ ps4_blog() {
 		ps4_status "$*"
 	fi
 }
+# Route a command's captured stdout/stderr through the unified logger, line by line
+# (stamped SoT + HDMI in logs mode). NEVER `cmd >>"$INIT_LOG"` — raw unstamped lines.
+# Usage: ps4_blog_capture <stage> <file>
+ps4_blog_capture() {
+	_cst=$1
+	_cf=$2
+	[ -s "$_cf" ] || return 0
+	while IFS= read -r _cl || [ -n "$_cl" ]; do
+		case "$_cl" in
+		*[![:space:]]*) ;;
+		*) continue ;;
+		esac
+		if [ -x /bin/ps4-boot-log.sh ]; then
+			PS4_BLOG_STAGE=$_cst /bin/ps4-boot-log.sh info "$_cl" 2>/dev/null || true
+		elif command -v ps4_boot_log >/dev/null 2>&1; then
+			ps4_boot_log "$_cst" "$_cl"
+		fi
+	done <"$_cf"
+	rm -f "$_cf" 2>/dev/null || true
+	unset _cst _cf _cl
+}
 # NEVER-AGAIN 2026-12-16: initramfs post-UFS "failsafe" (LKG cmp/cp/Orbis reboot)
 # made Boot worse than stock — freeze/flash/XMB. Working builds skipped this UX.
 # Health file only; Arch-side heal/failsafe can still repair configs later.
@@ -155,7 +176,7 @@ else
 fi
 
 # Welcome is first (begin_linux / start-logs); then the rest of boot.
-ps4_blog "starting boot (display=${PS4_BOOT_DISPLAY})..."
+ps4_blog "starting boot..."
 if command -v ps4_watchdog_start_postufs >/dev/null 2>&1; then
 	ps4_watchdog_start_postufs 300
 elif [ -x /bin/ps4-boot-watchdog.sh ]; then
@@ -266,7 +287,8 @@ if command -v ps4_slot_image_magic_state >/dev/null 2>&1; then
 		# Align file+stamps to size SoT (160) before installer — grow used to skip zeros.
 		if [ -x /bin/ps4-e2fsck-arch.sh ]; then
 			ps4_blog "align unfinished root image to size SoT"
-			/bin/ps4-e2fsck-arch.sh >>"$INIT_LOG" 2>&1 || true
+			/bin/ps4-e2fsck-arch.sh >/run/ps4-e2fsck-run.out 2>&1 || true
+			ps4_blog_capture e2fsck /run/ps4-e2fsck-run.out
 		fi
 		_arch=${PS4_TARGET_ARCHIVE:-}
 		[ -n "$_arch" ] || _arch=$(ps4_slot_resolve_archive "${PS4_DISTRO:-psxitarch}" 2>/dev/null || true)
@@ -348,10 +370,18 @@ elif [ -x /ps4hdd/system/boot/ps4-e2fsck-arch.sh ]; then
 fi
 if [ -n "$_e2" ]; then
 	ps4_blog "root-image check via $_e2"
-	"$_e2" >>"$INIT_LOG" 2>&1 && ps4_blog "root image ok" || ps4_blog "root image check finished (non-fatal)"
-	if grep -qE 'e2fsck_(splash|probe_fs): not found' "$INIT_LOG" 2>/dev/null && [ -x /bin/ps4-e2fsck-arch.sh ]; then
+	# NEVER-AGAIN 2026-12-20: grep THIS run's output only. The SoT log is never
+	# truncated and holds 669 old "e2fsck_probe_fs: not found" lines → the retry
+	# below fired on EVERY boot (second e2fsck + second slot probe, ~30 s).
+	_e2out=/run/ps4-e2fsck-run.out
+	"$_e2" >"$_e2out" 2>&1 && ps4_blog "root image ok" || ps4_blog "root image check finished (non-fatal)"
+	_e2stale=0
+	grep -qE 'e2fsck_(splash|probe_fs): not found' "$_e2out" 2>/dev/null && _e2stale=1
+	ps4_blog_capture e2fsck "$_e2out"
+	if [ "$_e2stale" = 1 ] && [ -x /bin/ps4-e2fsck-arch.sh ]; then
 		ps4_blog "WARN stale/broken e2fsck on disk — retry from initramfs /bin"
-		/bin/ps4-e2fsck-arch.sh >>"$INIT_LOG" 2>&1 || true
+		/bin/ps4-e2fsck-arch.sh >/run/ps4-e2fsck-run.out 2>&1 || true
+		ps4_blog_capture e2fsck /run/ps4-e2fsck-run.out
 	fi
 	[ -x /bin/ps4-anim-hdmi-guard.sh ] && /bin/ps4-anim-hdmi-guard.sh 2>/dev/null || true
 fi
@@ -370,17 +400,18 @@ fi
 
 # Mount active slot image RW — on failure catch + heal (e2fsck / remount / installer).
 ps4_blog "mounting ${PS4_ROOT_IMG}..."
-if ! mount -o rw,loop,errors=continue "$PS4_ROOT_IMG" /newroot 2>>"$INIT_LOG"; then
-	if ! mount -o rw,loop "$PS4_ROOT_IMG" /newroot 2>>"$INIT_LOG"; then
+if ! mount -o rw,loop,errors=continue "$PS4_ROOT_IMG" /newroot 2>>/run/ps4-mount.err; then
+	if ! mount -o rw,loop "$PS4_ROOT_IMG" /newroot 2>>/run/ps4-mount.err; then
 		# One repair pass if the image still looks like ext; otherwise resume installer.
 		if command -v ps4_slot_image_has_ext_magic >/dev/null 2>&1 \
 			&& ps4_slot_image_has_ext_magic "$PS4_ROOT_IMG" \
 			&& [ -x /bin/ps4-e2fsck-arch.sh ]; then
 			ps4_blog "mount failed — one e2fsck repair then retry"
 			: >/ps4hdd/system/boot/ps4-arch-e2fsck-force 2>/dev/null || true
-			/bin/ps4-e2fsck-arch.sh >>"$INIT_LOG" 2>&1 || true
-			if mount -o rw,loop,errors=continue "$PS4_ROOT_IMG" /newroot 2>>"$INIT_LOG" \
-				|| mount -o rw,loop "$PS4_ROOT_IMG" /newroot 2>>"$INIT_LOG"; then
+			/bin/ps4-e2fsck-arch.sh >/run/ps4-e2fsck-run.out 2>&1 || true
+			ps4_blog_capture e2fsck /run/ps4-e2fsck-run.out
+			if mount -o rw,loop,errors=continue "$PS4_ROOT_IMG" /newroot 2>>/run/ps4-mount.err \
+				|| mount -o rw,loop "$PS4_ROOT_IMG" /newroot 2>>/run/ps4-mount.err; then
 				ps4_blog "root image mounted after e2fsck retry"
 			else
 				ps4_boot_catch mount_root "cannot mount root image — e2fsck and retry" "$PS4_ROOT_IMG"
@@ -393,7 +424,8 @@ if ! mount -o rw,loop,errors=continue "$PS4_ROOT_IMG" /newroot 2>>"$INIT_LOG"; t
 		fi
 	fi
 fi
-mount -o remount,rw,errors=continue /newroot 2>>"$INIT_LOG" || mount -o remount,rw /newroot 2>>"$INIT_LOG" || true
+mount -o remount,rw,errors=continue /newroot 2>>/run/ps4-mount.err || mount -o remount,rw /newroot 2>>/run/ps4-mount.err || true
+ps4_blog_capture mount /run/ps4-mount.err
 ps4_blog "root image mounted (${PS4_ROOT_IMG})"
 if [ ! -d /newroot/etc ] && [ ! -d /newroot/sbin ] && [ ! -d /newroot/usr ]; then
 	ps4_boot_catch empty_root "root image mounted but empty/corrupt — extract or repair" "$PS4_ROOT_IMG"
@@ -804,7 +836,7 @@ ps4_blog "switch_root to Arch..."
 # P5 handoff — separate products (never share splash/log steps).
 if [ -x /bin/ps4-boot-display.sh ]; then
 	/bin/ps4-boot-display.sh handoff >/dev/null 2>&1 || true
-	ps4_blog "display=${PS4_BOOT_DISPLAY} — handoff done; Arch desktop next"
+	ps4_blog "handoff done — Arch desktop next"
 elif [ "$PS4_BOOT_DISPLAY" = "logs" ]; then
 	touch /run/ps4-console-live 2>/dev/null || true
 	[ -e /proc/sys/kernel/printk ] && printf '1 4 1 7' >/proc/sys/kernel/printk || true

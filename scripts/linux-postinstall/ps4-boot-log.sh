@@ -308,10 +308,13 @@ ps4_blog_emit() {
 	fi
 }
 
-ps4_blog_ok() { ps4_blog_is_logs || return 0; ps4_blog_emit info "$@"; }
-ps4_blog_warn() { ps4_blog_is_logs || return 0; ps4_blog_emit warn "$@"; }
-ps4_blog_err() { ps4_blog_is_logs || return 0; ps4_blog_emit err "$@"; }
-ps4_blog_info() { ps4_blog_is_logs || return 0; ps4_blog_emit info "$@"; }
+# Every line goes through the ONE emitter: it decides HDMI (logs) vs SoT-file-only (anim).
+# NEVER-AGAIN 2026-12-20: an `is_logs || return 0` gate here dropped ALL init lines
+# from ps4-boot.log on animation boots (SoT showed only "Welcome", no timings).
+ps4_blog_ok() { ps4_blog_emit info "$@"; }
+ps4_blog_warn() { ps4_blog_emit warn "$@"; }
+ps4_blog_err() { ps4_blog_emit err "$@"; }
+ps4_blog_info() { ps4_blog_emit info "$@"; }
 
 # First visible boot line — always. Idempotent per boot (/run stamp).
 # HDMI (logs): top of screen after clear. SoT: first Linux userspace banner.

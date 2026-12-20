@@ -106,6 +106,12 @@ stop_getty() {
     if timeout 2 systemctl is-active --quiet "$u" 2>/dev/null; then
       timeout 2 systemctl stop "$u" 2>/dev/null || true
       timeout 1 systemctl kill -s SIGKILL "$u" 2>/dev/null || true
+    else
+      # NEVER-AGAIN 2026-12-20: inactive ≠ harmless. getty@tty1 had a QUEUED start job
+      # (ordered after ps4-desktop-prep); it fired when prep exited, agetty took vt1 under
+      # the running X → "Switching VT failed", X died, polish relaunched (desktop restart
+      # ~90 s after first paint). --no-block stop replaces the queued start job (ms, no wait).
+      timeout 2 systemctl stop --no-block "$u" 2>/dev/null || true
     fi
   else
     systemctl unmask "$u" 2>/dev/null || true

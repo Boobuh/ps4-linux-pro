@@ -156,7 +156,8 @@ _pick_latest_msg() {
 	done
 	# Prefer live STATUS from ps4_blog/ps4_status (drives HDMI immediately).
 	if [ -s "$STATUS" ]; then
-		_s=$(tr -d '\r\n' <"$STATUS" 2>/dev/null)
+		# HDMI strip shows the short phase only — "(detail)" stays in the SoT log.
+		_s=$(tr -d '\r\n' <"$STATUS" 2>/dev/null | sed 's/ *([^)]*)//g')
 		case "$_s" in
 		''|booting|booting...|booting…) ;;
 		---\ Mac*|---\ mac*) ;;

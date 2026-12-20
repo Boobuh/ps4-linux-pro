@@ -237,3 +237,40 @@ Same hang class as 12-18, now with ACO + MUBUF sidecar. Next lever: force FIFO i
 `cat /sys/kernel/debug/dri/0/amdgpu_gpu_recover` (gpu_recovery=-1 on this kernel) **hard-locked the
 whole console** — ping + SSH dead within seconds → power-hold. Do **not** use debugfs gpu_recover on
 Gladius/Liverpool. Once `ring gfx timeout` appears, the only recovery is a reboot; save work first.
+
+### Safe-flag run + ring dump (2026-12-20 21:13)
+
+`RADV_DEBUG=nodcc,nohiz,nongg,zerovram,nocompute,noibs,nofastclears,syncshaders` (sidecar, ACO; verified
+in `/proc/<Wow>/environ`; `nocompute` confirmed removes queue family 1). Result: Dx11 create 21:13:33,
+FIFO swapchain, **ring gfx timeout ~10 s later** (seq 1643/1645) — window black, main thread 100 % spinning.
+So present mode, compute/transfer queue, IB chaining, fast clears and shader sync are **not** the cause.
+
+`debugfs amdgpu_ring_gfx` decode (saved `/ps4hdd/data/linux/wow-hang-1220-2115/`): fence `0x66b` signaled,
+next is `IB 0x5a000 VMID 6 size 0xa68 dw` (a Wow/DXVK command buffer) whose EOP `0x66c` never lands →
+**one specific DXVK command buffer hangs the CP/shader engines**. Reading the ring is safe (read-only).
+
+Next: `touch ~/.config/ps4-wow-hangdump` → launcher adds `RADV_DEBUG=…,hang`; RADV writes
+`~/radv_dumps_<pid>_*` (trace id of the last draw/dispatch, IB, shaders) → targeted sidecar patch.
+
+### Root cause from RADV hang dump: SET_PREDICATION wedges the CP (2026-12-20 21:49)
+
+Run with `RADV_DEBUG=nodcc,nohiz,nongg,zerovram,hang`. gx.log: Dx11 create OK + "UAV format support … true",
+then `ring gfx timeout` (seq 1985/1987). RADV dump (`/ps4hdd/data/linux/wow-hang-1220-2148-dump/`):
+
+- `trace.log`: trace points 1–33 reached, **34+ never**. Between 33 and 34 the very first packet is
+  `SET_PREDICATION` (BOOL64, wait) opening a **predicated fast-clear-eliminate** pass
+  (`CB_COLOR_CONTROL.MODE = CB_ELIMINATE_FAST_CLEAR`, RGBA16F target with CMASK `FAST_CLEAR=1`),
+  followed by `COPY_DATA(predicate)` / `PFP_SYNC_ME(predicate)` / `DRAW_INDEX_AUTO(predicate)`.
+  Earlier unpredicated `COPY_DATA` mem→reg packets in the same IB executed fine.
+- `registers.log`: `GRBM_STATUS` CP_BUSY=1, GUI_ACTIVE=1, SRBM_RQ_PENDING=1, every gfx block idle, CB_CLEAN=0.
+- `gpu_info`: ME/PFP/CE firmware **v16 feature 21** (Sony Liverpool microcode). radeonsi (desktop GL)
+  never predicates FCE, which is why GL apps don't hit this.
+- Why `nofastclears` (21:13 run) did not help: RADV still emits the FCE pass on layout transitions —
+  it is merely *predicated off* — so the bad packet is sent anyway.
+
+**Fix (sidecar patch `patch_radv_no_predication` in `patch-mesa-ps4-sidecar.py`):** never predicate color
+decompress/FCE, hide `VK_EXT_conditional_rendering` (DXVK D3D11 predicates also emit SET_PREDICATION),
+and drop single-sample CMASK so no FCE pass exists. Opt back in with `RADV_PS4_PREDICATION=1` /
+`RADV_PS4_CMASK=1`. Built incrementally from Docker image `mesa-ps4-sidecar:21.1.8-mubuf` → saved as
+`mesa-ps4-sidecar:21.1.8-nopred`; new `mesa-ps4-patched.tar.gz` on HDD (sha256 `b3cf626d…`), boot
+re-extracts it (cksum stamp). Previous tarball kept on the Mac: `tmp/mesa-sidecar-build/out/mesa-ps4-patched-mubuf.tar.gz`.

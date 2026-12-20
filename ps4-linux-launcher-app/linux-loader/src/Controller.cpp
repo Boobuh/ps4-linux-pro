@@ -10,6 +10,7 @@
 #include <orbis/Pad.h>
 #include <orbis/SystemService.h>
 #include <orbis/UserService.h>
+#include <orbis/libkernel.h>
 #include <orbis/_types/errors.h>
 #include <orbis/_types/keyboard.h>
 #include <orbis/_types/sys_service.h>
@@ -175,13 +176,17 @@ unsigned int Controller::KeycodeToPadButton(uint16_t key) const {
 }
 
 void Controller::SetTextEntryMode(bool enabled) {
+  LockInput();
   m_TextEntryMode = enabled;
   m_TextCharPressed = 0;
+  UnlockInput();
 }
 
 char Controller::TakeTextChar() {
+  LockInput();
   const char c = m_TextCharPressed;
   m_TextCharPressed = 0;
+  UnlockInput();
   return c;
 }
 
@@ -191,7 +196,9 @@ Controller::Controller()
       m_KeyboardHandle(-1), m_LastKeyboardPadButtons(0), m_TextEntryMode(false), m_TextCharPressed(0),
       m_LastStandardButtons(0), m_LastSystemStdButtons(0), m_LastTvRemoteButtons(0),
       m_ButtonsPressed(0), m_ButtonsReleased(0),
-      m_CurrentButtons(0), m_ButtonsHold(0), m_EnterIsCross(true), m_MenuConfirmLatchFrames(0),
+      m_CurrentButtons(0), m_ButtonsHold(0), m_FramePressed(0), m_FrameReleased(0), m_FrameCurrent(0),
+      m_FrameHold(0), m_InputMtxReady(false), m_SamplerThread(), m_SamplerRun(false), m_SamplerStarted(false),
+      m_LastTvHomeRaw(false), m_EnterIsCross(true), m_MenuConfirmLatchFrames(0),
       m_TvRemoteDownHoldFrames(0), m_TvRemoteDownConfirmFired(false) {
   std::memset(m_KeyboardKeyDown, 0, sizeof(m_KeyboardKeyDown));
   std::memset(&m_PadData, 0, sizeof(m_PadData));
@@ -215,9 +222,79 @@ Controller::Controller()
 
   APP_LOG_INFO("Input: ds4=%d systemStd=%d tvRemote=%d keyboard=%d user=%d tvInput=%d", m_PadId, m_SystemStdPadId,
                m_TvRemotePadId, m_KeyboardHandle, m_UserId, PS4LINUX_TV_REMOTE_INPUT);
+
+  StartSampler();
+}
+
+// ---------------------------------------------------------------------------
+// Input sampler: poll every device every ~8 ms, independent of render speed.
+// Before: one poll per rendered frame (keyboard = state snapshot only), so a quick
+// tap between two slow frames was lost and users had to HOLD buttons (2026-12-20).
+// ---------------------------------------------------------------------------
+static constexpr uint32_t kInputSampleUs = 8000;
+
+void Controller::LockInput() {
+  if (m_InputMtxReady) {
+    (void)scePthreadMutexLock(&m_InputMtx);
+  }
+}
+
+void Controller::UnlockInput() {
+  if (m_InputMtxReady) {
+    (void)scePthreadMutexUnlock(&m_InputMtx);
+  }
+}
+
+void *Controller::SamplerThreadMain(void *arg) {
+  Controller *self = static_cast<Controller *>(arg);
+  while (self->m_SamplerRun) {
+    self->LockInput();
+    self->SampleInputsLocked(false);
+    self->UnlockInput();
+    (void)sceKernelUsleep(kInputSampleUs);
+  }
+  return nullptr;
+}
+
+void Controller::StartSampler() {
+  if (scePthreadMutexInit(&m_InputMtx, nullptr, "ps4linuxInputMtx") != 0) {
+    APP_LOG_WARN("Input sampler: mutex init failed — per-frame polling only");
+    return;
+  }
+  m_InputMtxReady = true;
+  m_SamplerRun = true;
+  if (scePthreadCreate(&m_SamplerThread, nullptr, &Controller::SamplerThreadMain, this, "ps4linuxInput") != 0) {
+    m_SamplerRun = false;
+    APP_LOG_WARN("Input sampler: thread create failed — per-frame polling only");
+    return;
+  }
+  m_SamplerStarted = true;
+  APP_LOG_INFO("Input sampler: %u us poll (single press = click on every device)",
+               static_cast<unsigned>(kInputSampleUs));
+}
+
+void Controller::StopSampler() {
+  if (m_SamplerStarted) {
+    m_SamplerRun = false;
+    (void)scePthreadJoin(m_SamplerThread, nullptr);
+    m_SamplerStarted = false;
+  }
+}
+
+void Controller::SampleInputsLocked(bool setKeyboardFocus) {
+  MergeStandardPadRead(m_PadId, m_LastStandardButtons, &m_PadData);
+#if PS4LINUX_TV_REMOTE_INPUT
+  if (m_SystemStdPadId >= 0 && m_SystemStdPadId != m_PadId) {
+    MergeStandardPadRead(m_SystemStdPadId, m_LastSystemStdButtons, nullptr);
+  }
+  MergePadRead(m_TvRemotePadId, m_LastTvRemoteButtons, true, true);
+#endif
+  // USB keyboard always polled (independent of TV remote build flag).
+  ReadKeyboardIntoState(setKeyboardFocus);
 }
 
 Controller::~Controller() {
+  StopSampler();
   if (m_KeyboardHandle >= 0) {
     sceKeyboardClose(m_KeyboardHandle);
     m_KeyboardHandle = -1;
@@ -232,6 +309,10 @@ Controller::~Controller() {
 #endif
   if (m_PadId >= 0) {
     scePadClose(m_PadId);
+  }
+  if (m_InputMtxReady) {
+    m_InputMtxReady = false;
+    (void)scePthreadMutexDestroy(&m_InputMtx);
   }
 }
 
@@ -397,10 +478,15 @@ void Controller::ApplyPadSample(unsigned int actual, unsigned int &lastButtons, 
 #if PS4LINUX_TV_REMOTE_INPUT
   if (isTvRemote) {
     const unsigned int novel = actual & ~normLast;
-    if (ps4linuxIsTvRemoteHomeRaw(rawActual) || (novel & ORBIS_PAD_BUTTON_PLAYSTATION) != 0) {
+    const bool homeRaw = ps4linuxIsTvRemoteHomeRaw(rawActual);
+    if (homeRaw || (novel & ORBIS_PAD_BUTTON_PLAYSTATION) != 0) {
       SystemServiceNoteTvRemoteHomeIgnored();
-      APP_LOG_INFO("TV remote Home raw=0x%08x (ignored for menu)", rawActual);
+      // Edge only — a stuck 0x80000000 bit used to log every sample (957 lines/session).
+      if (!m_LastTvHomeRaw || (novel & ORBIS_PAD_BUTTON_PLAYSTATION) != 0) {
+        APP_LOG_INFO("TV remote Home raw=0x%08x (ignored for menu)", rawActual);
+      }
     }
+    m_LastTvHomeRaw = homeRaw;
     if ((novel & PS4LINUX_TV_REMOTE_OPTIONS_KEY_MASK) != 0) {
       APP_LOG_INFO("TV remote Options (Triangle 0x1000) ignored raw=0x%08x", actual);
     }
@@ -491,24 +577,24 @@ void Controller::MergePadRead(int handle, unsigned int &lastButtons, bool allowD
   }
 }
 
-unsigned int Controller::GetCurrentButtonsPressed() { return m_ButtonsPressed; }
+unsigned int Controller::GetCurrentButtonsPressed() { return m_FramePressed; }
 
-void Controller::SetCurrentButtonsPressed(unsigned int p_Buttons) { m_ButtonsPressed = p_Buttons; }
+void Controller::SetCurrentButtonsPressed(unsigned int p_Buttons) { m_FramePressed = p_Buttons; }
 
-unsigned int Controller::GetCurrentButtonsReleased() { return m_ButtonsReleased; }
+unsigned int Controller::GetCurrentButtonsReleased() { return m_FrameReleased; }
 
-void Controller::SetCurrentButtonsReleased(unsigned int p_Buttons) { m_ButtonsReleased = p_Buttons; }
+void Controller::SetCurrentButtonsReleased(unsigned int p_Buttons) { m_FrameReleased = p_Buttons; }
 
 bool Controller::GetButtonHold(unsigned int p_Filter) {
-  return (m_ButtonsHold & AdjustFaceButtonFilter(p_Filter)) != 0;
+  return (m_FrameHold & AdjustFaceButtonFilter(p_Filter)) != 0;
 }
 
 bool Controller::GetButtonPressed(unsigned int p_Filter) {
-  return (m_ButtonsPressed & AdjustFaceButtonFilter(p_Filter)) != 0;
+  return (m_FramePressed & AdjustFaceButtonFilter(p_Filter)) != 0;
 }
 
 bool Controller::GetButtonReleased(unsigned int p_Filter) {
-  return (m_ButtonsReleased & AdjustFaceButtonFilter(p_Filter)) != 0;
+  return (m_FrameReleased & AdjustFaceButtonFilter(p_Filter)) != 0;
 }
 
 bool Controller::GetMenuConfirmPressed() const {
@@ -516,21 +602,27 @@ bool Controller::GetMenuConfirmPressed() const {
     return true;
   }
   // Confirm only — never treat Esc/Back (cancel face) as OK.
-  return (m_ButtonsPressed & MenuConfirmButton()) != 0;
+  return (m_FramePressed & MenuConfirmButton()) != 0;
 }
 
 bool Controller::GetMenuBackPressed() const {
-  return (m_ButtonsPressed & MenuBackButton()) != 0;
+  return (m_FramePressed & MenuBackButton()) != 0;
 }
 
-void Controller::ConsumeMenuConfirm() { m_MenuConfirmLatchFrames = 0; }
+void Controller::ConsumeMenuConfirm() {
+  LockInput();
+  m_MenuConfirmLatchFrames = 0;
+  UnlockInput();
+}
 
-void Controller::ReadKeyboardIntoState() {
+void Controller::ReadKeyboardIntoState(bool setFocus) {
   if (m_KeyboardHandle < 0) {
     return;
   }
 
-  (void)sceKeyboardSetProcessFocus();
+  if (setFocus) {
+    (void)sceKeyboardSetProcessFocus();
+  }
 
   // WinePS4: only negative rc is failure (OpenOrbis stubs sometimes return >0).
   Ps4KeyboardState kbd {};
@@ -645,10 +737,13 @@ void Controller::UpdateTvRemoteHoldConfirm() {
   (void)m_TvRemoteDownHoldFrames;
   (void)m_TvRemoteDownConfirmFired;
   (void)m_TvRemotePadOwned;
+  (void)m_LastTvHomeRaw;
 }
 #endif
 
 void Controller::Update() {
+  // Attach + sample + publish under the input lock (sampler thread uses the same handles).
+  LockInput();
   static unsigned int s_AttachCounter = 0;
   s_AttachCounter++;
   if (s_AttachCounter <= 3 || !HasAnyInputDevice() || (s_AttachCounter % 15) == 0) {
@@ -656,22 +751,23 @@ void Controller::Update() {
     (void)scePadSetProcessFocus();
   }
 
+  // One fresh sample now, then publish everything the sampler thread accumulated
+  // since the previous frame (edges are OR'd, so no press between frames is lost).
+  SampleInputsLocked(true);
+#if PS4LINUX_TV_REMOTE_INPUT
+  UpdateTvRemoteHoldConfirm();
+#endif
+  m_FramePressed = m_ButtonsPressed;
+  m_FrameReleased = m_ButtonsReleased;
+  m_FrameCurrent = m_CurrentButtons;
+  m_FrameHold = m_ButtonsHold;
   m_ButtonsPressed = 0;
   m_ButtonsReleased = 0;
   m_CurrentButtons = 0;
   m_ButtonsHold = 0;
-  MergeStandardPadRead(m_PadId, m_LastStandardButtons, &m_PadData);
-#if PS4LINUX_TV_REMOTE_INPUT
-  if (m_SystemStdPadId >= 0 && m_SystemStdPadId != m_PadId) {
-    MergeStandardPadRead(m_SystemStdPadId, m_LastSystemStdButtons, nullptr);
-  }
-  MergePadRead(m_TvRemotePadId, m_LastTvRemoteButtons, true, true);
-  UpdateTvRemoteHoldConfirm();
-#endif
-  // USB keyboard always polled (independent of TV remote build flag).
-  ReadKeyboardIntoState();
 
   if (m_MenuConfirmLatchFrames > 0) {
     m_MenuConfirmLatchFrames--;
   }
+  UnlockInput();
 }

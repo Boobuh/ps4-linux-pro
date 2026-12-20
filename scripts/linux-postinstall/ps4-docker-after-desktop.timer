@@ -2,7 +2,9 @@
 Description=Start Docker after the desktop is up
 
 [Timer]
-OnActiveSec=5s
+# graphical.target is reached while desktop-prep/polish still run (~2 min);
+# 5 s put dockerd in the middle of prep. 90 s lands after polish on a clean boot.
+OnActiveSec=90s
 AccuracySec=1s
 Unit=docker.service
 

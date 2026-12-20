@@ -400,6 +400,70 @@ def patch_radv_bonaire_bugs(root: Path) -> None:
         print("si_cmd_buffer.c already has Gladius instancing workaround")
 
 
+def patch_radv_no_predication(root: Path) -> None:
+    """Liverpool/Gladius CP fw v16 wedges on SET_PREDICATION (BOOL64).
+
+    2026-12-20 RADV hang dump (WoW Forever, Dx11 device up): the last trace
+    point the CP reached is right before the first SET_PREDICATION of a
+    predicated fast-clear-eliminate (CB_ELIMINATE_FAST_CLEAR, RGBA16F, CMASK).
+    GRBM: CP_BUSY=1, every gfx block idle, CB_CLEAN=0 -> ring gfx timeout.
+    `nofastclears` does not help: the FCE pass is still emitted (predicated).
+    Fix: never predicate, hide VK_EXT_conditional_rendering, and drop
+    single-sample CMASK so no FCE pass exists at all.
+    Opt back in: RADV_PS4_PREDICATION=1 / RADV_PS4_CMASK=1.
+    """
+    fc = root / "src/amd/vulkan/radv_meta_fast_clear.c"
+    text = read(fc)
+    marker = "RADV_PS4_PREDICATION"
+    if marker not in text:
+        old = "   if (use_predication) {\n      uint64_t pred_offset = decompress_dcc ? image->dcc_pred_offset : image->fce_pred_offset;\n      pred_offset += 8 * subresourceRange->baseMipLevel;\n\n      old_predicating"
+        new = "   /* PS4: CP fw v16 hangs on SET_PREDICATION. */\n   if (!getenv(\"RADV_PS4_PREDICATION\"))\n      use_predication = false;\n\n" + old
+        text = replace_once(text, old, new, "radv_emit_color_decompress predication")
+        if "#include <stdlib.h>" not in text:
+            text = "#include <stdlib.h>\n" + text
+        write(fc, text)
+        print("patched radv_meta_fast_clear.c (no FCE/DCC predication)")
+    else:
+        print("radv_meta_fast_clear.c already unpredicated")
+
+    dev = root / "src/amd/vulkan/radv_device.c"
+    text = read(dev)
+    if marker not in text:
+        text = replace_once(
+            text,
+            "      .EXT_conditional_rendering = true,\n",
+            "      .EXT_conditional_rendering = getenv(\"RADV_PS4_PREDICATION\") != NULL,\n",
+            "radv_device conditional_rendering ext",
+        )
+        text = replace_once(
+            text,
+            "         features->conditionalRendering = true;\n",
+            "         features->conditionalRendering = getenv(\"RADV_PS4_PREDICATION\") != NULL;\n",
+            "radv_device conditionalRendering feature",
+        )
+        write(dev, text)
+        print("patched radv_device.c (conditional rendering off)")
+    else:
+        print("radv_device.c already hides conditional rendering")
+
+    img = root / "src/amd/vulkan/radv_image.c"
+    text = read(img)
+    if "RADV_PS4_CMASK" not in text:
+        text = replace_once(
+            text,
+            "   if (!surf->cmask_size || surf->cmask_offset || surf->bpe > 8 || image->info.levels > 1 ||\n",
+            "   if (!getenv(\"RADV_PS4_CMASK\") ||\n"
+            "       !surf->cmask_size || surf->cmask_offset || surf->bpe > 8 || image->info.levels > 1 ||\n",
+            "radv_image single-sample cmask",
+        )
+        if "#include <stdlib.h>" not in text:
+            text = "#include <stdlib.h>\n" + text
+        write(img, text)
+        print("patched radv_image.c (no single-sample CMASK)")
+    else:
+        print("radv_image.c already drops single-sample CMASK")
+
+
 def patch_meson_libdrm(root: Path) -> None:
     path = root / "meson.build"
     text = read(path)
@@ -433,6 +497,7 @@ def main() -> None:
     patch_aco_mubuf(root)
     patch_compute_ib(root)
     patch_radv_bonaire_bugs(root)
+    patch_radv_no_predication(root)
     patch_meson_libdrm(root)
     print("PS4 sidecar patches applied")
 

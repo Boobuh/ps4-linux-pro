@@ -286,11 +286,12 @@ grow_stream_cmd() {
 	_last_line_t=0
 	grow_log "${_lbl}: starting ($*) — stream lines → ps4_boot_log [grow]"
 	grow_log "${_lbl}: note — Pass 1 can be quiet 1–3 min; heartbeats every 10s until % or pass lines appear"
-	_cmd=( "$@" )
+	# POSIX only — initramfs runs busybox ash (no bash arrays; `( … )` = syntax error).
 	if command -v stdbuf >/dev/null 2>&1; then
-		_cmd=( stdbuf -oL -eL "$@" )
+		stdbuf -oL -eL "$@" >"$_outf" 2>&1 &
+	else
+		"$@" >"$_outf" 2>&1 &
 	fi
-	"${_cmd[@]}" >"$_outf" 2>&1 &
 	_spid=$!
 	grow_log "${_lbl}: pid $_spid (elapsed 0s / max ${_max}s)"
 	_t=0

@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include <orbis/_types/pad.h>
+#include <orbis/_types/pthread.h>
 
 #include "PadInputCommon.h"
 
@@ -70,7 +71,14 @@ private:
   void EnsureUserServiceReady();
   void TryAttachInputDevices();
   void TryAttachUsbKeyboard();
-  void ReadKeyboardIntoState();
+  void ReadKeyboardIntoState(bool setFocus);
+  /// One poll of every input device; caller holds m_InputMtx.
+  void SampleInputsLocked(bool setKeyboardFocus);
+  void LockInput();
+  void UnlockInput();
+  void StartSampler();
+  void StopSampler();
+  static void *SamplerThreadMain(void *arg);
   void ApplyPadSample(unsigned int actual, unsigned int &lastButtons, bool isTvRemote);
   void MergePadRead(int handle, unsigned int &lastButtons, bool allowDisconnected, bool isTvRemote);
   void MergeStandardPadRead(int handle, unsigned int &lastButtons, OrbisPadData *outLatestState);
@@ -99,10 +107,26 @@ private:
   unsigned int m_LastSystemStdButtons;
   unsigned int m_LastTvRemoteButtons;
 
+  /// Accumulators: every sample (sampler thread + Update) ORs edges in here.
   unsigned int m_ButtonsPressed;
   unsigned int m_ButtonsReleased;
   unsigned int m_CurrentButtons;
   unsigned int m_ButtonsHold;
+
+  /// Per-frame snapshot published by Update(); all getters read these.
+  /// Single press = one click: a tap shorter than one rendered frame is still caught
+  /// because the sampler thread polls every input every ~8 ms between frames.
+  unsigned int m_FramePressed;
+  unsigned int m_FrameReleased;
+  unsigned int m_FrameCurrent;
+  unsigned int m_FrameHold;
+
+  OrbisPthreadMutex m_InputMtx;
+  bool m_InputMtxReady;
+  OrbisPthread m_SamplerThread;
+  volatile bool m_SamplerRun;
+  bool m_SamplerStarted;
+  bool m_LastTvHomeRaw;
 
   bool m_EnterIsCross;
 

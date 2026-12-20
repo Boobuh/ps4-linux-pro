@@ -90,13 +90,29 @@ export DXVK_CONFIG="${DXVK_CONFIG:-dxvk.numCompilerThreads=1;dxvk.maxFrameRate=3
 # Liverpool/Gladius Mesa ~21: HiZ/DCC hung Wow (amdgpu_job_timedout). Keep those off.
 # Sidecar ACO uses MUBUF-addr64 on GFX7 (FLAT hangs Gladius). Default ACO when the
 # patched sidecar is present; LLVM remains opt-in via PS4_WOW_LLVM=1 or RADV_DEBUG.
+# 2026-12-20: first REAL sidecar run still hit `ring gfx timeout` ~25 s after FIFO present.
+# PS4_WOW_SAFE=1 (default) adds every GFX7 hang lever this RADV has, to get one stable run:
+#   nocompute     – hide compute queues → DXVK stops using family 1 (compute ring) as "Transfer"
+#   noibs         – no chained IBs (Liverpool CP IB-chaining is a known GFX7 hang source)
+#   nofastclears  – no CMASK/fast-clear eliminate passes
+#   syncshaders   – wait for idle after each draw/dispatch (slow; bisect it away once stable)
+# RESULT 21:13: safe flags did NOT help — hung ~10 s after Dx11 create (ring dump: gfx IB VMID 6,
+# 2664 dw, never reached its EOP). Kept as opt-in (PS4_WOW_SAFE=1) only.
+# Hang report: touch ~/.config/ps4-wow-hangdump (desktop icon has no env) → RADV_DEBUG+=hang:
+# RADV waits idle after every submit and writes ~/radv_dumps_<pid>_*/ (trace id, IB, shaders).
+SAFE_FLAGS=""
+[[ "${PS4_WOW_SAFE:-0}" == "1" ]] && SAFE_FLAGS=",nocompute,noibs,nofastclears,syncshaders"
+if [[ "${PS4_WOW_HANGDUMP:-0}" == "1" || -e "$H/.config/ps4-wow-hangdump" ]]; then
+  SAFE_FLAGS="$SAFE_FLAGS,hang"
+fi
 if [[ -z "${RADV_DEBUG:-}" ]]; then
   if [[ -n "${VK_ICD_FILENAMES:-}" && "${VK_ICD_FILENAMES}" == *mesa-ps4-patched* && "${PS4_WOW_LLVM:-0}" != "1" ]]; then
-    export RADV_DEBUG="nodcc,nohiz,nongg,zerovram"
+    export RADV_DEBUG="nodcc,nohiz,nongg,zerovram$SAFE_FLAGS"
   else
-    export RADV_DEBUG="nodcc,nohiz,nongg,llvm,zerovram"
+    export RADV_DEBUG="nodcc,nohiz,nongg,llvm,zerovram$SAFE_FLAGS"
   fi
 fi
+echo "RADV_DEBUG=$RADV_DEBUG"
 # PS4 RADV (mesa ~21) is Vulkan 1.2 — DXVK 2.1+ needs 1.3. Use DXVK ≤1.10.3 in the prefix.
 unset DXVK_ASYNC
 # esync can amplify submit storms on this kernel — default off for Forever on Gladius
@@ -144,11 +160,38 @@ else
   exit 1
 fi
 
-echo "=== wow-forever launch (RADV/DXVK) ==="
+# OpenGL mode (2026-12-20): every RADV/DXVK run hangs the Gladius gfx ring on Wow's first
+# command buffers, while radeonsi GL (Xorg glamor, HL2) is stable: "AMD LIVERPOOL … OpenGL 4.5
+# core, direct rendering". wined3d (D3D11→GL) on real radeonsi may reach the login screen.
+# The earlier "ATI Radeon HD 5600 dx11:false" was wined3d's unknown-GPU fallback card, which
+# Forever rejects → spoof a GCN2 card (R7 260X Bonaire 1002:6658, same generation as Liverpool).
+# Enable: PS4_WOW_GL=1 or `touch ~/.config/ps4-wow-gl` (desktop icon has no env).
+if [[ "${PS4_WOW_GL:-0}" == "1" || -e "$H/.config/ps4-wow-gl" ]]; then
+  echo "=== OpenGL mode: wined3d on radeonsi (no DXVK/RADV) ==="
+  export WINEDLLOVERRIDES="mscoree,mshtml,locationapi=d;d3d11,dxgi,d3d10,d3d10_1,d3d10core,d3d9,wined3d=b"
+  unset VK_ICD_FILENAMES DXVK_HUD DXVK_CONFIG DXVK_CONFIG_FILE RADV_DEBUG
+  # Each `wine reg add` boots the prefix (~40 s here) — only write when user.reg lacks the spoof.
+  if ! grep -q '"VideoPciDeviceID"=dword:00006658' "$WINEPREFIX/user.reg" 2>/dev/null; then
+    _k='HKCU\Software\Wine\Direct3D'
+    "$WINE" reg add "$_k" /v renderer /t REG_SZ /d gl /f >/dev/null 2>&1 || true
+    "$WINE" reg add "$_k" /v csmt /t REG_DWORD /d 1 /f >/dev/null 2>&1 || true
+    "$WINE" reg add "$_k" /v VideoPciVendorID /t REG_DWORD /d 0x1002 /f >/dev/null 2>&1 || true
+    "$WINE" reg add "$_k" /v VideoPciDeviceID /t REG_DWORD /d 0x6658 /f >/dev/null 2>&1 || true
+    "$WINE" reg add "$_k" /v VideoMemorySize /t REG_SZ /d 2048 /f >/dev/null 2>&1 || true
+    unset _k
+  fi
+  # Why does wined3d report < FL 11_0 (Wow gx.log "dx11:false")? `touch ~/.config/ps4-wow-debug`.
+  if [[ -e "$H/.config/ps4-wow-debug" ]]; then
+    export WINEDEBUG="+d3d11,+dxgi,+d3d_caps,warn+d3d,err+all"
+    echo "WINEDEBUG=$WINEDEBUG (output in this log)"
+  fi
+fi
+
+echo "=== wow-forever launch ($([[ -n "${VK_ICD_FILENAMES:-}" ]] && echo RADV/DXVK || echo wined3d/GL)) ==="
 echo "prefix=$WINEPREFIX"
 echo "wine=$WINE ($("$WINE" --version 2>/dev/null || true))"
 echo "exe=$WOW_EXE"
-echo "VK_ICD_FILENAMES=$VK_ICD_FILENAMES"
+echo "VK_ICD_FILENAMES=${VK_ICD_FILENAMES:-<unset: OpenGL mode>}"
 
 # Default to D3D11 (DXVK); callers may pass extra args after.
 EXTRA=("$@")

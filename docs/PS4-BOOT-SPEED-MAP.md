@@ -97,13 +97,21 @@ Clock overlay patched **main** `.jwmrc` → **BAD** (17113B) while locales staye
 17. **Boot F (2026-12-18 ~08:33):** analyze **4m08s**; getty wait **~4s** (was ~34s); dual-net **239ms**; polish still **~2m**; logger cliff **0%** raw; SoT helper unstamped ~30% → jwmrc/launch stamped live; e2fsck/heal stamps need next initramfs pack.
 18. **Boot G (2026-12-18 ~09:01):** user saw **&lt;10 unformatted** = **6 heal_bare** (`heal:` / `=== minimal heal done ===`) from packed init without `_he`. Fixed in live initramfs + snippet. Polish still **~90s** after x11vnc (blocking start on that boot). Analyze blame: polish **1m56**, prep **38s**, failsafe **22s**, journal-flush **19s**, jwmrc **18s**, heal-warnings **18s**.
 19. **Launch lock hang (2026-12-18):** `ps4-desktop-launch.sh` logged SUCCESS then **wait4()** on background jwm; Xorg/jwm inherited flock fd 9 → lock stuck; ensure inherited lock via kb-tray sudo → "another launch" spam. Fix: CLOEXEC + disown/subshell WM + `lock_release` + no `>>boot.log` for self-logging helpers.
+20. **Boot J (2026-12-20 21:19, SSH):** analyze **3m58s** (kernel+initramfs 2m07s, userspace 1m51s). kmsg: Arch path 24.6s → `e2fsck-arch begin` **86.8s** (silent 61s) → second `e2fsck-arch begin` **118.7s** → mount 122s → systemd 128s.
+    - **61s gap = `ps4_slot_resolve_archive`** (`ps4-linux-slot.sh`): `wc -c "$_p"` on `/ps4hdd/system/boot/arch.tar.xz` (1 843 171 276 B). Measured on device with the packed initramfs busybox: **cold `wc -c` 53.06s vs `stat -c %s` 0.003s**. Runs inside `ps4_slot_load_intent` → init **and** every `ps4-e2fsck-arch.sh` run. Fix: use `ps4_slot_image_bytes` (stat).
+    - **Second e2fsck every boot:** init greps the never-truncated SoT for `e2fsck_(splash|probe_fs): not found` — 669 historic hits → retry always fires. Fix: grep only this run's output (`/run/ps4-e2fsck-run.out`).
+    - Arch.img is ext2 **without** `has_journal`: `e2fsck -p -E journal_only` (policy `unclean-shutdown`) has nothing to replay; fs stays `not clean` → "mounting unchecked fs" every boot. Real fix is ext2→ext4 (plan #8).
+    - Repo `ps4-e2fsck-arch.sh` had bash arrays (`_cmd=( "$@" )`) — syntax error under busybox ash if packed. Made POSIX (also cleared `lint-all --quick` dash -n failure).
+    - **Desktop restart (~20s + X died once):** prep exit released a queued `getty@tty1` start (prep is `Before=getty@tty1`) → agetty on vt1 under live X → "Switching VT failed… Server terminated" → polish relaunched X. Fixed live + repo: `stop_getty` does `systemctl stop --no-block` for inactive units (cancels queued start job).
+    - **Docker** failed ~17× during boot (no `ip_tables`/`bridge` in kernel). Fixed: `daemon.json` iptables/ip6tables false + bridge none; after-desktop timer 5s→90s.
+    - Prep slow steps still open: ps4-perms ~10s, language tray prerender ~10s, jwmrc validated ~8×/boot; `ps4-desktop-ensure.timer` re-validates jwmrc every ~50s forever.
 
 ## 10× plan status
 
 | # | Cut | Status |
 |---|-----|--------|
 | 1 | Exit prep on WM | **PROVEN** |
-| 2 | Kill init 150s gap | **OPEN** — need e2fsck kmsg in initramfs |
+| 2 | Kill init 150s gap | **ROOT CAUSE FOUND 2026-12-20** — busybox `wc -c` on 1.8 GB `arch.tar.xz` (53s cold) + stale-grep second e2fsck; **fixed in source, needs initramfs pack** |
 | 3 | Failsafe only on failure | PARTIAL — still BOOTING at start |
 | 4 | No heal vacuum | **PROVEN** |
 | 5–7 | jwmrc/language thrash | **PROVEN** B; C regression **fixed live** |
