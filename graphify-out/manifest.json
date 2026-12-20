@@ -196,9 +196,9 @@
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/linux-loader/include/Controller.h": {
-    "mtime": 1797589912.1923692,
-    "seen": 1797589932.6593301,
-    "ast_hash": "52acc17ca988dd91ee63ca42b5ba8fcd",
+    "mtime": 1797797261.3358567,
+    "seen": 1797797878.495491,
+    "ast_hash": "112940b09b8c91c7f9db4d4a9850bad2",
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/linux-loader/include/CreditView.h": {
@@ -382,9 +382,9 @@
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/linux-loader/src/Controller.cpp": {
-    "mtime": 1797589925.057593,
-    "seen": 1797589932.65936,
-    "ast_hash": "ffe052bc222ed09c573570d8cdefd401",
+    "mtime": 1797797295.969959,
+    "seen": 1797797878.495519,
+    "ast_hash": "675f22e5d0644d1929301080de4791ae",
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/linux-loader/src/CreditView.cpp": {
@@ -1078,9 +1078,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-boot-log.sh": {
-    "mtime": 1797642810.5682373,
-    "seen": 1797642963.010771,
-    "ast_hash": "bdc618fe80590c36372186b620a1ce23",
+    "mtime": 1797797109.3550854,
+    "seen": 1797797878.495713,
+    "ast_hash": "5c95c9b720eddc0d371aeccc6c3a28d3",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-boot-paths.sh": {
@@ -1186,9 +1186,9 @@
     "semantic_hash": "acafae005aa3ddb88e7c5d57c2fb1eb8"
   },
   "scripts/linux-postinstall/ps4-fbstatus.sh": {
-    "mtime": 1797656786.3661675,
-    "seen": 1797656796.631559,
-    "ast_hash": "8ba94f4f44d0cb77d71d727fc811a4ed",
+    "mtime": 1797797139.0005734,
+    "seen": 1797797878.4957702,
+    "ast_hash": "00e273731910ce2b6ee2a123475f6137",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-fix-permissions.sh": {
