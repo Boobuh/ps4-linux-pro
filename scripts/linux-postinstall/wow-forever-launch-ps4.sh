@@ -113,6 +113,26 @@ if [[ ! -s "$FOREVER/WTF/Config.wtf" ]]; then
   fi
 fi
 
+# DXVK self-heal (2026-12-20): Battle.net / wineboot prefix updates silently put Wine's
+# builtin d3d11/dxgi back → WoW sees wined3d "ATI Radeon HD 5600, dx11:false" → "Your 3D
+# accelerator card is not supported". Re-copy DXVK 1.10.3 (last Vulkan-1.2 build) every launch.
+DXVK_DIR="${PS4_DXVK_DIR:-$H/Games/dxvk-1.10.3}"
+if [[ -d "$DXVK_DIR/x64" ]]; then
+  for _d in d3d11 dxgi d3d10core d3d10 d3d10_1 d3d9; do
+    for _pair in "x64:system32" "x32:syswow64"; do
+      _src="$DXVK_DIR/${_pair%%:*}/$_d.dll" _dst="$WINEPREFIX/drive_c/windows/${_pair##*:}/$_d.dll"
+      if [[ -f "$_src" ]] && ! cmp -s "$_src" "$_dst"; then
+        cp -f "$_src" "$_dst" && echo "dxvk: restored ${_pair##*:}/$_d.dll"
+      fi
+    done
+  done
+  unset _d _pair _src _dst
+else
+  echo "WARN: DXVK missing at $DXVK_DIR — WoW will fall back to wined3d and refuse the GPU" >&2
+fi
+# DXVK writes Wow_d3d11.log / Wow_dxgi.log here — proof that DXVK (not wined3d) loaded.
+export DXVK_LOG_PATH="${DXVK_LOG_PATH:-$FOREVER}"
+
 cd "$FOREVER"
 # Prefer THIS runner's wine only — never /usr/bin/wine64 (often ancient).
 if [[ -x "$WINEBIN/bin/wine64" ]]; then

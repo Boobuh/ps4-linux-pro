@@ -121,6 +121,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | `xrandr --output … --off` | Can brick link / wrong mode (never) |
 | Bare `<Include>exec: xdgmenumaker…` without DISPLAY | Empty/broken Apps menu — use `/usr/local/bin/ps4-jwm-xdgmenu` |
 | JWM `RootMenu onroot="12"` (LMB opens Start) | Steals desktop clicks; use `onroot="8"` + tray `root:8` |
+| Forever via **working** sidecar RADV (2026-12-20) | Earlier "sidecar" runs never loaded it (`libLLVM-11.so.1` missing → ICD dlopen fail → DXVK `VK_KHR_surface not supported` → WoW *"3D accelerator card is not supported"*). Fixed with `ps4-llvm11-shim.c` + DXVK self-heal in launcher. First real run: `Dx11 Device Create Successful` on `AMD RADV LIVERPOOL (ACO)`, window on TV, swapchain **IMMEDIATE**, then `ring gfx timeout` (dxvk-submit) ~25 s → X D-state. **`amdgpu_gpu_recover` debugfs hard-locked the console (no ping) → never use.** Next lever: force FIFO. [`WOW-FOREVER-PS4-OPT.md`](WOW-FOREVER-PS4-OPT.md) |
 | **Native WoW / Battle.net on Linux** | No official Linux client; Wine path only |
 | Battle.net without Wine virtual desktop | Window stays **IsUnMapped** / 113×2 — looks like “not opening” on JWM (fixed via `explorer /desktop=BattleNet`) |
 | Battle.net Agent hammering rootfs | 2026-12-16 21:47: `EXT4-fs error (loop0)` + UFS inode read fail while Agent/explorer wrote heavily — stop Wine if rootfs goes EIO |

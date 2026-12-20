@@ -136,3 +136,6 @@ Rule: **`.cursor/rules/ps4-agent-live-heal-discipline.mdc`** — default observe
 - `check-baikal-acpi-off.sh`
 - `check-pkg-single.sh`
 - `assertBaikalHdmiBootargs` at prepare/sync
+
+- **Never** trigger `/sys/kernel/debug/dri/0/amdgpu_gpu_recover` (or any manual amdgpu reset) on the PS4 Pro:
+  after a `ring gfx timeout` it hard-locks the kernel (no ping/SSH) — proven 2026-12-20. A GPU hang = reboot.

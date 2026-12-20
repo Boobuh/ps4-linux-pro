@@ -201,3 +201,39 @@ Wow can stick in `DN` (unkillable). On Gladius, GPU reset often **does not** rec
 5. **Patched Mesa sidecar** `/opt/mesa-ps4-patched` (Gladius IDs + F-C1 compute-IB off + ACO GFX7 **MUBUF-addr64** instead of FLAT) — build off-box with `scripts/linux-postinstall/build-mesa-ps4-sidecar.sh` / Docker; next-boot extract via `ps4-mesa-sidecar-install.sh`. **Do not** put sidecar in `/etc/environment` (Xorg/HDMI) and **do not** compile Mesa on a sick rootfs. Launcher uses the sidecar **Vulkan-only** (no sidecar GL/EGL on `LD_LIBRARY_PATH`). When the sidecar ICD is active the launcher defaults to ACO (`PS4_WOW_LLVM=1` restores LLVM). Neo Mesa 26 patches need kernel 7.0; this is the Mesa 21.1 backport for neocine 5.4. **Closest proven UI remains window + WoW cursor + black client** — sidecar has not yet been shown on TV to paint Forever.
 
 **Do not** keep relaunching Forever while SSH is refused after a black client — GPU is already wedged.
+
+---
+
+## "Your 3D accelerator card is not supported" from the WoW Forever icon (2026-12-20)
+
+`_forever_/Logs/gx.log`: `Adapter 0: "ATI Radeon HD 5600 Series" … vendor:0x1002 device:0x68d8 dx11:false` →
+`No suitable gpu found`. That adapter is **wined3d's fake card** — DXVK was **not** loaded.
+`drive_c/windows/system32/{d3d11,dxgi}.dll` were Wine builtins (`grep -a dxvk` = 0); a prefix update
+had replaced them (no `Wow_d3d11.log` = proof DXVK never ran).
+
+Fix: DXVK 1.10.3 DLLs stashed at `~/Games/dxvk-1.10.3/{x64,x32}`; `wow-forever-launch-ps4.sh` now
+`cmp`s and re-copies them into system32/syswow64 on **every** launch and sets `DXVK_LOG_PATH` to the
+Forever dir. Expect `Wow_d3d11.log` / `Wow_dxgi.log` next to Wow.exe after a launch.
+
+### Sidecar never loaded until 2026-12-20 → first real sidecar run also hangs
+
+Second error after the DXVK fix: `Wow_dxgi.log` → `Required Vulkan extension VK_KHR_surface not supported`
+→ `DxvkInstance: Failed to create instance`. The sidecar `libvulkan_radeon.so` NEEDs `libLLVM-11.so.1`
+(Ubuntu SONAME); psxitarch only has `llvm-libs-git` `libLLVM-11.so` → ICD dlopen failed silently, the
+loader exposed only debug extensions. **So every earlier "sidecar" test actually ran without the sidecar.**
+Fix: `ps4-llvm11-shim.c` (5 missing C++ symbols, DT_NEEDED system libLLVM-11) built into
+`/opt/mesa-ps4-patched/lib64/libLLVM-11.so.1`; `ps4-mesa-sidecar-install.sh` rebuilds it after extract.
+Verified: `AMD RADV LIVERPOOL (ACO)` 1002:9924, Vulkan 1.2, xlib/xcb surface.
+
+First launch with the working sidecar (20:33): `Dx11 Device Create Successful`, `Choosing gpu … RADV
+LIVERPOOL (ACO)`, swapchain 960×540 **`VK_PRESENT_MODE_IMMEDIATE_KHR`** (MESA_VK_WSI_PRESENT_MODE=fifo
+not honoured), WoW window visible on TV, then ~25 s later:
+`amdgpu_job_timedout: ring gfx timeout … process Wow.exe … thread dxvk-submit` / `GPU recovery disabled`.
+Same hang class as 12-18, now with ACO + MUBUF sidecar. Next lever: force FIFO in the sidecar WSI
+(IMMEDIATE is the common factor in both hangs), then compute-queue / CS-submit limits.
+
+**NEVER-AGAIN (2026-12-20 20:38):** after the Wow gfx timeout, `wineserver -k` left `Wow.exe` zombie
+(threads in D) and Xorg went `D` (fence wait). Forcing a reset with
+`cat /sys/kernel/debug/dri/0/amdgpu_gpu_recover` (gpu_recovery=-1 on this kernel) **hard-locked the
+whole console** — ping + SSH dead within seconds → power-hold. Do **not** use debugfs gpu_recover on
+Gladius/Liverpool. Once `ring gfx timeout` appears, the only recovery is a reboot; save work first.

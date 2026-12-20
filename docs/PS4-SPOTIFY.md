@@ -118,3 +118,22 @@ bash scripts/macos-ps4-spotify.sh            # push installer, portal/keyring ch
 bash scripts/macos-ps4-spotify.sh restart    # just a clean restart
 bash scripts/macos-ps4-spotify.sh status
 ```
+
+## QR login still does not complete (2026-12-20, open)
+
+Tested 3× (iPhone + iPad approve successfully; desktop stays on the QR panel).
+
+| Check | Result |
+|-------|--------|
+| Clock / TLS | PS4 UTC matches Google `Date:` header; AP `104.199.65.9:4070` + spclient HTTPS connected |
+| Login page (CDP `--remote-debugging-port=9222`) | `login.app.spotify.com` makes **no** network requests while the QR is shown — QR issue + approval poll are **native**, not in the page |
+| Native main process (`strace -e connect`) | No new connections at approval time; QR stays identical within a run (regenerates per launch) |
+| Keyring | Default collection exists (created 06:22); no Secret writes seen at approval |
+| Stale creds | `prefs` had `autologin.*` copied from the Mac (rejected every start). Moved to `config/spotify.bak-qr-0642*`; QR still fails on a clean profile |
+| Browser login | 06:19: Log in → portal OpenURI → Chromium opened `accounts.spotify.com` (works). Later runs: "Redirecting to browser" but **no OpenURI call**; host-side `gdbus … OpenURI` still opens Chromium. Spotify listens on `0.0.0.0:49123` for the OAuth callback |
+
+Caveats: unprivileged `dbus-monitor` was blind (4 lines) — repeat with `sudo dbus-monitor --address unix:path=/run/user/1000/bus`.
+`strace -f` on the main pid does not cover the CEF **network utility** process.
+
+**Next idea (cleanest):** capture the OAuth URL (sudo dbus-monitor on OpenURI), `ssh -L 49123:127.0.0.1:49123`
+from the Mac, open the URL in the Mac browser → the `127.0.0.1:49123` callback reaches the PS4 client.

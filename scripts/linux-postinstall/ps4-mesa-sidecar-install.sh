@@ -64,6 +64,30 @@ cat >"$ICD_DIR/radeon_icd.x86_64.json" <<EOF
     }
 }
 EOF
+# libLLVM-11.so.1 shim (2026-12-20): the sidecar links Ubuntu's SONAME; psxitarch only has
+# llvm-libs-git libLLVM-11.so (5 C++ symbols differ). Without it the ICD never loads →
+# DXVK "VK_KHR_surface not supported" → WoW "3D accelerator card is not supported".
+LIBDIR=$(dirname "$LIB")
+if ! ldd "$LIB" 2>/dev/null | grep -q "libLLVM-11.so.1 => not found"; then
+  :
+elif [[ -f /usr/lib/libLLVM-11.so ]] && command -v gcc >/dev/null 2>&1; then
+  SHIM_SRC=
+  for c in "$(dirname "$0")/ps4-llvm11-shim.c" /ps4hdd/system/boot/ps4-llvm11-shim.c \
+    /usr/local/sbin/ps4-llvm11-shim.c; do
+    [[ -f "$c" ]] && SHIM_SRC=$c && break
+  done
+  if [[ -n "$SHIM_SRC" ]]; then
+    echo 'LLVM_11 { global: *; };' >"$tmpdir/llvm11.map"
+    gcc -O2 -shared -fPIC -o "$LIBDIR/libLLVM-11.so.1" "$SHIM_SRC" \
+      -Wl,-soname,libLLVM-11.so.1 -Wl,--version-script="$tmpdir/llvm11.map" \
+      -Wl,--no-as-needed /usr/lib/libLLVM-11.so &&
+      echo "ps4-mesa-sidecar-install: built libLLVM-11.so.1 shim → $LIBDIR"
+  else
+    echo "ps4-mesa-sidecar-install: WARN ps4-llvm11-shim.c not found — ICD will not load" >&2
+  fi
+else
+  echo "ps4-mesa-sidecar-install: WARN no /usr/lib/libLLVM-11.so or gcc — ICD will not load" >&2
+fi
 printf '%s\n' "$want" >"$STAMP"
 echo "ps4-mesa-sidecar-install: ready $LIB"
 echo "Wow launcher only — do not export this into Xorg."
