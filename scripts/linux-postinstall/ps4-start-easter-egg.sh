@@ -28,4 +28,10 @@ done
 
 # Survive SIGHUP from JWM StartupCommand / shell teardown.
 trap '' HUP
+# Preferred: C build (event-driven, ~0% CPU, ~1 MB). Single-instance is flock inside the binary.
+cbin="${PS4_START_EASTER_C:-/usr/local/bin/ps4-start-easter-egg-c}"
+if [[ -x "$cbin" && -s /usr/local/share/ps4/ps4-start-easter.bgrx ]]; then
+  exec "$cbin" "$@"
+fi
+# Fallback: Python (also event-driven since 2026-12-20).
 exec /usr/bin/python3 -u "$bin" "$@"

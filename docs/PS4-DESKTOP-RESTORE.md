@@ -31,7 +31,7 @@ Log stamp: `/tmp/ps4-restore-desktop-all.stamp`.
 | **Firefox** | pacman `firefox` + desktop shortcut (same script) |
 | **Cursor** | `install-cursor-arch.sh` + `/usr/local/bin/ps4-cursor` (`--classic`) |
 | **Discord** | Pin **0.0.45** tarball + `install-discord-0.0.45-ps4.sh` + `ps4-run-heavy 2560M` |
-| **Spotify** | Chromium app-mode (`install-spotify-vlc-ps4.sh`) |
+| **Spotify** | Flatpak `com.spotify.Client` via `install-spotify-native-ps4.sh` — **not** `ps4-run-heavy`. See [`PS4-SPOTIFY.md`](PS4-SPOTIFY.md) (2026-12-20: OOMScoreAdjust no-op; cold ~21 s) |
 | **VLC** | pacman `vlc` |
 | **Steam** | pacman `steam` (already in base image) |
 | **Docker Desktop** | `install-docker-ps4.sh` + timer (not on boot path) |

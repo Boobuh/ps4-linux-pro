@@ -47,6 +47,7 @@ for c in \
   check-kb-tray-glyphs.sh \
   check-tray-clock-viewable.sh \
   check-bluetooth-golden.sh \
+  check-run-heavy-no-oomscore.sh \
   check-desktop-refresh-no-move.sh \
   check-desktop-refresh-heal.sh \
   check-desktop-shortcuts-render.sh \

@@ -136,40 +136,20 @@ EOF
 systemctl daemon-reload
 systemctl enable --now ps4-stability-guard.timer 2>/dev/null || true
 
-# --- 5) Safe Discord / Electron launcher (memory cgroup when systemd available) ---
-mkdir -p /usr/local/bin
-cat >/usr/local/bin/ps4-run-heavy <<'EOF'
-#!/bin/bash
-# Run a heavy GUI app with nice/ionice and optional MemoryMax.
-# Usage: ps4-run-heavy [MemoryMax] -- command args...
-set -euo pipefail
-MEM="${1:-768M}"
-shift || true
-[[ "${1:-}" == "--" ]] && shift
-if [[ $# -lt 1 ]]; then
-  echo "Usage: ps4-run-heavy [768M] -- /path/to/app args..." >&2
-  exit 2
+# --- 5) Heavy-app wrapper — never rewrite with OOMScoreAdjust (systemd-run rejects it) ---
+mkdir -p /usr/local/bin /usr/local/sbin
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+if [[ -f "$SCRIPT_DIR/ps4-run-heavy.sh" ]]; then
+  install -m755 "$SCRIPT_DIR/ps4-run-heavy.sh" /usr/local/bin/ps4-run-heavy
+  install -m755 "$SCRIPT_DIR/ps4-run-heavy.sh" /usr/local/sbin/ps4-run-heavy.sh
+else
+  echo "WARN: missing $SCRIPT_DIR/ps4-run-heavy.sh — leaving existing /usr/local/bin/ps4-run-heavy" >&2
 fi
-# Refuse if root is read-only or recent I/O errors
-if findmnt -n -o OPTIONS / 2>/dev/null | grep -q '\bro\b'; then
-  echo "Root is read-only (disk errors). Not starting heavy app." >&2
+# Refuse the known-broken property if an older copy is still on disk
+if grep -q 'OOMScoreAdjust' /usr/local/bin/ps4-run-heavy 2>/dev/null; then
+  echo "ERROR: ps4-run-heavy still has OOMScoreAdjust — desktop launches will no-op" >&2
   exit 1
 fi
-AVAIL=$(awk '/MemAvailable:/{print $2}' /proc/meminfo)
-if [[ "${AVAIL:-0}" -lt 200000 ]]; then
-  echo "Not enough free memory to start safely." >&2
-  exit 1
-fi
-if command -v systemd-run >/dev/null; then
-  exec systemd-run --user --scope \
-    -p "MemoryMax=$MEM" -p "MemoryHigh=$MEM" \
-    -p "OOMScoreAdjust=800" \
-    --nice=10 \
-    -- "$@"
-fi
-exec nice -n 10 ionice -c3 "$@"
-EOF
-chmod 755 /usr/local/bin/ps4-run-heavy
 
 # Wrap discord if present
 if [[ -x /home/$U/Applications/Discord/Discord/discord ]] || [[ -x /home/$U/.local/bin/discord ]]; then

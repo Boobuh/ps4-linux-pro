@@ -29,6 +29,7 @@ CONF_CANDIDATES = [
 # Friendly labels for menus (L→R display order)
 LABELS = {
     "language": "Language",
+    "freemem": "Free memory",
     "lightshot": "Lightshot",
     "wifi": "Wi-Fi",
     "lan": "LAN",
@@ -37,7 +38,7 @@ LABELS = {
 }
 
 # L→R order for menus (independent of conf R→L storage)
-MENU_ORDER = ["language", "lightshot", "wifi", "lan", "bluetooth", "sound"]
+MENU_ORDER = ["language", "freemem", "lightshot", "wifi", "lan", "bluetooth", "sound"]
 
 
 def find_conf() -> Path:

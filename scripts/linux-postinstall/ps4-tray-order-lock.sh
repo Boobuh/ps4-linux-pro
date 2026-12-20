@@ -92,6 +92,9 @@ for line in out.splitlines():
         continue
     if title in ("desktop", "pcmanfm"):
         continue
+    # Start-menu Easter egg overlay (48x48 at 0,0) is not a dock plug
+    if "ps4-start-easter" in title:
+        continue
     # Keep live language StatusIcon (title may be set_title or WM_CLASS)
     if (
         "keyboard" in title
@@ -343,7 +346,9 @@ ensure_start_easter_icon() {
 ensure_start_easter() {
   [[ -f /usr/local/bin/ps4-start-easter-egg.py ]] || return 0
   ensure_start_easter_icon
-  if pgrep -u "$uid" -f 'python.*ps4-start-easter-egg\.py' >/dev/null 2>&1; then
+  # C build (comm is truncated to 15 chars) or the Python fallback
+  if pgrep -u "$uid" -x ps4-start-easte >/dev/null 2>&1 ||
+    pgrep -u "$uid" -f 'python.*ps4-start-easter-egg\.py' >/dev/null 2>&1; then
     return 0
   fi
   # Redirect must run as $U — root>>psxita-owned log trips set -e and skips start.
@@ -413,6 +418,9 @@ if [[ "$MODE" == "status" ]]; then
 fi
 
 if [[ "$MODE" == "watch" ]]; then
+  # Off switch (2026-12-20): the 8 s watch loop forks python3+Xlib and xwininfo each pass.
+  # `touch /etc/ps4-no-order-lock-watch` disables it; `once` at JWM start still runs.
+  [[ -e /etc/ps4-no-order-lock-watch ]] && exit 0
   exec 9>"$WATCH_LOCK"
   flock -n 9 || exit 0
   while pgrep -u "$uid" -x jwm >/dev/null 2>&1; do

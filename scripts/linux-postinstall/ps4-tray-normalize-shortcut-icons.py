@@ -27,6 +27,7 @@ ICON_DIR_CANDIDATES = [
 # Shortcut SoT filenames (ps4-tray-jwmrc-sot.py DEFAULT_LR)
 SHORTCUT_ICONS = (
     "ps4-lightshot.png",
+    "ps4-freemem.png",
     "ps4-wifi-tray.png",
     "ps4-lan-tray.png",
     "bluetooth-tray-white.png",

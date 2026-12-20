@@ -25,7 +25,7 @@
 
 ## Spotify / Cursor / Battle.net / GitHub (Baikal)
 
-- **Spotify:** Official client via **Flatpak** `com.spotify.Client` (glibc 2.33); not Chromium wrapper. `install-spotify-native-ps4.sh`, `sync-spotify-auth-from-mac.sh`. Launcher: `flatpak run --user`; fix `ps4-run-heavy` (no OOMScoreAdjust).
+- **Spotify:** Official client via **Flatpak** `com.spotify.Client` (glibc 2.33); not Chromium wrapper. `install-spotify-native-ps4.sh`, `sync-spotify-auth-from-mac.sh`. Launcher: **direct** `flatpak run --user` (do **not** wrap `ps4-run-heavy`). `harden-…` must not rewrite run-heavy with `OOMScoreAdjust`. Full recipe: `docs/PS4-SPOTIFY.md` + `graphify-out/memory/spotify-flatpak-launch-2026-12-20.md`.
 - **Cursor:** `sync-cursor-settings-from-mac.sh`, `sync-cursor-auth-from-mac.sh`, `ps4-cursor.sh` `--classic` + `--password-store=basic`; Mac Keychain → Linux peanuts auth.
 - **Battle.net:** No native Linux client — Wine 11.23 staging + `install-battlenet-wine-ps4.sh`, `explorer /desktop=BattleNet,1280x800`.
 - **GitHub on Arch:** SSH key + `gh auth login --with-token`; desktop clone scripts.

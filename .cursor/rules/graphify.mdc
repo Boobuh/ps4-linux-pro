@@ -39,6 +39,7 @@ export PATH="/Users/Shared/dev/ps4-linux-pro/tools/bin:$HOME/.local/bin:$PATH"
 | Desktop boot polish / ensure race | `ps4_desktop_polish_active`, `ps4-desktop-polish`, `desktop-ensure`, `x-input-watchdog` |
 | Tray / jwm / Start / clock | `ps4-tray-order-lock`, `ps4-tray-clock`, `jwmrc`, `TrayButton` |
 | **BT golden restore (2026-12-20)** | `graphify-out/memory/bluetooth-golden-restore-2026-12-20.md`; seeds: `restore-bluetooth-golden-ps4.sh`, `adapter_status`, `_bt_field`, `ps4-playstation-bt-icons.sh`, `fix-bluetooth-ps4.sh` |
+| **Spotify Flatpak launch (2026-12-20)** | `docs/PS4-SPOTIFY.md`; memory `spotify-flatpak-launch-2026-12-20.md`; seeds: `install-spotify-native-ps4.sh`, `ps4-run-heavy.sh`, `harden-psxitarch-stability-ps4.sh` |
 | Desktop icons / pcmanfm | `ps4-desktop-icon-snap`, `pcmanfm --desktop`, `desktop-items` |
 | Net failsafe / dual-net | `ps4-net-failsafe`, `NetworkManager`, `heal` |
 | Watchdog / LKG / health | `ps4-boot-watchdog`, `failsafe`, `ps4-boot-health` |

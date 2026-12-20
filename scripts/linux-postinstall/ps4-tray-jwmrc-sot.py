@@ -19,6 +19,7 @@ CONF_CANDIDATES = [
 # L→R visual order (conf stores R→L). language is Dock applet, not TrayButton.
 DEFAULT_LR = [
     ("language", "ps4-lang-tray.png", "language"),
+    ("freemem", "ps4-freemem.png", "freemem"),
     ("lightshot", "ps4-lightshot.png", "lightshot"),
     ("wifi", "ps4-wifi-tray.png", "wifi"),
     ("lan", "ps4-lan-tray.png", "lan"),

@@ -81,11 +81,16 @@ sudo ps4-x11vnc-stream.sh status
 **Connect from Mac (no SSH tunnel needed):** Screen Sharing → **`vnc://10.0.1.7:5900`** (or your PS4 LAN IP).  
 Password: **`ps4linux`** (`PS4_VNC_PASSWORD` to override).
 
-Optional SSH tunnel (localhost-only mode): set `PS4_VNC_LOCALHOST=1` on the unit, then:
+Over SSH (works in localhost-only mode `PS4_VNC_LOCALHOST=1` too):
 
 ```bash
-bash scripts/macos-ps4-vnc-tunnel.sh --host 10.0.1.7
+bash scripts/macos-ps4-vnc-tunnel.sh            # ensures x11vnc, tunnels 127.0.0.1:5900, checks RFB, opens Screen Sharing
+bash scripts/macos-ps4-vnc-tunnel.sh --status
+bash scripts/macos-ps4-vnc-tunnel.sh --stop
 ```
+
+Screen Sharing "Не вдалося з'єднатися з «127.0.0.1»" means no local tunnel — run the script.
+If the Mac's own Screen Sharing holds 5900, the script picks 5901+ and opens that URL.
 
 Fallback watch-only clip (heavier CPU):
 

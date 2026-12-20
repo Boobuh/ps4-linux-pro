@@ -106,6 +106,7 @@ pcmanfm --desktop &amp;
         <!-- PS4-TRAY-CLOCK-END -->
 <Spacer/>
         <!-- PS4-TRAY-SHORTCUTS-BEGIN -->
+        <TrayButton width="48" height="48" icon="ps4-freemem.png">exec:/usr/local/bin/ps4-tray-shortcut.sh freemem</TrayButton>
         <TrayButton width="48" height="48" icon="ps4-lightshot.png">exec:/usr/local/bin/ps4-tray-shortcut.sh lightshot</TrayButton>
         <TrayButton width="48" height="48" icon="ps4-wifi-tray.png">exec:/usr/local/bin/ps4-tray-shortcut.sh wifi</TrayButton>
         <TrayButton width="48" height="48" icon="ps4-lan-tray.png">exec:/usr/local/bin/ps4-tray-shortcut.sh lan</TrayButton>

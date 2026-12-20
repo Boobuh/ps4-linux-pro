@@ -1,57 +1,112 @@
 #!/usr/bin/env bash
-# Mac: SSH tunnel to PS4 x11vnc, then open Screen Sharing.
-# Usage:
-#   bash scripts/macos-ps4-vnc-tunnel.sh [--host 10.0.1.7] [--port 5900] [--no-open]
+# Mac: watch/control the PS4 Arch desktop (:0) in macOS Screen Sharing through an SSH tunnel.
+#
+#   bash scripts/macos-ps4-vnc-tunnel.sh             # ensure x11vnc, open tunnel, open Screen Sharing
+#   bash scripts/macos-ps4-vnc-tunnel.sh --status
+#   bash scripts/macos-ps4-vnc-tunnel.sh --stop      # close the local tunnel (x11vnc keeps running)
+#   options: --host 10.0.1.7  --local-port 5900  --no-open
+#
+# Screen Sharing → vnc://127.0.0.1:<local-port>, password: ps4linux (PS4_VNC_PASSWORD on the unit).
+# "Не вдалося з'єднатися з 127.0.0.1" = no tunnel listening locally → run this script.
+# The tunnel is an ssh ControlMaster (socket in ~/.ssh), so --stop never needs `pkill -f`.
 set -euo pipefail
-REPO=$(cd "$(dirname "$0")/.." && pwd)
-export PATH="$REPO/tools/bin:$HOME/.local/bin:$PATH"
 HOST="${PS4_HOST:-10.0.1.7}"
-PORT=5900
-OPEN=1
+USER_="${PS4_SSH_USER:-psxita}"
 KEY="${PS4_SSH_KEY:-$HOME/.ssh/ps4_linux_ed25519}"
-USER="${PS4_SSH_USER:-psxita}"
+LPORT="${PS4_VNC_LOCAL_PORT:-5900}"
+RPORT=5900
+OPEN=1
+MODE=up
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --host) HOST=$2; shift 2 ;;
-    --port) PORT=$2; shift 2 ;;
+    --local-port | --port) LPORT=$2; shift 2 ;;
     --no-open) OPEN=0; shift ;;
-    -h|--help)
-      echo "Usage: $0 [--host IP] [--port 5900] [--no-open]"
-      exit 0
-      ;;
+    --stop) MODE=stop; shift ;;
+    --status) MODE=status; shift ;;
+    -h | --help) sed -n '2,11p' "$0"; exit 0 ;;
     *) echo "Unknown: $1" >&2; exit 2 ;;
   esac
 done
 
-SSH=(ssh -i "$KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o ConnectTimeout=12)
+CTL="$HOME/.ssh/ps4-vnc-$USER_@$HOST.ctl"
+SSH_OPTS=(-i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15
+  -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
+# shellcheck disable=SC2029
+rsh() { ssh "${SSH_OPTS[@]}" "$USER_@$HOST" "$@"; }
+tunnel_up() { ssh -S "$CTL" -O check "$USER_@$HOST" >/dev/null 2>&1; }
+port_busy() { nc -z -G 1 127.0.0.1 "$1" >/dev/null 2>&1; }
+tunnel_port() { cat "$CTL.port" 2>/dev/null || echo "$LPORT"; }
 
-echo "=== ensure x11vnc on $HOST ==="
-# Push + start server script
-scp -q -i "$KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no \
-  "$REPO/scripts/linux-postinstall/ps4-x11vnc-stream.sh" \
-  "$USER@$HOST:/tmp/ps4-x11vnc-stream.sh"
-"${SSH[@]}" "$USER@$HOST" 'sudo install -m755 /tmp/ps4-x11vnc-stream.sh /usr/local/sbin/ps4-x11vnc-stream.sh && sudo /usr/local/sbin/ps4-x11vnc-stream.sh start'
+# Read the RFB greeting ("RFB 003.008\n") through the local port — proves the whole path works.
+rfb_ok() {
+  local banner=""
+  exec 3<>"/dev/tcp/127.0.0.1/$1" 2>/dev/null || return 1
+  IFS= read -r -t 6 banner <&3 || true
+  exec 3>&- 3<&-
+  [[ "$banner" == RFB* ]]
+}
 
-# Kill any stale local forward on this port
-if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
-  echo "local :$PORT already listening — reusing"
+case "$MODE" in
+  stop)
+    if tunnel_up; then
+      ssh -S "$CTL" -O exit "$USER_@$HOST" 2>/dev/null || true
+      echo "tunnel closed"
+    else
+      echo "no tunnel running"
+    fi
+    rm -f "$CTL.port"
+    exit 0
+    ;;
+  status)
+    if tunnel_up; then
+      p=$(tunnel_port)
+      rfb_ok "$p" && echo "UP  vnc://127.0.0.1:$p → $HOST:$RPORT (RFB ok)" ||
+        echo "tunnel up on :$p but no RFB greeting (x11vnc down on PS4?)"
+    else
+      echo "DOWN (no tunnel). Direct LAN also works: vnc://$HOST:$RPORT"
+    fi
+    exit 0
+    ;;
+esac
+
+echo "=== x11vnc on $HOST ==="
+rsh 'bash -s' <<'REMOTE'
+set -e
+listening() { ss -ltn 2>/dev/null | grep -qE "[:.]5900[[:space:]]"; }
+if listening; then echo "x11vnc already listening on 5900"; exit 0; fi
+if systemctl cat ps4-x11vnc.service >/dev/null 2>&1; then
+  echo "restarting ps4-x11vnc.service"
+  sudo -n systemctl restart ps4-x11vnc.service
+elif [ -x /usr/local/sbin/ps4-x11vnc-stream.sh ]; then
+  sudo -n /usr/local/sbin/ps4-x11vnc-stream.sh start
 else
-  echo "=== SSH -L $PORT:127.0.0.1:$PORT ==="
-  "${SSH[@]}" -f -N -L "$PORT:127.0.0.1:$PORT" "$USER@$HOST"
-  sleep 1
+  echo "MISSING: install with scripts/linux-postinstall/enable-x11vnc-ps4.sh" >&2; exit 3
+fi
+for _ in $(seq 1 20); do listening && { echo "x11vnc up"; exit 0; }; sleep 0.5; done
+echo "x11vnc did not start — see /tmp/ps4-x11vnc.log on the PS4" >&2; exit 4
+REMOTE
+
+if tunnel_up; then
+  LPORT=$(tunnel_port)
+  echo "reusing tunnel on :$LPORT"
+else
+  # Mac Screen Sharing (System Settings → Sharing) owns local 5900 when enabled; pick the next free.
+  while port_busy "$LPORT"; do LPORT=$((LPORT + 1)); done
+  echo "=== ssh tunnel 127.0.0.1:$LPORT → $HOST:127.0.0.1:$RPORT ==="
+  ssh "${SSH_OPTS[@]}" -f -N -M -S "$CTL" -o ExitOnForwardFailure=yes \
+    -L "127.0.0.1:$LPORT:127.0.0.1:$RPORT" "$USER_@$HOST"
+  echo "$LPORT" >"$CTL.port"
 fi
 
-if ! nc -z 127.0.0.1 "$PORT" 2>/dev/null; then
-  echo "FAIL: localhost:$PORT not open after tunnel" >&2
+if ! rfb_ok "$LPORT"; then
+  echo "FAIL: 127.0.0.1:$LPORT gives no VNC greeting" >&2
   exit 1
 fi
-echo "OK tunnel localhost:$PORT → $HOST:127.0.0.1:$PORT"
+echo "OK vnc://127.0.0.1:$LPORT  (password: ps4linux)"
 
 if ((OPEN)); then
-  echo "Opening Screen Sharing → vnc://127.0.0.1:$PORT"
-  open "vnc://127.0.0.1:$PORT" || true
+  open "vnc://127.0.0.1:$LPORT" || true
 fi
-
-echo "Stop later: ssh $USER@$HOST 'sudo ps4-x11vnc-stream.sh stop'"
-echo "           pkill -f 'ssh.*-L $PORT:127.0.0.1:$PORT'  # local tunnel"
+echo "Stop: bash scripts/macos-ps4-vnc-tunnel.sh --stop"

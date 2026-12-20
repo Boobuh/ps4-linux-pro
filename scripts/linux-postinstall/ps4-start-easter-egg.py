@@ -38,7 +38,7 @@ MENU_MIN_H, MENU_MAX_H = 100, 900
 MENU_MIN_W, MENU_MAX_W = 90, 520
 # Hide after N consecutive misses (~50–75ms @ 25ms poll)
 HIDE_MISS = 2
-POLL_S = 0.025
+POLL_S = 0.03  # only used while the menu is open; idle = blocking select, 0% CPU
 
 
 def resolve_icon() -> str | None:
@@ -133,6 +133,7 @@ class EasterX:
         self.pixmap = None
         self.mapped = False
         self.miss = 0
+        self.menu_win = None
         self._create_overlay()
         # Fast path: MapNotify/UnmapNotify on children of root
         self.root.change_attributes(event_mask=X.SubstructureNotifyMask)
@@ -275,6 +276,14 @@ class EasterX:
                 return True
         return False
 
+    def menu_still_open(self) -> bool:
+        if self.menu_win is None:
+            return False
+        try:
+            return self.menu_win.get_attributes().map_state == X.IsViewable
+        except Exception:
+            return False
+
     def handle_event(self, ev) -> None:
         et = ev.type
         if et == X.Expose and self.win is not None and ev.window.id == self.win.id:
@@ -290,6 +299,7 @@ class EasterX:
             except Exception:
                 return
             if geom_is_root_menu(g.x, g.y, g.width, g.height):
+                self.menu_win = ev.window
                 self.show()
             return
         if et == X.UnmapNotify or et == X.DestroyNotify:
@@ -297,26 +307,29 @@ class EasterX:
             return
 
     def run(self) -> None:
-        last_poll = 0.0
+        import select
+
+        fd = self.d.fileno()
         while True:
             while self.d.pending_events() > 0:
                 self.handle_event(self.d.next_event())
 
-            now = time.monotonic()
-            if now - last_poll >= POLL_S:
-                last_poll = now
-                if self.menu_open_scan():
-                    self.show()
-                else:
-                    if self.mapped:
-                        self.miss += 1
-                        if self.miss >= HIDE_MISS:
-                            self.hide()
-                    else:
-                        self.miss = 0
+            if not self.mapped:
+                # Idle: block until X says something (menu map). No timers, ~0% CPU.
+                self.miss = 0
+                select.select([fd], [], [])
+                continue
 
-            if self.d.pending_events() == 0:
-                time.sleep(0.004)
+            # Menu open: short tick — re-raise/repaint, confirm it is still there.
+            if self.menu_still_open():
+                self.miss = 0
+                self.show()
+            else:
+                self.miss += 1
+                if self.miss >= HIDE_MISS:
+                    self.hide()
+                    self.menu_win = None
+            select.select([fd], [], [], POLL_S)
 
 
 def main() -> int:

@@ -1,0 +1,120 @@
+# PS4 Spotify — working + fast enough (Baikal)
+
+**Proven 2026-12-20 ~01:43** on Arch HDMI: official Flatpak client opened, login + QR painted.  
+Cold start ~**21 s** to a mapped window (then a few seconds of black). Second click while it is already running is **&lt;1 s**. Cold start **cannot** hit 5 s on this 4 GB box.
+
+## What actually works
+
+| Piece | Value |
+|--------|--------|
+| Client | Flatpak **`com.spotify.Client`** (`flatpak run --user`) — not Chromium web wrapper, not current `.deb` (glibc 2.33) |
+| Install | `sudo bash scripts/linux-postinstall/install-spotify-native-ps4.sh` |
+| Desktop | `~/Desktop/Spotify.desktop` → `~/.local/bin/spotify` |
+| Log | `/tmp/ps4-spotify-launch.log` |
+| Auth copy | `bash scripts/linux-postinstall/sync-spotify-auth-from-mac.sh [host]` |
+| Gate | `bash scripts/check-run-heavy-no-oomscore.sh` |
+
+## Why the icon did nothing (NEVER-AGAIN 2026-12-20)
+
+Desktop click ran `ps4-run-heavy`, which did:
+
+```text
+systemd-run --user --scope … -p OOMScoreAdjust=800
+```
+
+This systemd rejects that property:
+
+```text
+Unknown assignment: OOMScoreAdjust=800
+```
+
+`exec systemd-run` meant **no fallback** → click, no process, no window.  
+`ps4-restore-desktop-all-ps4.sh base` runs `harden-psxitarch-stability-ps4.sh`, which **used to rewrite** `/usr/local/bin/ps4-run-heavy` with that broken snippet.
+
+**Fix forever:**
+
+1. `ps4-run-heavy.sh` — **never** `OOMScoreAdjust` on `systemd-run`. If scope fails, fall back to `nice`/`ionice` (do **not** `exec systemd-run`).
+2. `harden-psxitarch-stability-ps4.sh` — **install** `ps4-run-heavy.sh` from the repo; do **not** heredoc the old wrapper.
+3. Spotify launcher — **do not** wrap `ps4-run-heavy`. Direct `flatpak run --user com.spotify.Client`. No `nice -n 10` / `ionice -c3` (those delay first paint). Raise an existing Spotify window if already running.
+
+## Repair (console)
+
+```bash
+sudo install -m755 /path/to/ps4-run-heavy.sh /usr/local/bin/ps4-run-heavy
+sudo bash /path/to/install-spotify-native-ps4.sh
+# must NOT print OOMScoreAdjust:
+grep OOMScore /usr/local/bin/ps4-run-heavy && echo BROKEN
+# must exec flatpak directly:
+grep 'flatpak run' /home/psxita/.local/bin/spotify
+```
+
+If click still silent: `tail /tmp/ps4-spotify-launch.log` and `pgrep -a spotify`.
+
+## Speed (honest)
+
+| Action | Time (2026-12-20) |
+|--------|-------------------|
+| Cold click → window mapped | ~21 s |
+| Window black, then login UI | a few more seconds (`KMS: DRM_IOCTL_MODE_CREATE_DUMB failed` in log is normal under Flatpak) |
+| App already running, click again | &lt;1 s (launcher raises the window) |
+
+**Fast path for the user:** open Spotify once and leave it running. Do not expect 5 s from a cold Flatpak/Electron start on PS4.
+
+## Do not
+
+- Put `OOMScoreAdjust=` on `systemd-run --user --scope` (unknown assignment → silent launch fail for Spotify, Discord, Battle.net, …).
+- Wrap Spotify in `ps4-run-heavy 1536M`.
+- Treat Chromium `--app=open.spotify.com` as the product client when Flatpak is installed.
+- Claim 5 s cold start without a new hardware timing + Lightshot.
+
+## Graphify / agent
+
+Memory: `graphify-out/memory/spotify-flatpak-launch-2026-12-20.md`  
+Seeds: `install-spotify-native-ps4.sh`, `ps4-run-heavy.sh`, `harden-psxitarch-stability-ps4.sh`
+
+## Update 2026-12-20 — cold start 37 s → 2 s window, login UI ~12 s
+
+Cause of the slow start: the Flatpak runtime's Mesa wants amdgpu DRM >= 3.54 (kernel 6.6+); this
+console is 3.35, so Spotify spun on `KMS: DRM_IOCTL_MODE_CREATE_DUMB failed` / GPU-process restarts.
+
+- `flatpak override --user --nodevice=dri com.spotify.Client` (sandbox no longer probes /dev/dri)
+- launcher passes `--disable-gpu --disable-gpu-compositing` (CEF software path, no GPU process churn)
+- both are applied by `install-spotify-native-ps4.sh`
+
+Slow DNS (router 10.0.1.1 took 3-6 s for uncached names, incl. `dealer.spotify.com` which delivers the
+QR-login confirmation): eth0 NetworkManager profile now uses `1.1.1.1 8.8.8.8 10.0.1.1`
+(ignore-auto-dns, IPv6 DNS ignored — the router's IPv6 resolver is unreachable from the console).
+Lookups: 3000-6000 ms → 20-50 ms. Wi-Fi profile not changed.
+
+Also seen: `ps4-start-easter-egg.py` polls the X root every 25 ms and uses ~40% of one core all day.
+
+## Login fix 2026-12-20 — "Redirecting to browser" did nothing / QR approved on phone, desktop never logs in
+
+- **Root cause found:** xdg-desktop-portal 1.8 only loads its gtk backend when `XDG_CURRENT_DESKTOP` matches
+  `UseIn=gnome`. Under JWM it is unset → portal had **no OpenURI / FileChooser** → Flatpak Spotify could not
+  open the login browser tab (and any Flatpak "open link" silently failed).
+- **Fix:** systemd user drop-ins `~/.config/systemd/user/xdg-desktop-portal{,-gtk}.service.d/ps4-jwm.conf`
+  (`XDG_CURRENT_DESKTOP=GNOME`, `DISPLAY=:0`) — written by `install-spotify-native-ps4.sh`.
+  Verified: Spotify **Log in** → Chromium opens `accounts.spotify.com/…utm_medium=desktop-linux` in 2 s.
+- QR path: phone approval succeeded twice but the desktop never advanced (before the portal fix); not re-tested after.
+- Launcher: `xdotool search --class spotify` returns a 10×10 helper first — pick the big window, `windowmap` it
+  (Spotify hides to tray on close; no SNI host in this tray).
+- Chromium from the 2021 snapshot: web player says "browser not supported" — irrelevant, only the accounts login page is used.
+- Never `pkill -f xdg-desktop-portal…` from SSH: the pattern matches the SSH command line and kills the session.
+
+## Blank white window + one-command repair over SSH (2026-12-20)
+
+**Symptom:** Spotify window opens instantly but is all white.
+**Cause:** on X Spotify sometimes "closes to tray"; JWM has no StatusNotifier host, so the window is
+unreachable, and re-showing it from outside (`xdotool windowmap`, MPRIS `Raise`, a second
+`flatpak run`) leaves CEF unpainted. Resize and `--disable-renderer-backgrounding` do not help.
+**Fix (launcher `~/.local/bin/spotify`):** visible → raise; starting (<45 s, no window) → no-op;
+running but hidden → `flatpak kill` + clean relaunch (~2–3 s to window).
+
+From the Mac:
+
+```bash
+bash scripts/macos-ps4-spotify.sh            # push installer, portal/keyring check, clean restart, screenshot
+bash scripts/macos-ps4-spotify.sh restart    # just a clean restart
+bash scripts/macos-ps4-spotify.sh status
+```

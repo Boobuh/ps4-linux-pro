@@ -28,3 +28,7 @@ sudo bash scripts/linux-postinstall/recover-after-swap-panic-ps4.sh
 # optional: pull panic crumbs off box
 scp ps4arch:/var/log/ps4-linux/last-panic-recover.log tmp/logs/
 ```
+
+## Update 2026-12-20 — bounded 2 GiB disk swap allowed
+
+`create-disk-swap-ps4.sh` (≤2 GiB, O_DIRECT chunked, below zram priority). Still **no** 25 G / unthrottled `dd`. See `PS4-FREE-MEMORY-WINKEY.md`.

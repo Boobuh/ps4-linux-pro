@@ -23,6 +23,10 @@ language|kb)
   fi
   exec setxkbmap -layout us,ua -option grp:alt_shift_toggle
   ;;
+freemem|memory)
+  # Stop optional apps + drop clean cache so Battle.net/WoW have RAM
+  exec /usr/local/bin/ps4-free-memory
+  ;;
 lightshot)
   if [[ -x /usr/local/bin/ps4-tray-lightshot.sh ]]; then
     exec /usr/local/bin/ps4-tray-lightshot.sh
@@ -66,7 +70,7 @@ sound|volume|audio)
   exec pavucontrol || true
   ;;
 *)
-  echo "usage: $0 language|lightshot|wifi|lan|bluetooth|sound" >&2
+  echo "usage: $0 language|freemem|lightshot|wifi|lan|bluetooth|sound" >&2
   exit 2
   ;;
 esac

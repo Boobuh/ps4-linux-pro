@@ -23,6 +23,9 @@ language|kb)
   fi
   exec setxkbmap -layout us,ua -option grp:alt_shift_toggle
   ;;
+freemem|memory)
+  exec /usr/local/bin/ps4-free-memory
+  ;;
 lightshot)
   if [[ -x /usr/local/bin/ps4-tray-lightshot.sh ]]; then
     exec /usr/local/bin/ps4-tray-lightshot.sh
