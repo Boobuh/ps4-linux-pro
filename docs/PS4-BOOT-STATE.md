@@ -80,6 +80,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Fast desktop-prep (stamp-skip) | `ps4-boot-opt.sh` + `run_once` enables; early X/jwm launch; `ntpdate` **masked**, `NetworkManager-wait-online` **disabled**; stamps under `/ps4hdd/system/boot/ps4-enable-stamps/` (2026-12-16) |
 | Wine runners on disk | `~/Games/runners/wine-11.23-staging-amd64` + Wine-GE tree present (install path for Windows apps) |
 | **Battle.net launcher under Wine** | 2026-12-17 Lightshot: full UI (WoW Forever / Play / friends). Needs `wine explorer /desktop=BattleNet,…`, `ps4-run-heavy` **nice/ionice fallback** (user systemd scope fails), soft-GL (`GALLIUM_DRIVER=llvmpipe`). Cold start can look blank ~30–60s while CEF GPU process AVs then falls back |
+| **WoW Forever login + render (2026-12-21)** | TV screenshot: logged in → "Choose Your Experience Preset", 29.9 FPS on RADV/DXVK sidecar. Login **only** via Battle.net **Play** with BN started by Desktop **WoW Forever** (GPU env + per-exe `AppDefaults` DLL overrides); in-game password → `BLZ51914400`, direct `-launcherlogin` → `WOW51900308`. BN setting *Exit Battle.net completely* frees RAM. [`WOW-FOREVER-PS4-OPT.md`](WOW-FOREVER-PS4-OPT.md) |
 
 ---
 

@@ -1960,9 +1960,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-STATE.md": {
-    "mtime": 1797792623.8012912,
-    "seen": 1797792626.77598,
-    "ast_hash": "0210ab1b2f4a4d75ae57608dd1a59747",
+    "mtime": 1797850628.3251903,
+    "seen": 1797850630.920562,
+    "ast_hash": "3c531a803da2cf0508c27715310866dd",
     "semantic_hash": ""
   },
   "docs/PS4-HOMEBREW-LOADER-PATTERNS.md": {
@@ -2080,9 +2080,9 @@
     "semantic_hash": ""
   },
   "docs/WOW-FOREVER-PS4-OPT.md": {
-    "mtime": 1797796550.1158905,
-    "seen": 1797796924.756673,
-    "ast_hash": "4d57d1f0f0e8d748c0ee09e1ad2e9f3c",
+    "mtime": 1797850578.831025,
+    "seen": 1797850585.425493,
+    "ast_hash": "9414769b3ec1820a583bf039d6d5431c",
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/README.md": {
@@ -2392,9 +2392,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-launch-ps4.sh": {
-    "mtime": 1797795929.6462631,
-    "seen": 1797796924.7565591,
-    "ast_hash": "513962c76120d19858d2ec4a1d41d14f",
+    "mtime": 1797849992.2600257,
+    "seen": 1797850585.42538,
+    "ast_hash": "dfe2260384f0aa872ff82edd52cafb41",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-potato-config.sh": {

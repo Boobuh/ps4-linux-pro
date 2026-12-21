@@ -17,10 +17,42 @@ WOW_EXE="$FOREVER/Wow.exe"
 }
 [[ -f "$WOW_EXE" ]] || { echo "FAIL: missing $WOW_EXE" >&2; exit 1; }
 
+# Login via Battle.net Play (2026-12-21). Proven on HW:
+#  - direct Wow.exe + typed password → SRP step fails "BLZ51914400" (Connection.log `(14400)`).
+#  - direct Wow.exe `-launcherlogin -uid wowf` with BN running → token used, then SSO external
+#    challenge → "WOW51900308"; BN log: "Pre-existing game session detected without a pending
+#    launch" — BN only answers the challenge for a game IT launched.
+# So BN must press Play. Old NEVER-AGAIN ("BN Play → card not supported") came from Wow inheriting
+# BN's WINEDLLOVERRIDES winevulkan=d → no DXVK → wined3d. Fix: start BN from HERE with the full GPU
+# env, keep the d3d/vulkan overrides OUT of the env and put them per-exe in the registry
+# (AppDefaults\Wow.exe → DXVK native + winevulkan; AppDefaults\Battle.net.exe → winevulkan off).
+# Wow inherits the env when BN spawns it. Set BN → Settings → "When I launch a game: Exit
+# Battle.net completely" so CEF (~1.4 GiB) frees RAM once the token is handed over.
+# Opt out (old direct launch + in-game password): PS4_WOW_BNET=0 or `touch ~/.config/ps4-wow-no-bnet`.
+USE_BNET=1
+[[ "${PS4_WOW_BNET:-1}" == "0" || -e "$H/.config/ps4-wow-no-bnet" ]] && USE_BNET=0
+BNET_EXE="$WINEPREFIX/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe"
+[[ -f "$BNET_EXE" ]] || { ((USE_BNET)) && echo "WARN: Battle.net missing — direct launch" >&2; USE_BNET=0; }
+_notify() {
+  echo "$1"
+  command -v notify-send >/dev/null 2>&1 && notify-send -t 15000 "WoW Forever" "$1" || true
+}
+if ((USE_BNET)); then
+  _bn_pid=$(pgrep -f -i 'Battle\.net\.exe' | head -1 || true)
+  if [[ -n "$_bn_pid" ]]; then
+    if tr '\0' '\n' <"/proc/$_bn_pid/environ" 2>/dev/null | grep -qx 'PS4_WOW_GPU_ENV=1'; then
+      _notify "Battle.net is already running with the WoW GPU env — press Play there."
+    else
+      _notify "Battle.net was started without the WoW GPU env. Quit it (Battle.net menu → Exit), then click WoW Forever again."
+    fi
+    exit 0
+  fi
+fi
+
 # Memory gate (advisory)
 avail_kb=$(awk '/MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)
 if (( avail_kb < 1200000 )); then
-  echo "WARN: MemAvailable $((avail_kb/1024))MiB < 1.2GiB — quit Battle.net / browsers first" >&2
+  echo "WARN: MemAvailable $((avail_kb/1024))MiB < 1.2GiB — close browsers (and minimize Battle.net)" >&2
 fi
 
 export PATH="$WINEBIN/bin:$PATH"
@@ -197,6 +229,62 @@ echo "VK_ICD_FILENAMES=${VK_ICD_FILENAMES:-<unset: OpenGL mode>}"
 EXTRA=("$@")
 if ((${#EXTRA[@]} == 0)); then
   EXTRA=(-d3d11)
+fi
+
+if ((USE_BNET)); then
+  # Per-exe DLL overrides (env WINEDLLOVERRIDES would hit BN CEF too). regedit boots the prefix
+  # (~40 s here) → only when the marker value is missing.
+  if ! grep -q '"ps4-wow-appdefaults"="2"' "$WINEPREFIX/user.reg" 2>/dev/null; then
+    _reg="${XDG_RUNTIME_DIR:-/tmp}/ps4-wow-appdefaults.reg"
+    cat >"$_reg" <<'EOF'
+REGEDIT4
+
+[HKEY_CURRENT_USER\Software\Wine\AppDefaults\Wow.exe\DllOverrides]
+"d3d11"="native,builtin"
+"dxgi"="native,builtin"
+"d3d10core"="native,builtin"
+"d3d10"="native,builtin"
+"d3d10_1"="native,builtin"
+"d3d9"="native,builtin"
+"winevulkan"="builtin"
+"vulkan-1"="builtin"
+
+[HKEY_CURRENT_USER\Software\Wine\AppDefaults\Battle.net.exe\DllOverrides]
+"winevulkan"=""
+
+[HKEY_CURRENT_USER\Software\Wine\PS4]
+"ps4-wow-appdefaults"="2"
+EOF
+    "$WINE" regedit /S "$_reg" >/dev/null 2>&1 || echo "WARN: regedit AppDefaults failed" >&2
+    unset _reg
+  fi
+  # BN CEF stays software: GL-only knobs (DXVK/RADV use Vulkan, unaffected) + HW accel off.
+  export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe MESA_GL_VERSION_OVERRIDE=3.3 \
+    MESA_GLSL_VERSION_OVERRIDE=330 SDL_VIDEODRIVER=x11
+  export WINEDLLOVERRIDES="mscoree,mshtml,locationapi=d"
+  export PS4_WOW_GPU_ENV=1
+  _cfg="$WINEPREFIX/drive_c/users/$U/AppData/Roaming/Battle.net/Battle.net.config"
+  if [[ -f "$_cfg" ]] && command -v python3 >/dev/null; then
+    python3 - "$_cfg" <<'PY' 2>/dev/null || true
+import json, sys
+p = sys.argv[1]
+cfg = json.load(open(p))
+cfg.setdefault("Client", {})["HardwareAcceleration"] = "false"
+json.dump(cfg, open(p, "w"), indent=4)
+open(p, "a").write("\n")
+PY
+  fi
+  unset _cfg
+  # Stale Agent from a soft-GL BN session would hand its env to the game — stop it.
+  pkill -f 'Agent\.exe --session' 2>/dev/null || true
+  echo "login: Battle.net Play (BN started with GPU env; Wow gets -launcherlogin from BN)"
+  _notify "Battle.net starting — press Play on WoW: Forever."
+  # JWM leaves battle.net.exe UnMapped without a virtual desktop. Cap covers BN + Wow (child).
+  CMD=("$WINE" explorer "/desktop=BattleNet,1280x800" "$BNET_EXE")
+  if [[ -x /usr/local/bin/ps4-run-heavy ]]; then
+    exec /usr/local/bin/ps4-run-heavy 3200M -- "${CMD[@]}"
+  fi
+  exec "${CMD[@]}"
 fi
 
 # Virtual desktop is GOOD for Battle.net CEF; BAD for Forever on JWM:

@@ -159,7 +159,7 @@ Success criterion: **outdoor open world ≥30 FPS average**, city best-effort �
 5. [ ] **Before Play:** quit Battle.net completely (MemAvailable was ~0.5 GiB with BN open) — then Desktop → **WoW Forever**
 6. [ ] After first playable session: Lightshot + HUD → update `docs/PS4-BOOT-STATE.md` if ≥30 FPS proven
 
-**NEVER-AGAIN:** Battle.net **Play** on this box forces soft-GL → *"Your graphics card is not supported"*. Use **`wow-forever`** / Desktop **WoW Forever** instead.
+~~**NEVER-AGAIN:** Battle.net **Play** on this box forces soft-GL → *"Your graphics card is not supported"*.~~ **Superseded 2026-12-21:** that came from Wow inheriting BN's `winevulkan=d` env. Desktop **WoW Forever** now starts BN *with* the GPU env and Play is the only working login — see “Login via Battle.net Play” below.
 
 ---
 
@@ -274,3 +274,20 @@ and drop single-sample CMASK so no FCE pass exists. Opt back in with `RADV_PS4_P
 `RADV_PS4_CMASK=1`. Built incrementally from Docker image `mesa-ps4-sidecar:21.1.8-mubuf` → saved as
 `mesa-ps4-sidecar:21.1.8-nopred`; new `mesa-ps4-patched.tar.gz` on HDD (sha256 `b3cf626d…`), boot
 re-extracts it (cksum stamp). Previous tarball kept on the Mac: `tmp/mesa-sidecar-build/out/mesa-ps4-patched-mubuf.tar.gz`.
+
+### Login via Battle.net Play (2026-12-21, proven on TV)
+
+| Try | Result |
+|-----|--------|
+| Direct `Wow.exe -d3d11`, password typed in game | `BLZ51914400` — Connection.log `SRP endpoint response … (14400)` (network fine, SRP rejected) |
+| Direct `Wow.exe -launcherlogin -uid wowf` with BN running | `usedToken="true"`, then SSO external challenge → `WOW51900308`. BN log: *"Pre-existing game session detected without a pending launch"* — BN only answers for a game it launched |
+| BN **Play**, BN started by `wow-forever-launch-ps4.sh` with GPU env | **Logged in** → "Choose Your Experience Preset", 29.9 FPS, BN exits itself |
+
+How the launcher does it (`PS4_WOW_BNET=1` default; opt out `touch ~/.config/ps4-wow-no-bnet`):
+- Full GPU env (sidecar RADV ICD, vk-only `LD_LIBRARY_PATH`, `RADV_DEBUG`, dxvk.conf, DXVK self-heal) is exported, then **Battle.net** is exec'd in `explorer /desktop=BattleNet,1280x800` under `ps4-run-heavy 3200M`. BN/Agent/Wow inherit it (`PS4_WOW_GPU_ENV=1` marker in `/proc/<pid>/environ`).
+- d3d/vulkan DLL overrides are **per-exe registry** (`HKCU\Software\Wine\AppDefaults\Wow.exe\DllOverrides` = DXVK native + winevulkan builtin; `AppDefaults\Battle.net.exe` winevulkan disabled). Env `WINEDLLOVERRIDES` must NOT name them (env beats AppDefaults). Marker `HKCU\Software\Wine\PS4 ps4-wow-appdefaults=2`.
+- BN CEF stays software: `LIBGL_ALWAYS_SOFTWARE` & co. (GL only; DXVK is Vulkan) + `HardwareAcceleration=false`.
+- BN setting **When I launch a game → Exit Battle.net completely** frees ~1.4 GiB CEF RAM (MemAvailable 240 MiB → 1.9 GiB with Wow at login).
+- If a BN without the marker is running (old `battlenet` icon), the icon refuses and asks to quit it.
+- Wow runs inside the BN Wine virtual desktop (blue frame). Works; cursor/look on JWM not yet judged.
+- `wineserver -k` does **not** kill old `ps4-run-heavy`/`start.exe` wrappers — they respawn old-env BN/Wow on the next wineserver. Kill those pids too.
