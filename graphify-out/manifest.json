@@ -928,9 +928,9 @@
     "semantic_hash": "fd26329d767e442014c7fb0a457b2204"
   },
   "scripts/linux-postinstall/harden-psxitarch-stability-ps4.sh": {
-    "mtime": 1797915663.9942677,
-    "seen": 1797916131.883979,
-    "ast_hash": "30ecfb949cfcc2a25b7d7653f35cacc3",
+    "mtime": 1797980682.8282545,
+    "seen": 1797980920.312873,
+    "ast_hash": "758a79695885ad8aa91815ca2294bc43",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/heal-boot-warnings-ps4.sh": {
@@ -2080,9 +2080,9 @@
     "semantic_hash": ""
   },
   "docs/WOW-FOREVER-PS4-OPT.md": {
-    "mtime": 1797975437.6160958,
-    "seen": 1797976562.5710442,
-    "ast_hash": "829e5a45ced627d0d0e3da18ae804d96",
+    "mtime": 1797980916.6413336,
+    "seen": 1797980920.3131788,
+    "ast_hash": "78023fbeafb9f582339fb3dd22d9f06c",
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/README.md": {
@@ -2398,9 +2398,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-potato-config.sh": {
-    "mtime": 1797906326.431445,
-    "seen": 1797907397.466979,
-    "ast_hash": "d28521617a0691816b89a9355c78847f",
+    "mtime": 1797980867.9404867,
+    "seen": 1797980920.313057,
+    "ast_hash": "86e0f8b3574e9f903c283e3514e98354",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/apply-fluent-tray-icons-ps4.sh": {
@@ -2584,9 +2584,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-ui-boot-heal.sh": {
-    "mtime": 1797978375.0570693,
-    "seen": 1797978555.554284,
-    "ast_hash": "67442e1d2ee6e050621fcc8e1bbe2c63",
+    "mtime": 1797980682.8285015,
+    "seen": 1797980920.313021,
+    "ast_hash": "d9b80ae6d6d6d0198a72defe5ad8b0fd",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-desktop-refresh-ui.sh": {
@@ -3559,6 +3559,12 @@
     "mtime": 1797979095.1410758,
     "seen": 1797979476.5725892,
     "ast_hash": "8188c1bb7d12da6c6fbf746c5da84212",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/ps4-stability-guard.sh": {
+    "mtime": 1797980682.7721078,
+    "seen": 1797980920.313,
+    "ast_hash": "57f16509e308a732708aacf2fe44e310",
     "semantic_hash": ""
   }
 }
