@@ -211,7 +211,8 @@ Bluetooth speaker/haptics audio and mic enable — done: [`PS4-DUALSENSE-AUDIO.m
 `ps4-bt-battery-tray.py` (GTK StatusIcon, started by `ensure_stock_applets` in `ps4-tray-order-lock.sh`,
 installed by `fix-bluetooth-ps4.sh`) shows **one icon per connected Bluetooth device**: the device's icon
 plus its battery % on a dark strip. `+` means charging, and the number turns red at 20 % or below. The tooltip has the name and
-status; left click opens Bluetooth Devices. Verified on the TV: DualSense at "15+".
+status; left click opens Bluetooth Devices. Verified on the TV: DualSense "15+" and DualShock 4 "10+" side by side.
+hid-sony reports capacity 0 for the first seconds after a connect, so the DS4 shows "0+" until the next 30 s refresh.
 
 - **Event-driven:** BlueZ D-Bus signals (InterfacesAdded/Removed, PropertiesChanged on Device1/Battery1)
   add or remove icons at connect/disconnect, coalesced to one refresh per 400 ms. Battery files are re-read every 30 s.

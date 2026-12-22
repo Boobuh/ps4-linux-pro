@@ -29,7 +29,7 @@ sudo bash scripts/linux-postinstall/fix-bluetooth-ps4.sh
 |---|---|
 | Daemon | `scripts/linux-postinstall/ps4-dualsense-audio.py` → `/usr/local/sbin/` |
 | Service (per pad, runs as the desktop user) | `ps4-dualsense-audio@hidrawN.service` |
-| Trigger | `72-ps4-dualsense.rules`: Bluetooth DualSense / Edge hidraw only |
+| Trigger | `72-ps4-dualsense.rules`: Bluetooth DualSense / Edge / DualShock 4 hidraw only. Needs `SUBSYSTEM=="hidraw"`: without it, the DS4's hid-sony LED class devices (`…:red/green/blue/global`) and HID parent also got SYSTEMD_WANTS, giving bogus units that time out after 90 s |
 | Log | `journalctl -u 'ps4-dualsense-audio@*'` |
 | Mic gain | `DS_MIC_VOLUME=0..64` (default 40; 64 clipped normal speech at full scale) |
 
@@ -89,7 +89,8 @@ anywhere (2026-12-22), so no DS4 source is offered.
 | Pace | 512 stereo frames at 32 kHz = 16 ms per report, clocked by PulseAudio |
 | Volume | `DS4_VOLUME` (default 0x4F) |
 
-Not tested yet on hardware here: the DS4 connected and dropped within 6 s before any audio was sent (2026-12-22 14:45).
+**Proven 2026-12-22 14:51:** the user heard the test sound from a genuine DS4 v2 (CUH-ZCT2, 054C:09CC) speaker, with 0x11 arm + 0x17 SBC as above.
+(An earlier connect at 14:45 dropped after 6 s before any audio was sent. That was unrelated to the daemon, which had not written anything yet.)
 Upstream notes: on some clones audio reports turn the lightbar off; and Bluetooth SNIFF mode can make writes
 fail with EAGAIN after ~14 s (`hcitool lp <mac> RSWITCH`). Writes that would block are dropped, not fatal.
 

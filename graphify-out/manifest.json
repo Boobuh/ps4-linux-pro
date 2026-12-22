@@ -1948,9 +1948,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BLUETOOTH-TRAY.md": {
-    "mtime": 1797943783.6559472,
-    "seen": 1797943794.189253,
-    "ast_hash": "a01db4a984a7a94e0a200f0c4eb7fee5",
+    "mtime": 1797943938.8685648,
+    "seen": 1797943940.606528,
+    "ast_hash": "f48a6b88fc7d489d9a2854502a5c8634",
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-LOGS.md": {
@@ -1960,9 +1960,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-STATE.md": {
-    "mtime": 1797943213.307581,
-    "seen": 1797943227.354251,
-    "ast_hash": "4c1d1cd008b67d7d8f82d77ed78775b6",
+    "mtime": 1797943938.8696282,
+    "seen": 1797943940.606533,
+    "ast_hash": "6bf01c16b754feb824c2b0b03dc9ac8e",
     "semantic_hash": ""
   },
   "docs/PS4-HOMEBREW-LOADER-PATTERNS.md": {
@@ -3484,9 +3484,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-DUALSENSE-AUDIO.md": {
-    "mtime": 1797943783.6552386,
-    "seen": 1797943794.18926,
-    "ast_hash": "70e4b5d2af98340ec71ab48dcbf89847",
+    "mtime": 1797943938.867944,
+    "seen": 1797943940.606536,
+    "ast_hash": "4b078f12454c767b93a09e343ccdcebb",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-bt-battery-tray.py": {
