@@ -1948,9 +1948,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BLUETOOTH-TRAY.md": {
-    "mtime": 1797943938.8685648,
-    "seen": 1797943940.606528,
-    "ast_hash": "f48a6b88fc7d489d9a2854502a5c8634",
+    "mtime": 1797954287.7038033,
+    "seen": 1797954290.628427,
+    "ast_hash": "07e7001bfdd5e758ab56681aed41063f",
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-LOGS.md": {
@@ -3490,9 +3490,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-bt-battery-tray.py": {
-    "mtime": 1797943574.7537453,
-    "seen": 1797943794.189057,
-    "ast_hash": "ec9cfae8c2c33f148016a98922bca35e",
+    "mtime": 1797954265.3550215,
+    "seen": 1797954290.628232,
+    "ast_hash": "ecb230d49e2da5e0f0760b8db198fea2",
     "semantic_hash": ""
   },
   "docs/PS4-CURSEFORGE.md": {

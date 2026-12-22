@@ -222,4 +222,9 @@ hid-sony reports capacity 0 for the first seconds after a connect, so the DS4 sh
   3. `/run/ps4-pad-battery/<mac>` = `"<level> <discharging|charging|full>"` (DualSense). `ps4-dualsense-touchpad.py`
      writes it from input report state byte 52: low nibble × 10 + 5 %, high nibble 0/1/2 = discharging/charging/full.
      Written only when the value changes; removed on disconnect.
+- **Pad artwork:** Sony pads get our own icon chosen by USB product id from BlueZ `Modalias`
+  (`usb:v054Cp0CE6…`): 0CE6/0DF2 → `dualsense`, 05C4/09CC → `dualshock4`. BlueZ reports both as plain
+  `input-gaming`, so without this you can't tell which pad has which charge. Loaded from the icon theme (Papirus/hicolor
+  `devices`), falling back to `/usr/local/share/ps4-linux/icons/<name>.png`. Icon is 40 px: 28 px glyph above a 12 px strip.
+  Verified on the TV 2026-12-22: DualSense and DS4 side by side, each "100+".
 - **Memory:** one Python GTK process (~30 MB) for all devices.

@@ -18,16 +18,30 @@ import subprocess
 
 import gi
 
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("PangoCairo", "1.0")
-from gi.repository import Gdk, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 import cairo  # noqa: E402
 
 PAD_DIR = "/run/ps4-pad-battery"
-SIZE = 32
+SIZE = 40
+GLYPH = 28    # device artwork above a 12 px battery strip
 ICON_FOR = {"input-gaming": "input-gaming", "audio-headset": "audio-headset", "audio-headphones": "audio-headphones",
             "audio-card": "audio-speakers", "input-mouse": "input-mouse", "input-keyboard": "input-keyboard",
             "phone": "phone"}
+# Sony pads: pick our own artwork by USB product id from BlueZ Modalias (usb:v054Cp0CE6d0100), so a
+# DualSense and a DualShock 4 look different in the tray. Installed as theme icons (Papirus/hicolor
+# "devices") and as plain files in PAD_ICON_DIR.
+PAD_MODEL = {"0ce6": "dualsense", "0df2": "dualsense", "05c4": "dualshock4", "09cc": "dualshock4"}
+PAD_ICON_DIR = "/usr/local/share/ps4-linux/icons"
+
+
+def pad_icon(modalias):
+    m = (modalias or "").lower()
+    if m.startswith("usb:v054cp"):
+        return PAD_MODEL.get(m[10:14])
+    return None
 
 
 def mac_of(path):
@@ -109,7 +123,8 @@ class Tray:
                 bat = (int(ifaces["org.bluez.Battery1"].get("Percentage", 0)), False)
             bat = bat or sysfs_battery(mac) or pad_file_battery(mac)
             name = dev.get("Alias") or dev.get("Name") or mac
-            out[path] = (name, dev.get("Icon", "bluetooth"), bat)
+            icon = pad_icon(dev.get("Modalias")) or dev.get("Icon", "bluetooth")
+            out[path] = (name, icon, bat)
         return out
 
     def render(self, icon, bat):
@@ -119,12 +134,15 @@ class Tray:
         pix = None
         for candidate in (name, "bluetooth-active", "bluetooth"):
             try:
-                pix = self.theme.load_icon(candidate, 22, Gtk.IconLookupFlags.FORCE_SIZE)
+                pix = self.theme.load_icon(candidate, GLYPH, Gtk.IconLookupFlags.FORCE_SIZE)
                 break
             except GLib.Error:
+                if os.path.exists(f"{PAD_ICON_DIR}/{candidate}.png"):
+                    pix = GdkPixbuf.Pixbuf.new_from_file_at_size(f"{PAD_ICON_DIR}/{candidate}.png", GLYPH, GLYPH)
+                    break
                 continue
         if pix is not None:
-            Gdk.cairo_set_source_pixbuf(cr, pix, (SIZE - 22) / 2, 0 if bat else 5)
+            Gdk.cairo_set_source_pixbuf(cr, pix, (SIZE - pix.get_width()) / 2, 0 if bat else (SIZE - pix.get_height()) / 2)
             cr.paint()
         if bat:
             level, charging = bat
