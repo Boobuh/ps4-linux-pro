@@ -357,3 +357,18 @@ won't help. `/proc/cpuinfo` says 1594 MHz (base PS4 clock; can't tell from Linux
 **NEVER-AGAIN:** typing `/console …` into WoW with xdotool while the user plays — the chat box keeps
 the last chat type (a whisper) and the X layout may be `ua` → Cyrillic garbage. Put CVars in the
 potato config (applied at next launch) instead.
+
+### Green shards A/B + vsync (2026-12-22, Booty Bay, same camera)
+
+| Change | Result |
+|--------|--------|
+| `particleDensity 0`, `particleMTDensity 0`, spell density 0, glow/AA/SSAO/outline/projected/liquid all off | Shards **unchanged** → not particles/effects |
+| `RADV_PS4_CMASK=1` (fresh launch) | Device create OK, **no hang**, shards **unchanged** → back OFF in `~/.config/ps4-wow-env` |
+| `vsync 0` + `maxFPS 60` (potato config) | Char select **59.8 FPS** (was locked 30); in-world 12–17 FPS (was 8.7–11.4) |
+
+| `RADV_DEBUG+=syncshaders` (wait idle after every draw) | Shards **unchanged** → not a GPU race |
+| DXVK `d3d11.enableRtOutputNanFixup = True` | Shards **unchanged** → not NaN render-target output; removed |
+
+Shards are surface-bound green texels on wood/barrels: a RADV/Liverpool rendering bug, not a CVar. Remaining suspect:
+texture layout/tiling of small mip levels in the Liverpool addrlib/ac_gpu_info sidecar patches, or an
+ACO (MUBUF-addr64) miscompile — needs a driver rebuild + shader/image dump, not a runtime switch.

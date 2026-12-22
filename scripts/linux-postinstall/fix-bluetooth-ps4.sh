@@ -88,6 +88,12 @@ done
 [[ -f "$SCRIPT_DIR/ps4-bt-autoreconnect.service" ]] && install -m644 "$SCRIPT_DIR/ps4-bt-autoreconnect.service" /etc/systemd/system/
 rm -f /etc/systemd/system/multi-user.target.wants/ps4-bt-autoreconnect.service
 [[ -f "$SCRIPT_DIR/71-ps4-playstation-hidraw.rules" ]] && install -m644 "$SCRIPT_DIR/71-ps4-playstation-hidraw.rules" /etc/udev/rules.d/
+# DualSense touchpad -> mouse (kernel 5.4 has no hid-playstation): left half click = LMB, right = RMB.
+if [[ -f "$SCRIPT_DIR/ps4-dualsense-touchpad.py" ]]; then
+	install -m755 "$SCRIPT_DIR/ps4-dualsense-touchpad.py" /usr/local/sbin/
+	install -m644 "$SCRIPT_DIR/ps4-dualsense-touchpad@.service" /etc/systemd/system/
+	install -m644 "$SCRIPT_DIR/72-ps4-dualsense.rules" /etc/udev/rules.d/
+fi
 # Pads must be Trusted or BlueZ refuses their reconnect ("Refusing connection … unknown device").
 bluetoothctl devices 2>/dev/null | grep -iE "Wireless Controller|DualSense|DualShock" | awk '{print $2}' |
   while read -r mac; do timeout 10 bluetoothctl trust "$mac" >/dev/null 2>&1 || true; done

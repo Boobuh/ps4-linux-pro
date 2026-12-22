@@ -1,0 +1,12 @@
+# One instance per connected DualSense hidraw node (%i = hidrawN). Pulled in by udev
+# (72-ps4-dualsense.rules: TAG+="systemd", SYSTEMD_WANTS) and stopped with the device.
+[Unit]
+Description=DualSense touchpad as mouse (%i)
+BindsTo=dev-%i.device
+After=dev-%i.device
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/sbin/ps4-dualsense-touchpad.py %i
+Restart=no
+Nice=-5

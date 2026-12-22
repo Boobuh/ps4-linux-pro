@@ -153,14 +153,14 @@ fi
 export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/radeon_icd.x86_64.json}"
 export DXVK_HUD="${DXVK_HUD:-fps}"
 # Cap present rate — Gladius IMMEDIATE + first present → black client + gfx hang (2026-12-18)
-export DXVK_FRAME_RATE="${DXVK_FRAME_RATE:-30}"
+export DXVK_FRAME_RATE="${DXVK_FRAME_RATE:-60}"  # 60 target (2026-12-22); fifo below keeps it vsync-paced
 export MESA_VK_WSI_PRESENT_MODE="${MESA_VK_WSI_PRESENT_MODE:-fifo}"
 # DXVK 1.10.x: DXVK_CONFIG env is unreliable / often ignored → always write dxvk.conf in cwd.
 # Proven 2026-12-18: env said numCompilerThreads=1 but log still "Using 5 compiler threads".
 DXVK_CONF="$FOREVER/dxvk.conf"  # written by wow-forever-fixup.sh
 export DXVK_CONFIG_FILE="${DXVK_CONFIG_FILE:-$DXVK_CONF}"
 # Backup syntax (no spaces) if a newer DXVK honors the env
-export DXVK_CONFIG="${DXVK_CONFIG:-dxvk.numCompilerThreads=1;dxvk.maxFrameRate=30;dxgi.syncInterval=1}"
+export DXVK_CONFIG="${DXVK_CONFIG:-dxvk.numCompilerThreads=1;dxvk.maxFrameRate=60;dxgi.syncInterval=1}"
 # Liverpool/Gladius Mesa ~21: HiZ/DCC hung Wow (amdgpu_job_timedout). Keep those off.
 # Sidecar ACO uses MUBUF-addr64 on GFX7 (FLAT hangs Gladius). Default ACO when the
 # patched sidecar is present; LLVM remains opt-in via PS4_WOW_LLVM=1 or RADV_DEBUG.

@@ -868,9 +868,9 @@
     "semantic_hash": "d925c631166a4078dd5bbca3dab50675"
   },
   "scripts/linux-postinstall/fix-bluetooth-ps4.sh": {
-    "mtime": 1797904392.256627,
-    "seen": 1797904471.232548,
-    "ast_hash": "740c01db26e30b539c01e2e09135cca8",
+    "mtime": 1797906326.4302828,
+    "seen": 1797907397.4668071,
+    "ast_hash": "bb0f9d5a60beaeda33103139e22d0b07",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/fix-desktop-rightclick-ps4.sh": {
@@ -1948,9 +1948,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BLUETOOTH-TRAY.md": {
-    "mtime": 1797904467.6387994,
-    "seen": 1797904471.2327979,
-    "ast_hash": "4668f288dc2086ec38c7504debca39af",
+    "mtime": 1797906326.41007,
+    "seen": 1797907397.467061,
+    "ast_hash": "083fce5f71e62e2e53b35483a854fd76",
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-LOGS.md": {
@@ -2080,9 +2080,9 @@
     "semantic_hash": ""
   },
   "docs/WOW-FOREVER-PS4-OPT.md": {
-    "mtime": 1797904640.757629,
-    "seen": 1797904644.34558,
-    "ast_hash": "deb6fb6c2ed44b1b347c502dc074b9d4",
+    "mtime": 1797909302.5073915,
+    "seen": 1797909307.091955,
+    "ast_hash": "b9ac3a3ac5bcc234fe4fe2b03dc785f6",
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/README.md": {
@@ -2392,15 +2392,15 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-launch-ps4.sh": {
-    "mtime": 1797904610.8248553,
-    "seen": 1797904644.3454661,
-    "ast_hash": "d41f2874952e257c6415c0555126eb8b",
+    "mtime": 1797906326.4310324,
+    "seen": 1797907397.466978,
+    "ast_hash": "e2fc9e44f3d46ae58b76a14f2569c656",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-potato-config.sh": {
-    "mtime": 1797904592.8780923,
-    "seen": 1797904644.3454669,
-    "ast_hash": "b6ad4dcdc73d8b682d2b682c90537b55",
+    "mtime": 1797906326.431445,
+    "seen": 1797907397.466979,
+    "ast_hash": "d28521617a0691816b89a9355c78847f",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/apply-fluent-tray-icons-ps4.sh": {
@@ -3412,9 +3412,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-fixup.sh": {
-    "mtime": 1797871534.5911987,
-    "seen": 1797871738.894132,
-    "ast_hash": "3f24f110b2e63e3facdfdccafcb22a25",
+    "mtime": 1797909302.5067668,
+    "seen": 1797909307.0918431,
+    "ast_hash": "854bdd36a283bce688bd1acf71d599e5",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-bnet-autoclose.sh": {
@@ -3433,6 +3433,12 @@
     "mtime": 1797903649.5076146,
     "seen": 1797903676.713978,
     "ast_hash": "3f9aa53fbbbbaa8f68b9aaeb18d60320",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/ps4-dualsense-touchpad.py": {
+    "mtime": 1797905878.708722,
+    "seen": 1797906187.0342772,
+    "ast_hash": "efc5dbcf25f19b2398b0ed448e546a58",
     "semantic_hash": ""
   }
 }

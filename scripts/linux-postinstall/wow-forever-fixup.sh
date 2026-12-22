@@ -55,7 +55,7 @@ fi
 if [[ -d "$FOREVER" && "${PS4_WOW_WRITE_DXVK_CONF:-1}" == "1" ]]; then
   _want='# PS4 Gladius / Liverpool — keep CS submits calm (see docs/WOW-FOREVER-PS4-OPT.md)
 dxvk.numCompilerThreads = 1
-dxvk.maxFrameRate = 30
+dxvk.maxFrameRate = 60
 dxgi.syncInterval = 1
 dxgi.numBackBuffers = 2'
   if [[ "$(cat "$FOREVER/dxvk.conf" 2>/dev/null)" != "$_want" ]]; then

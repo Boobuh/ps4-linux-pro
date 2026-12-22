@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Seed WoW Forever WTF/Config.wtf for PS4 Arch (potato + D3D11 + 720p + FPS 30).
+# Seed WoW Forever WTF/Config.wtf for PS4 Arch (potato + D3D11 + 720p + FPS cap 60).
 # Safe to re-run: merges keys; does not wipe unknown settings.
 # Usage: wow-forever-potato-config.sh [user] [--perf-only]
 #   --perf-only: skip window-size keys (launcher re-applies perf keys every launch, because
@@ -49,7 +49,7 @@ declare -A SETS=(
   [SSAO]='"0"'
   [ResampleQuality]='"0"'
   [renderScale]='"0.60"'
-  [maxFPS]='"30"'
+  [maxFPS]='"60"'   # target 60 (user, 2026-12-22); fifo present stays, so no IMMEDIATE-mode hang
   [maxFPSBk]='"8"'
   [vsync]='"1"'
   [horizonClip]='"300"'
@@ -70,8 +70,14 @@ declare -A SETS=(
   [reflectionMode]='"0"'
   [waterDetail]='"0"'
   [sunShafts]='"0"'
-  [particleDensity]='"5"'
+  [particleDensity]='"0"'
   [spellClutter]='"0"'
+  [particleMTDensity]='"0"'
+  [spellVisualDensityFilterSetting]='"0"'
+  [ffxGlow]='"0"'
+  [ffxAntiAliasingMode]='"0"'
+  # vsync on + <60 FPS = DXVK quantises to 30/20; off lets it float up to the 60 cap.
+  [vsync]='"0"'
 )
 
 tmp=$(mktemp)

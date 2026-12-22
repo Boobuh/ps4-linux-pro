@@ -172,3 +172,12 @@ heal → autoreconnect → "already connected" DualSense; DualShock 4 trusted, a
 `/dev/hidraw*`, which stayed root 0600 because the JWM session has **no logind seat** (uaccess never
 applies). `71-ps4-playstation-hidraw.rules` → group `input` 0660 for 054C:05C4/09CC/0CE6/0DF2.
 Proof: WoW chat "GamePad 1 connected: DualSense Wireless Controller" (listed twice: hidraw + evdev).
+
+**DualSense touchpad = mouse (DS4-like):** hid-generic exposes no touchpad for the DualSense on 5.4, so
+`ps4-dualsense-touchpad.py` (`/usr/local/sbin`) reads `/dev/hidrawN`, switches BT to full reports
+(feature 0x05 → input 0x31), and creates a uinput touchpad "DualSense Wireless Controller Touchpad"
+(libinput: pointer + tap). Click the pad: **left half → left button, right half → right button**.
+Started per pad by `72-ps4-dualsense.rules` → `ps4-dualsense-touchpad@hidrawN.service` (BindsTo the
+hidraw device: exits on disconnect, no polling). The same rule hides the hid-generic event/js duplicate
+(root 0600) so WoW lists the pad once (Wine uses hidraw). Installed by `fix-bluetooth-ps4.sh`.
+Proof 2026-12-22: udev `ID_INPUT_TOUCHPAD=1`, `xinput` shows it as slave pointer, 0x31 reports flowing.
