@@ -70,6 +70,9 @@ MANIFEST=$(cat <<'EOF'
 /etc/systemd/system/ps4-pad-desktop-keys@.service|200|/ps4hdd/system/boot/ps4-pad-desktop-keys@.service
 /etc/systemd/system/ps4-dualsense-touchpad@.service|200|/ps4hdd/system/boot/ps4-dualsense-touchpad@.service
 /etc/udev/rules.d/72-ps4-dualsense.rules|800|/ps4hdd/system/boot/72-ps4-dualsense.rules
+/usr/local/sbin/ps4-bt-autoreconnect.sh|3800|/ps4hdd/system/boot/ps4-bt-autoreconnect.sh
+/etc/systemd/system/ps4-bt-trust.service|450|/ps4hdd/system/boot/ps4-bt-trust.service
+/etc/udev/rules.d/99-ps4-bt-heal.rules|820|/ps4hdd/system/boot/99-ps4-bt-heal.rules
 /home/psxita/.local/bin/spotify|2500|/ps4hdd/system/boot/spotify-launcher
 EOF
 )

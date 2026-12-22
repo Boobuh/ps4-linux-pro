@@ -125,5 +125,19 @@ for f in ps4-tray-order-lock.sh ps4-jwmrc-failsafe.sh ps4-tray-jwmrc-sot.py ps4-
   cmp -s "$P/$f" "$G/bin/$f" || bad "golden bin/$f differs from scripts/linux-postinstall/$f"
 done
 
+# Pads must never be host-paged (2026-12-23, btmon: DualSense "connects and disconnects instantly" —
+# the pad's own link-up started autoreconnect, whose `bluetoothctl connect` collided with it).
+A="$P/ps4-bt-autoreconnect.sh"
+grep -q 'never host-paged' "$A" || bad "$A host-pages Sony pads again"
+grep -q -- '--trust-only' "$A" || bad "$A lost --trust-only"
+grep -q 'start ps4-bt-trust.service' "$P/99-ps4-bt-heal.rules" || bad "link-up rule no longer trust-only"
+grep -q 'start ps4-bt-autoreconnect.service' "$P/99-ps4-bt-heal.rules" && bad "link-up rule pages devices again"
+grep -q -- 'ps4-bt-autoreconnect.sh --trust-only' "$P/ps4-bt-trust.service" || bad "ps4-bt-trust.service not trust-only"
+grep -q '99-ps4-bt-heal.rules' "$P/fix-bluetooth-ps4.sh" || bad "fix-bluetooth-ps4.sh does not install the link-up rule"
+for e in ps4-bt-autoreconnect.sh ps4-bt-trust.service 99-ps4-bt-heal.rules; do
+  grep -q "/ps4hdd/system/boot/$e" "$P/ps4-ui-boot-heal.sh" || bad "boot heal does not guard $e"
+done
+cmp -s "$A" "$G/bluetooth-golden/bin/ps4-bt-autoreconnect.sh" || bad "bluetooth-golden autoreconnect differs"
+
 [[ $fail -eq 0 ]] && echo "OK golden tray + Bluetooth (2026-12-22)"
 exit $fail

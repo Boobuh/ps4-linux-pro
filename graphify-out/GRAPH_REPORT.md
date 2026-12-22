@@ -1,10 +1,10 @@
-# Graph Report - ps4-linux-pro  (2026-12-22)
+# Graph Report - ps4-linux-pro  (2026-12-23)
 
 ## Corpus Check
-- 497 files · ~493,555 words
+- 497 files · ~494,233 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 149 file(s) not represented in the graph (top: .mdc 42, (none) 23, .service 19)
-- WARNING: 149 of 738 files seen (20%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
+- Unclassified: 150 file(s) not represented in the graph (top: .mdc 42, (none) 23, .service 20)
+- WARNING: 150 of 739 files seen (20%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
 
 ## Summary
 - 5331 nodes · 9633 edges · 496 communities (326 shown, 170 thin omitted)
@@ -12,7 +12,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `1acb7353`
+- Built from commit: `023f90ca`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1838,7 +1838,7 @@ Cohesion: 0.25
 Nodes (8): KernelSbMask, kKernelSbAeolia, kKernelSbAeoliaBelize, kKernelSbAll, kKernelSbBaikal, kKernelSbBelize, kKernelSbLivermore, kKernelSbNone
 
 ## Knowledge Gaps
-- **1171 isolated node(s):** `Ctrl`, `Graph`, `Lang`, `m_CurrentView`, `m_FlipArgs` (+1166 more)
+- **1171 isolated node(s):** `SEEN`, `PATH`, `PATH`, `CHECK_INIT_TMP`, `PATH` (+1166 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2061 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **170 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -1846,15 +1846,15 @@ Nodes (8): KernelSbMask, kKernelSbAeolia, kKernelSbAeoliaBelize, kKernelSbAll, k
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `String` connect `String` to `Application`, `os`, `JUnitReporter`, `LinuxLoaderView.cpp`, `GuestPlainLoader.c`, `LinuxInstallDetect.cpp`, `TestCase`, `LinuxBootConfigLite.cpp`, `Utility`, `Language`, `SubcaseSignature`, `doctest.h`, `HttpsDownload.cpp`, `BootStackStatus`, `FailSafe.c`, `PayloadsView.cpp`, `AssertData`, `Graphics.cpp`, `KernelDownload.cpp`, `KernelDetect.cpp`, `PlatformInfo`, `JUnitTestCaseData`, `AppFileLog`, `arch_grow_test.cpp`, `InitramfsSelect.cpp`, `ContextOptions`, `Ps4Log`, `LinuxInstallState`?**
-  _High betweenness centrality (0.159) - this node is a cross-community bridge._
+  _High betweenness centrality (0.167) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `Controller` (e.g. with `CreditView::Update()` and `LinuxLoaderView::LeaveSubScreen()`) actually correct?**
   _`Controller` has 6 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `Ctrl`, `Graph`, `Lang` to the rest of the system?**
+- **What connects `SEEN`, `PATH`, `PATH` to the rest of the system?**
   _1171 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Application` be split into smaller, more focused modules?**
   _Cohesion score 0.05537098560354374 - nodes in this community are weakly interconnected._
 - **Why does `Foundation` connect `Foundation` to `RemoteCheck`, `LinuxInstallState`, `ps4-linux-sync.swift`, `LinuxMainMenuAction`, `ps4-linux-cursor-chats-migrate.swift`, `InitramfsSovereigntyLogic`, `.validateBundledAssets`, `.runIntegration`, `.runE2E`, `ConsoleLaunchE2E`, `ps4-linux-legacy-titles.swift`, `Ps4Log`, `ps4-linux-launcher-build.swift`, `ps4-linux-console-cycle.swift`, `SyncInstallGbLogic`, `ps4-linux-remote.swift`, `SyncArchPreserveDecision`?**
-  _High betweenness centrality (0.070) - this node is a cross-community bridge._
+  _High betweenness centrality (0.092) - this node is a cross-community bridge._
 - **Are the 20 inferred relationships involving `Graphics` (e.g. with `CreditView::Render()` and `chipWidth()`) actually correct?**
   _`Graphics` has 20 INFERRED edges - model-reasoned connections that need verification._
 - **Should `ps4_gbe.c` be split into smaller, more focused modules?**

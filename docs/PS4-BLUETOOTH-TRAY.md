@@ -103,7 +103,18 @@ BlueZ does **not** reliably wake a sleeping DualShock/DualSense by itself. We in
 - `AutoEnable=true` in `/etc/bluetooth/main.conf`
 - `ps4-bt-autoreconnect.service` → `/usr/local/sbin/ps4-bt-autoreconnect.sh`
 
-After boot: adapter powers on, **Trusted** pads with a **good HID bond** get a connect attempt. If the pad is asleep, press **PS** once. Broken bonds (empty UUIDs) are skipped — re-pair first.
+After boot: adapter powers on and every paired device is **Trusted**. **Sony pads are never connected from
+the host** — press **PS** and the pad connects itself. Broken bonds (empty UUIDs) are skipped — re-pair first.
+
+**NEVER-AGAIN — host-paging pads (2026-12-23, btmon-proven):** after a reboot the DualSense "connected and
+disconnected instantly" on every PS press. Chain: the pad's own link-up → `99-ps4-bt-heal.rules` → 
+`ps4-bt-autoreconnect.service` → 3 s later `bluetoothctl connect` paged every paired pad → the outgoing
+page collided with the pad's incoming connection (btmon: `Connect Complete … Page Timeout`, MGMT `Connect
+Failed`, bluetoothd `Can't get HIDP connection info` / `Host is down`) → the pad dropped. Fix:
+`ps4-bt-autoreconnect.sh` trusts pads but never pages them; the link-up rule starts
+`ps4-bt-trust.service` (`--trust-only`, pages nothing). Verified: trust + reconnect passes ran with the
+DualSense connected → 0 `Create Connection` in btmon, pad stayed connected. Guarded by boot heal
+(script, trust unit, rule on `/ps4hdd/system/boot`) and `scripts/check-golden-tray-bt-2026-12-22.sh`.
 
 ```bash
 sudo bash scripts/linux-postinstall/fix-bluetooth-ps4.sh psxita

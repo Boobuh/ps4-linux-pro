@@ -1,0 +1,15 @@
+[Unit]
+# Trigger-only (2026-12-23): started by 99-ps4-bt-heal.rules on every Bluetooth device link up.
+# Trusts every paired device and pages NOTHING — a host connect here collided with the pad that had
+# just connected and dropped it. No WantedBy (bluetoothctl must never block boot — PS4-AGENT-NEVER-BREAK).
+Description=PS4 Bluetooth: trust every paired device (no connects)
+After=bluetooth.service
+Wants=bluetooth.service
+StartLimitIntervalSec=300
+StartLimitBurst=20
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 3
+ExecStart=/usr/local/sbin/ps4-bt-autoreconnect.sh --trust-only
+TimeoutStartSec=2min

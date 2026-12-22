@@ -2,6 +2,7 @@
 # SDIO card reset (Wi-Fi firmware hang → card re-probe). No daemon, no polling: udev → systemd.
 ACTION=="bind", SUBSYSTEM=="sdio", DRIVER=="btmrvl_sdio", RUN+="/usr/bin/systemctl --no-block start ps4-bt-heal.service"
 ACTION=="add", SUBSYSTEM=="bluetooth", ENV{DEVTYPE}=="host", RUN+="/usr/bin/systemctl --no-block start ps4-bt-heal.service"
-# Any Bluetooth device link up (hci0:N) → trust + reconnect pass (newly paired devices get Trusted,
-# so they can reconnect on their own after the next reset/reboot).
-ACTION=="add", SUBSYSTEM=="bluetooth", ENV{DEVTYPE}=="link", RUN+="/usr/bin/systemctl --no-block start ps4-bt-autoreconnect.service"
+# Any Bluetooth device link up (hci0:N) → TRUST-ONLY pass (newly paired devices get Trusted, so they
+# reconnect on their own after the next reset/reboot). NEVER page here: 2026-12-23 a host connect
+# fired by a pad's own link-up collided with it → DualSense connected and dropped instantly.
+ACTION=="add", SUBSYSTEM=="bluetooth", ENV{DEVTYPE}=="link", RUN+="/usr/bin/systemctl --no-block start ps4-bt-trust.service"

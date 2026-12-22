@@ -5,7 +5,15 @@
 # back) and 99-ps4-bt-heal.rules (any device link up → newly paired devices get trusted).
 # DualShock/DualSense must already have a *good* HID bond (UUIDs non-empty).
 # Broken bonds → Input/output error — re-run ps4-dualshock-fix.sh (SHARE+PS).
+# 2026-12-23 (btmon-proven): host-paging a Sony pad COLLIDES with the pad's own reconnect — the user
+# pressed PS, the link came up, 99-ps4-bt-heal.rules started this script, `bluetoothctl connect` paged
+# the pads and the DualSense "connected and disconnected instantly" (Page Timeout / Connect Failed).
+# NEVER-AGAIN: Sony pads are only trusted, never connected from the host (they page US on PS press).
+# `--trust-only` (udev link-up path): trust every paired device, page nothing at all.
 set -euo pipefail
+
+TRUST_ONLY=0
+[[ "${1:-}" == "--trust-only" ]] && TRUST_ONLY=1
 
 log() { echo "ps4-bt-autoreconnect: $*"; }
 
@@ -65,6 +73,13 @@ while read -r _ mac _; do
   if bluetoothctl info "$mac" 2>/dev/null | grep -q 'Connected: yes'; then
     log "already connected $mac"
     connected=1
+    continue
+  fi
+  if ((TRUST_ONLY)); then
+    continue
+  fi
+  if is_sony_pad "$mac"; then
+    log "pad $mac trusted — waits for PS press (never host-paged: collides with the pad's own reconnect)"
     continue
   fi
   log "connect $mac"

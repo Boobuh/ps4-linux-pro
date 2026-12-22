@@ -95,6 +95,9 @@ done
 # Controllers usable by the desktop user (no logind seat → uaccess never applies). 2026-12-22.
 [[ -f "$SCRIPT_DIR/ps4-bt-autoreconnect.sh" ]] && install -m755 "$SCRIPT_DIR/ps4-bt-autoreconnect.sh" /usr/local/sbin/
 [[ -f "$SCRIPT_DIR/ps4-bt-autoreconnect.service" ]] && install -m644 "$SCRIPT_DIR/ps4-bt-autoreconnect.service" /etc/systemd/system/
+[[ -f "$SCRIPT_DIR/ps4-bt-trust.service" ]] && install -m644 "$SCRIPT_DIR/ps4-bt-trust.service" /etc/systemd/system/
+# Link-up rule → trust-only (never page pads: collides with their own reconnect, 2026-12-23)
+[[ -f "$SCRIPT_DIR/99-ps4-bt-heal.rules" ]] && install -m644 "$SCRIPT_DIR/99-ps4-bt-heal.rules" /etc/udev/rules.d/
 rm -f /etc/systemd/system/multi-user.target.wants/ps4-bt-autoreconnect.service
 [[ -f "$SCRIPT_DIR/71-ps4-playstation-hidraw.rules" ]] && install -m644 "$SCRIPT_DIR/71-ps4-playstation-hidraw.rules" /etc/udev/rules.d/
 # D-Bus-activated GUI (blueman-manager from the stock tray icon) runs under systemd --user,
