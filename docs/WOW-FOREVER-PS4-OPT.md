@@ -393,3 +393,21 @@ zram) — then retry to tell whether the shards are an ACO bug.
 **RAM headroom for the LLVM retry (2026-12-22):** zram raised 1024 → **1536 MB** (documented cap; never more,
 see `PS4-SWAP-PANIC-2026-12-15.md`), `vm.swappiness 100`, `vm.page-cluster 0` (harden script + console unit).
 The size applies at next boot; retry `PS4_WOW_LLVM=1` after that.
+
+### TRAP: boot copies the launcher from the HDD (2026-12-22, proven)
+
+`ps4-desktop-pre.sh` (boot) copies **`/ps4hdd/system/boot/wow-forever-launch-ps4.sh`** and
+**`ps4-mesa-sidecar-install.sh`** over `/usr/local/sbin` on **every boot**. The HDD copies were from
+2026-12-20, so each reboot silently rolled the launcher back (no env file, no stale-session/locale fix,
+no fixup call, 30 FPS cap). **Whenever you deploy either file, also copy it to `/ps4hdd/system/boot/`**
+(or run `enable-wow-forever-ps4.sh`, which does both). Check: `md5sum /usr/local/sbin/wow-forever-launch-ps4.sh /ps4hdd/system/boot/wow-forever-launch-ps4.sh`.
+
+### RESULT: green shards are an ACO bug — gone under LLVM (2026-12-22 06:35, after reboot)
+
+After the reboot (zram 1536M active, launcher synced to HDD) `PS4_WOW_LLVM=1` reached the world:
+`Wow_dxgi.log` RADV LIVERPOOL (LLVM 11.0.0), same Booty Bay water view as the ACO shot → **no green
+shards, no black streaks on the water** (ACO: dozens of both). Char select 59 FPS, in-world 27 FPS.
+Memory: login peak swap 1.3 GB while Battle.net is still up (BN ~1.6 GB); after BN auto-closes Wow settles
+at **~2.5 GB RSS, ~790 MB available, swap ~460 MB** — tight but stable. LLVM compiles are slower (first-visit
+stutter). Now the default in `~/.config/ps4-wow-env` (`PS4_WOW_LLVM=1`); comment it out to return to ACO.
+Watch for `ERROR #109 Soft Lock` in busy zones; if it returns, go back to ACO.
