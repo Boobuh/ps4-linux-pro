@@ -46,6 +46,7 @@ for c in \
   check-tray-dock-forbid.sh \
   check-kb-tray-glyphs.sh \
   check-tray-clock-viewable.sh \
+  check-golden-tray-bt-2026-12-22.sh \
   check-bluetooth-golden.sh \
   check-run-heavy-no-oomscore.sh \
   check-desktop-refresh-no-move.sh \

@@ -50,6 +50,16 @@ MANIFEST=$(cat <<'EOF'
 /home/psxita/.icons/jwm/ps4-kb-tray-ua.png|250|/usr/local/share/ps4-linux-pro/tray-icons/ps4-kb-tray-ua.png|/ps4hdd/system/boot/ps4-kb-tray-ua.png|/data/linux/boot/ps4-kb-tray-ua.png|/usr/local/share/icons/ps4-kb-tray-ua.png
 /home/psxita/.icons/jwm/psxita-tray-start-active.png|200|/usr/local/share/ps4-linux-pro/tray-icons/psxita-tray-start-active.png|/ps4hdd/system/boot/psxita-tray-start-active.png|/usr/local/share/ps4/psxita-tray-start-active.png
 /home/psxita/.config/pcmanfm/default/desktop-items-0.conf|40|/usr/local/share/ps4-linux-pro/desktop-ui/desktop-items-0.conf|/home/psxita/.ps4-linux-pro-ui-safe/desktop-ui/desktop-items-0.conf|/ps4hdd/system/boot/desktop-items-0.conf
+# 2026-12-22 golden (user: "make sure this never happens again after reboot"): BT pad reconnect guard,
+# stock-applet-safe polish, tray order lock, HDMI wake bounce, battery tray.
+/usr/local/sbin/ps4-bt-input-conf.sh|300|/ps4hdd/system/boot/ps4-bt-input-conf.sh|/usr/local/share/ps4-linux-pro/bluetooth-golden/bin/ps4-bt-input-conf.sh
+/etc/systemd/system/bluetooth.service.d/ps4-input-conf.conf|40|/ps4hdd/system/boot/bluetooth-ps4-input-conf.conf
+/etc/bluetooth/input.conf|50|/ps4hdd/system/boot/bluetooth-input.conf
+/usr/local/sbin/ps4-desktop-polish.sh|4000|/ps4hdd/system/boot/ps4-desktop-polish.sh
+/usr/local/sbin/ps4-hdmi-mode-bounce.sh|1000|/ps4hdd/system/boot/ps4-hdmi-mode-bounce.sh
+/usr/local/sbin/ps4-hdmi-wake-bounce.py|1500|/ps4hdd/system/boot/ps4-hdmi-wake-bounce.py
+/etc/systemd/system/ps4-hdmi-wake-bounce.service|200|/ps4hdd/system/boot/ps4-hdmi-wake-bounce.service
+/usr/local/sbin/ps4-bt-battery-tray.py|1500|/ps4hdd/system/boot/ps4-bt-battery-tray.py
 EOF
 )
 

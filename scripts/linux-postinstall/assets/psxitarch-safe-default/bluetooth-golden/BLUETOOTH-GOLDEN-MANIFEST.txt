@@ -6,5 +6,6 @@ restore=sudo /usr/local/sbin/restore-bluetooth-golden-ps4.sh psxita
 restore_repo=sudo bash /home/psxita/dev/ps4-linux-pro/scripts/linux-postinstall/restore-bluetooth-golden-ps4.sh psxita
 docs=docs/PS4-BLUETOOTH-TRAY.md
 memory=graphify-out/memory/bluetooth-golden-restore-2026-12-20.md
-bin=ps4-bluetooth-tray-menu.py ps4-bluetooth-gui.sh ps4-blueman-backend.sh ps4-bt-adapter.sh ps4-bt-device.sh ps4-bluetooth-tray-jwm-menu ps4-playstation-bt-icons.sh ps4-bt-autoreconnect.sh ps4-tray-shortcut.sh fix-bluetooth-ps4.sh
+bin=ps4-bluetooth-tray-menu.py ps4-bluetooth-gui.sh ps4-blueman-backend.sh ps4-bt-adapter.sh ps4-bt-device.sh ps4-bluetooth-tray-jwm-menu ps4-playstation-bt-icons.sh ps4-bt-autoreconnect.sh ps4-tray-shortcut.sh fix-bluetooth-ps4.sh ps4-bt-input-conf.sh
 pair_repair=sudo /usr/local/sbin/ps4-dualshock-fix.sh
+input_conf=2026-12-22 ps4-bt-input-conf.sh (ExecStartPre=-+ drop-in) keeps ClassicBondedOnly=false — paired pads reconnect after reboot

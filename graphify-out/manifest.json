@@ -694,9 +694,9 @@
     "semantic_hash": ""
   },
   "scripts/lint-all.sh": {
-    "mtime": 1797723636.7796862,
-    "seen": 1797723768.7426739,
-    "ast_hash": "a3862b96fcb34329831ba133265be5e2",
+    "mtime": 1797961378.5883846,
+    "seen": 1797961595.1125388,
+    "ast_hash": "4f0643cfa70e627ad6429a384fe615a0",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/apply-pending-after-freeze-ps4.sh": {
@@ -1960,9 +1960,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-STATE.md": {
-    "mtime": 1797961268.3971431,
-    "seen": 1797961271.861964,
-    "ast_hash": "2a43dc534bb5a6942957c255e46b07f6",
+    "mtime": 1797961591.635716,
+    "seen": 1797961595.112871,
+    "ast_hash": "b93c43516a80cb7334e96afc5c9b0a94",
     "semantic_hash": ""
   },
   "docs/PS4-HOMEBREW-LOADER-PATTERNS.md": {
@@ -2584,9 +2584,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-ui-boot-heal.sh": {
-    "mtime": 1797633459.5229015,
-    "seen": 1797639917.500789,
-    "ast_hash": "f030f73835d619c42adec06b44012445",
+    "mtime": 1797961354.1312187,
+    "seen": 1797961595.1127522,
+    "ast_hash": "174660e892a4b57e807b8c0371974237",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-desktop-refresh-ui.sh": {
@@ -2668,9 +2668,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-ui-boot-heal.sh": {
-    "mtime": 1797635006.9566514,
-    "seen": 1797639917.5006368,
-    "ast_hash": "f030f73835d619c42adec06b44012445",
+    "mtime": 1797961354.1317859,
+    "seen": 1797961595.112559,
+    "ast_hash": "174660e892a4b57e807b8c0371974237",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/restore-jwm-safe-default-ps4.sh": {
@@ -3244,9 +3244,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bluetooth-golden/bin/fix-bluetooth-ps4.sh": {
-    "mtime": 1797718692.1143618,
-    "seen": 1797718720.827939,
-    "ast_hash": "e54806dfa4e470c8154f141175951d79",
+    "mtime": 1797961354.140577,
+    "seen": 1797961595.112562,
+    "ast_hash": "26b173637841b0a74c18b1793dabb022",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bluetooth-golden/bin/ps4-blueman-backend.sh": {
@@ -3304,15 +3304,15 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bluetooth-golden/bin/restore-bluetooth-golden-ps4.sh": {
-    "mtime": 1797718712.3969479,
-    "seen": 1797718720.827948,
-    "ast_hash": "b0c6ec6759c12eb3f58b61d0c9bb0603",
+    "mtime": 1797961354.142058,
+    "seen": 1797961595.112572,
+    "ast_hash": "4138f3bd47297ed9b0f326932910374b",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/restore-bluetooth-golden-ps4.sh": {
-    "mtime": 1797904392.256427,
-    "seen": 1797904471.232696,
-    "ast_hash": "4da605ddba6d973445fd588a8d27ed5e",
+    "mtime": 1797961354.1299465,
+    "seen": 1797961595.112766,
+    "ast_hash": "4138f3bd47297ed9b0f326932910374b",
     "semantic_hash": ""
   },
   "graphify-out/memory/bluetooth-golden-restore-2026-12-20.md": {
@@ -3322,9 +3322,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bluetooth-golden/BLUETOOTH-GOLDEN-MANIFEST.txt": {
-    "mtime": 1797718692.0934932,
-    "seen": 1797718720.828266,
-    "ast_hash": "f2d051a7e6f311d55d680598ae8f97aa",
+    "mtime": 1797961354.132149,
+    "seen": 1797961595.112919,
+    "ast_hash": "24422518fe4f7ae6babd86331fa5a110",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bluetooth-golden/icons/dualshock4.svg": {
@@ -3424,9 +3424,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-bt-heal.sh": {
-    "mtime": 1797904339.144394,
-    "seen": 1797904471.2326028,
-    "ast_hash": "0a8fc41f1de246c12de28357c2bddb38",
+    "mtime": 1797961354.1305354,
+    "seen": 1797961595.112669,
+    "ast_hash": "ba8b3b250ddb9d262def69cc806ef0bc",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-wifi-heal.sh": {
@@ -3516,6 +3516,18 @@
   "scripts/linux-postinstall/ps4-bt-input-conf.sh": {
     "mtime": 1797961142.5291479,
     "seen": 1797961271.861763,
+    "ast_hash": "0d2be39a27c1119f19611d54c307668c",
+    "semantic_hash": ""
+  },
+  "scripts/check-golden-tray-bt-2026-12-22.sh": {
+    "mtime": 1797961386.4010766,
+    "seen": 1797961595.1125052,
+    "ast_hash": "4f8788659c8cee60edd0f5fb14597f90",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/assets/psxitarch-safe-default/bluetooth-golden/bin/ps4-bt-input-conf.sh": {
+    "mtime": 1797961354.1399963,
+    "seen": 1797961595.11257,
     "ast_hash": "0d2be39a27c1119f19611d54c307668c",
     "semantic_hash": ""
   }

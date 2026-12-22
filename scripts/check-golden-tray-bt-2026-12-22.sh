@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Repo gate for the 2026-12-22 golden state (user: "make sure this never happens again after reboot").
+# Each rule below is a bug that really happened; see docs/PS4-BOOT-STATE.md.
+#  - polish pkilled nm-applet/pasystray/blueman-tray after login → no LAN/sound icons after reboot
+#  - ps4-tray.conf enabled lan/wifi/bluetooth/sound TrayButtons → duplicate icons next to the stock applets
+#  - `jwm -reload` only reloads menus (JWM 2.3) → tray/clock edits never showed until next login
+#  - failsafe rejected %S → clock seconds reverted
+#  - missing /etc/bluetooth/input.conf (ClassicBondedOnly) → paired DualSense blinks and turns off
+set -euo pipefail
+R="$(cd "$(dirname "$0")/.." && pwd)"
+P="$R/scripts/linux-postinstall"
+G="$P/assets/psxitarch-safe-default"
+fail=0
+bad() { echo "FAIL: $*"; fail=1; }
+
+# polish must not kill stock applets, and must end with a tray pass
+grep -v '^[[:space:]]*#' "$P/ps4-desktop-polish.sh" | grep -qE 'pkill[^#]*-x (nm-applet|pasystray|blueman-tray)' \
+  && bad "ps4-desktop-polish.sh kills a stock tray applet"
+grep -q 'ps4-tray-order-lock.sh once' "$P/ps4-desktop-polish.sh" \
+  || bad "ps4-desktop-polish.sh lacks the final tray-applet pass"
+
+# tray conf: ours = freemem + lightshot + language; stock applets cover wifi/lan/bluetooth/sound
+for c in "$P/ps4-tray.conf" "$G/ps4-tray.conf"; do
+  for id in freemem lightshot language; do
+    grep -qE "^$id\|[^|]*\|[^|]*\|1$" "$c" || bad "$c: $id must be enabled"
+  done
+  for id in wifi lan bluetooth sound; do
+    grep -qE "^$id\|[^|]*\|[^|]*\|0$" "$c" || bad "$c: $id TrayButton must be off (stock applet duplicates it)"
+  done
+done
+
+# tray edits must restart JWM (reload = menus only); clock keeps seconds
+for f in "$P/ps4-tray-order-lock.sh" "$G/bin/ps4-tray-order-lock.sh"; do
+  grep -v '^[[:space:]]*#' "$f" | grep -q 'jwm -reload' && bad "$f uses jwm -reload (menus only in JWM 2.3)"
+  grep -q 'jwm -restart' "$f" || bad "$f: jwm_reload must use jwm -restart"
+done
+for f in "$P/ps4-tray-jwmrc-sot.py" "$G/bin/ps4-tray-jwmrc-sot.py"; do
+  grep -q 'CLOCK_XML = .*%H:%M:%S' "$f" || bad "$f: clock must show seconds"
+done
+for f in "$P/ps4-jwmrc-failsafe.sh" "$G/bin/ps4-jwmrc-failsafe.sh"; do
+  grep -q "format=\"\[^\"\]\*%S" "$f" && bad "$f still rejects %S"
+done
+grep -q '%H:%M:%S' "$G/jwmrc-default.xml" || bad "golden jwmrc-default.xml clock without seconds"
+
+# Bluetooth: input.conf guard before every bluetoothd start, golden + heal
+grep -qx 'ClassicBondedOnly=false' "$P/ps4-bt-input-conf.sh" || bad "ps4-bt-input-conf.sh must write ClassicBondedOnly=false"
+grep -q 'ExecStartPre=-+/usr/local/sbin/ps4-bt-input-conf.sh' "$P/fix-bluetooth-ps4.sh" \
+  || bad "fix-bluetooth-ps4.sh must install the ExecStartPre=-+ drop-in (ProtectSystem=full needs +)"
+grep -q 'ps4-bt-input-conf.sh' "$P/restore-bluetooth-golden-ps4.sh" || bad "golden BT restore skips the input.conf guard"
+grep -q 'ps4-bt-input-conf.sh' "$P/ps4-bt-heal.sh" || bad "ps4-bt-heal.sh does not re-assert input.conf"
+for f in ps4-bt-input-conf.sh fix-bluetooth-ps4.sh restore-bluetooth-golden-ps4.sh; do
+  cmp -s "$P/$f" "$G/bluetooth-golden/bin/$f" || bad "bluetooth-golden/bin/$f differs from scripts/linux-postinstall/$f"
+done
+
+# boot heal restores the new critical files
+for f in "$P/ps4-ui-boot-heal.sh" "$G/bin/ps4-ui-boot-heal.sh"; do
+  for live in /usr/local/sbin/ps4-bt-input-conf.sh /etc/bluetooth/input.conf \
+      /etc/systemd/system/bluetooth.service.d/ps4-input-conf.conf /usr/local/sbin/ps4-desktop-polish.sh \
+      /usr/local/sbin/ps4-hdmi-wake-bounce.py /usr/local/sbin/ps4-bt-battery-tray.py; do
+    grep -q "^$live|" "$f" || bad "$f manifest lacks $live"
+  done
+done
+
+# golden copies of shared tray scripts stay identical to canonical
+for f in ps4-tray-order-lock.sh ps4-jwmrc-failsafe.sh ps4-tray-jwmrc-sot.py ps4-ui-boot-heal.sh; do
+  cmp -s "$P/$f" "$G/bin/$f" || bad "golden bin/$f differs from scripts/linux-postinstall/$f"
+done
+
+[[ $fail -eq 0 ]] && echo "OK golden tray + Bluetooth (2026-12-22)"
+exit $fail

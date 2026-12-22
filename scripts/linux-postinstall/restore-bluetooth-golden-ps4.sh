@@ -66,6 +66,7 @@ install_one "$B/ps4-blueman-backend.sh" /usr/local/sbin/ps4-blueman-backend.sh
 install_one "$B/ps4-playstation-bt-icons.sh" /usr/local/sbin/ps4-playstation-bt-icons.sh
 install_one "$B/ps4-bt-autoreconnect.sh" /usr/local/sbin/ps4-bt-autoreconnect.sh
 install_one "$B/fix-bluetooth-ps4.sh" /usr/local/sbin/fix-bluetooth-ps4.sh
+install_one "$B/ps4-bt-input-conf.sh" /usr/local/sbin/ps4-bt-input-conf.sh  # ClassicBondedOnly=false guard (2026-12-22)
 install -m755 "$0" /usr/local/sbin/restore-bluetooth-golden-ps4.sh
 cp -f "$0" "$HDD/restore-bluetooth-golden-ps4.sh" 2>/dev/null || true
 

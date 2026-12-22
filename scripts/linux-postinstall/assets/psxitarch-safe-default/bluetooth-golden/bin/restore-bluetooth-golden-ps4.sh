@@ -66,6 +66,7 @@ install_one "$B/ps4-blueman-backend.sh" /usr/local/sbin/ps4-blueman-backend.sh
 install_one "$B/ps4-playstation-bt-icons.sh" /usr/local/sbin/ps4-playstation-bt-icons.sh
 install_one "$B/ps4-bt-autoreconnect.sh" /usr/local/sbin/ps4-bt-autoreconnect.sh
 install_one "$B/fix-bluetooth-ps4.sh" /usr/local/sbin/fix-bluetooth-ps4.sh
+install_one "$B/ps4-bt-input-conf.sh" /usr/local/sbin/ps4-bt-input-conf.sh  # ClassicBondedOnly=false guard (2026-12-22)
 install -m755 "$0" /usr/local/sbin/restore-bluetooth-golden-ps4.sh
 cp -f "$0" "$HDD/restore-bluetooth-golden-ps4.sh" 2>/dev/null || true
 
@@ -84,21 +85,24 @@ if [[ -x /usr/local/sbin/ps4-bt-autoreconnect.sh ]]; then
   install -d /etc/systemd/system
   cat >/etc/systemd/system/ps4-bt-autoreconnect.service <<'UNIT'
 [Unit]
-Description=PS4 trust/connect Sony BT pads after boot
+# Trigger-only (2026-12-22): started by 99-ps4-bt-heal.rules (device link up) and ps4-bt-heal.sh
+# (controller back after boot/card reset). No RemainAfterExit (later starts would be ignored) and no
+# WantedBy (bluetoothctl must never block the boot/desktop path — PS4-AGENT-NEVER-BREAK).
+Description=PS4 Bluetooth: trust + reconnect every paired device
 After=bluetooth.service
 Wants=bluetooth.service
+StartLimitIntervalSec=300
+StartLimitBurst=10
 
 [Service]
 Type=oneshot
+ExecStartPre=/bin/sleep 3
 ExecStart=/usr/local/sbin/ps4-bt-autoreconnect.sh
-RemainAfterExit=yes
-
-[Install]
-WantedBy=multi-user.target
+TimeoutStartSec=3min
 UNIT
+rm -f /etc/systemd/system/multi-user.target.wants/ps4-bt-autoreconnect.service  # old boot-path install
   systemctl daemon-reload 2>/dev/null || true
-  systemctl enable ps4-bt-autoreconnect.service 2>/dev/null || true
-fi
+  fi
 
 echo "OK-$STAMP" >/usr/local/share/ps4-linux-pro/PS4-BLUETOOTH-GOLDEN.ok
 cp -f /usr/local/share/ps4-linux-pro/PS4-BLUETOOTH-GOLDEN.ok "$HDD/PS4-BLUETOOTH-GOLDEN.ok" 2>/dev/null || true

@@ -25,6 +25,10 @@ bt_func() { # SDIO function bound to btmrvl (bound) or the card's fn2 (unbound)
   echo "$f"
 }
 
+# Paired Sony pads need ClassicBondedOnly=false (else "security block" → blink + off). Idempotent;
+# bluetooth.service also runs it as ExecStartPre (2026-12-22).
+[[ -x /usr/local/sbin/ps4-bt-input-conf.sh ]] && /usr/local/sbin/ps4-bt-input-conf.sh || true
+
 exec 9>/run/ps4-sdio-heal.lock          # shared with ps4-wifi-heal (same SDIO card)
 flock -w 240 9 || { log "another SDIO heal still running — skip"; exit 0; }
 sleep "${PS4_BT_HEAL_SETTLE:-8}"   # let btmrvl finish init and bluetoothd attach
