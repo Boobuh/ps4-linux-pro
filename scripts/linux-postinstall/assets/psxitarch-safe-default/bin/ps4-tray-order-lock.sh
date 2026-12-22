@@ -312,10 +312,9 @@ ensure_start_easter() {
 jwm_reload() {
   # NEVER-AGAIN: reload flashes whole tray → user sees only overlay clock, then
   # distorted Dock icons. Prefer skip; restart only if jwm dies.
+  # NEVER-AGAIN 2026-12-22: JWM 2.3 `-reload` reloads MENUS only — tray layout/Clock changes never
+  # showed until next login. Tray edits need `-restart` (RestartCommand re-runs `once` → applets ensured).
   pgrep -u "$uid" -x jwm >/dev/null 2>&1 || return 0
-  if jwm -reload >/dev/null 2>&1; then
-    return 0
-  fi
   jwm -restart >/dev/null 2>&1 || true
   sleep 0.5
   pgrep -u "$uid" -x jwm >/dev/null 2>&1 || true

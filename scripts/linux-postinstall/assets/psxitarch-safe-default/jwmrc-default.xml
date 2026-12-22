@@ -86,7 +86,7 @@ pcmanfm --desktop &amp;
         <TrayButton width="48" height="48" icon="ps4-freemem.png">exec:/usr/local/bin/ps4-tray-shortcut.sh freemem</TrayButton>
         <!-- PS4-TRAY-SHORTCUTS-END -->
         <Dock/>
-        <Clock format="%a %d %b  %H:%M"/>
+        <Clock format="%a %d %b  %H:%M:%S"/>
 </Tray>
 
     <!-- Visual Styles -->

@@ -43,3 +43,15 @@ Polling ~120 CQ registers every 2 s from userspace via `/dev/icc` — including 
 buffers `0x8060–0x806f` — **hung the PS4 within ~15 s** (journal stopped being written, SSH died ~90 s later,
 no kernel error; user had to reboot). Userspace CQ reads bypass the kernel `ps4_bridge` mutex, and IRQ/RX registers
 may clear on read under the EMC. One-shot RO reads were fine before; **looped wide reads are not**.
+
+## To-do queue (user, 2026-12-22: "do all", in this order)
+
+1. **B1 — narrow TMONREG test.** Read only CQ `0x7008`, one read every 5 s, while the user switches PS4 → PS5
+   (~30 s) → PS4. Confirm bit 2 (`0x04`) drops/flaps off-input and is steady on-input. Nothing else polled.
+2. **B2 — userspace watcher** (if B1 confirms): bounce once when bit 2 returns to steady-on after being off.
+   Keep the wake bounce (A) as backup.
+3. **B3 — kernel version:** `ps4_bridge` polls TMONREG under its own mutex (e.g. every 2 s), sends a DRM
+   hotplug uevent when bit 2 rises; udev → bounce. Needs kernel build + user-approved reboot.
+4. **C — CEC via the kernel driver**, not userspace loops: RX from CQ page `0x80` (the old driver read the SMBus
+   window, which stays 0), so the TV's Routing Change / Active Source can trigger the bounce and later TX
+   (Image View On / Active Source). Only after B3 shares the same bridge-mutex code.

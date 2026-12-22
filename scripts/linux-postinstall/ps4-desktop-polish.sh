@@ -247,42 +247,18 @@ for src in \
   fi
 done
 
-# Sound / Wi‑Fi / LAN / Lightshot / BT Dock icons FORBIDDEN — TrayButtons only.
-# Boot-speed: if shortcuts-only stamp exists, only reap (full install was ~15–30s).
-step "forbid Dock applets (pasystray nm-applet lightshot lan wifi blueman-tray)"
-pkill -u psxita -x pasystray 2>/dev/null || true
-pkill -u psxita -x nm-applet 2>/dev/null || true
-pkill -u psxita -x blueman-tray 2>/dev/null || true
+# 2026-12-22 (user): stock Dock applets are WANTED — nm-applet (LAN/Wi-Fi), pasystray (sound),
+# blueman (Bluetooth). NEVER-AGAIN: this step used to pkill nm-applet/pasystray/blueman-tray ~1 min after
+# login; with the order-lock watch disabled nothing restarted them → no LAN/sound icons after every reboot.
+# Only our retired custom applets are reaped; ps4-tray-dock-forbid.sh now UNDOES the old forbid policy.
+step "reap retired custom tray applets (stock nm-applet/pasystray/blueman stay)"
 pkill -u psxita -f 'ps4-lightshot-tray-applet\.py' 2>/dev/null || true
 pkill -u psxita -f 'ps4-lan-tray-applet\.py' 2>/dev/null || true
 pkill -u psxita -f 'ps4-wifi-tray-applet\.py' 2>/dev/null || true
-if [ -f /usr/local/share/ps4/PS4-TRAY-SHORTCUTS-ONLY ]; then
-  step "skip dock-forbid install (stamp ok)"
-else
-  for _d in /etc/xdg/autostart /home/psxita/.config/autostart /usr/local/bin /usr/local/share/ps4; do
-    [ -e "$_d" ] || [ -d "$_d" ] || mkdir -p "$_d" >/dev/null 2>&1 || true
-  done
-  for pair in "ps4-pasystray.sh:/usr/local/bin/ps4-pasystray" "ps4-nm-applet.sh:/usr/local/bin/ps4-nm-applet"; do
-    src_name=${pair%%:*}
-    dest=${pair##*:}
-    for src in "$HDD/$src_name" /usr/local/share/ps4/$src_name "$(dirname "$0")/$src_name"; do
-      [ -f "$src" ] || continue
-      install -m755 "$src" "$dest"
-      break
-    done
-  done
-  printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-pasystray
-  printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-nm-applet
-  printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-lightshot-tray
-  printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-lan-tray
-  printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/local/bin/ps4-wifi-tray
-  chmod 755 /usr/local/bin/ps4-pasystray /usr/local/bin/ps4-nm-applet \
-    /usr/local/bin/ps4-lightshot-tray /usr/local/bin/ps4-lan-tray /usr/local/bin/ps4-wifi-tray
-  if [ -x /usr/local/sbin/ps4-tray-dock-forbid.sh ]; then
-    /usr/local/sbin/ps4-tray-dock-forbid.sh >/dev/null 2>&1 || true
-  elif [ -x "$HDD/ps4-tray-dock-forbid.sh" ]; then
-    bash "$HDD/ps4-tray-dock-forbid.sh" >/dev/null 2>&1 || true
-  fi
+if [ -x /usr/local/sbin/ps4-tray-dock-forbid.sh ]; then
+  /usr/local/sbin/ps4-tray-dock-forbid.sh >/dev/null 2>&1 || true
+elif [ -x "$HDD/ps4-tray-dock-forbid.sh" ]; then
+  bash "$HDD/ps4-tray-dock-forbid.sh" >/dev/null 2>&1 || true
 fi
 
 # One language (EN/UA) tray only — same rule as pasystray
@@ -490,6 +466,15 @@ if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
   else
     step "jwmrc already valid — skip final restore"
   fi
+fi
+
+# Final tray pass: polish is the last slow boot step, so make sure every stock applet (nm-applet LAN/Wi-Fi,
+# pasystray, blueman, battery, language, clock) is running now — the order-lock watch loop is off
+# (/etc/ps4-no-order-lock-watch) and nothing else would restart one that died during boot.
+if [ -x /usr/local/sbin/ps4-tray-order-lock.sh ]; then
+  step "tray: ensure stock applets (final)"
+  runuser -u psxita -- env -u XAUTHORITY DISPLAY=:0 /usr/local/sbin/ps4-tray-order-lock.sh once \
+    >/tmp/ps4-tray-order-once-polish.log 2>&1 9>&- || true
 fi
 
 sctl start ps4-desktop-ensure.timer

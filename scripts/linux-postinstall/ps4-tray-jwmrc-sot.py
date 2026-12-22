@@ -57,8 +57,8 @@ KB_TRAY_LINE = "       /usr/local/bin/ps4-kb-tray &amp;\n"
 # 2026-12-22 (user): tray back to STOCK psxitarch layout — menu | TaskList | freemem |
 # Dock(language) | JWM <Clock>. No Pager (1-4), no overlay clock window (it hid under the
 # tray: mapped but covered, keep-alive only checked Map State; and its flat 48 px box never
-# matched the tray outline). JWM <Clock> without %S repaints once a minute.
-CLOCK_XML = '        <Clock format="%a %d %b  %H:%M"/>\n'
+# matched the tray outline). Seconds (%S) wanted by the user 2026-12-22: JWM repaints only the clock.
+CLOCK_XML = '        <Clock format="%a %d %b  %H:%M:%S"/>\n'
 # Stock psxitarch tray applets (user 2026-12-22): Wi-Fi/LAN, sound. Bluetooth icon comes
 # from blueman-applet (ps4-blueman-backend) launching the real blueman-tray.
 STOCK_APPLET_LINES = ("       nm-applet &amp;\n", "       pasystray &amp;\n")

@@ -153,11 +153,9 @@ for n in need:
 if re.search(r'<TrayButton[^>]*icon="ps4-lang-tray', t):
     sys.exit(1)
 # 2026-12-22 (user): stock tray — JWM <Clock> inside <Tray>, no overlay clock window
-# (it hid under the tray), no Pager. %S would repaint the tray every second → forbid it.
+# (it hid under the tray), no Pager. Seconds (%S) are wanted (user, 2026-12-22) — no longer forbidden.
 _tray = re.search(r"<Tray\b[^>]*>.*?</Tray>", t, re.S)
 if not _tray or "<Clock" not in _tray.group(0):
-    sys.exit(1)
-if re.search(r'<Clock\b[^>]*format="[^"]*%S', t):
     sys.exit(1)
 if "PS4-TRAY-CLOCK-BEGIN" in t:
     sys.exit(1)
