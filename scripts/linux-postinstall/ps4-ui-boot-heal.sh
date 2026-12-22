@@ -60,6 +60,13 @@ MANIFEST=$(cat <<'EOF'
 /usr/local/sbin/ps4-hdmi-wake-bounce.py|1500|/ps4hdd/system/boot/ps4-hdmi-wake-bounce.py
 /etc/systemd/system/ps4-hdmi-wake-bounce.service|200|/ps4hdd/system/boot/ps4-hdmi-wake-bounce.service
 /usr/local/sbin/ps4-bt-battery-tray.py|1500|/ps4hdd/system/boot/ps4-bt-battery-tray.py
+/usr/local/sbin/ps4_pad_input.py|2000|/ps4hdd/system/boot/ps4_pad_input.py
+/usr/local/sbin/ps4-pad-desktop-keys.py|1200|/ps4hdd/system/boot/ps4-pad-desktop-keys.py
+/usr/local/sbin/ps4-dualsense-touchpad.py|4000|/ps4hdd/system/boot/ps4-dualsense-touchpad.py
+/usr/local/sbin/ps4-dualsense-audio.py|10000|/ps4hdd/system/boot/ps4-dualsense-audio.py
+/etc/systemd/system/ps4-pad-desktop-keys@.service|200|/ps4hdd/system/boot/ps4-pad-desktop-keys@.service
+/etc/systemd/system/ps4-dualsense-touchpad@.service|200|/ps4hdd/system/boot/ps4-dualsense-touchpad@.service
+/etc/udev/rules.d/72-ps4-dualsense.rules|800|/ps4hdd/system/boot/72-ps4-dualsense.rules
 /home/psxita/.local/bin/spotify|2500|/ps4hdd/system/boot/spotify-launcher
 EOF
 )

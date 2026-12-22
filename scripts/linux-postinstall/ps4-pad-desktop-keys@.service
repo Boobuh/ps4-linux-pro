@@ -1,0 +1,12 @@
+# DualShock 4: D-pad → arrow keys, L3/R3 → left/right click (ps4-pad-desktop-keys.py). One instance per
+# DS4 input node (%i = eventN), pulled in by udev (72-ps4-dualsense.rules), stopped with the device.
+# Non-gamepad nodes (Touchpad, Motion Sensors) exit at once. 2026-12-22.
+[Unit]
+Description=DualShock 4 D-pad/L3/R3 as desktop keys (%i)
+BindsTo=dev-input-%i.device
+After=dev-input-%i.device
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -u /usr/local/sbin/ps4-pad-desktop-keys.py %i
+Restart=no

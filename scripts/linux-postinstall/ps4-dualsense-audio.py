@@ -180,6 +180,29 @@ def source_in_use(source):
                for p in (line.split("\t") for line in pactl("list", "short", "source-outputs").stdout.splitlines()))
 
 
+MIC_STATE_DIR = "/run/ps4-pad-mic"   # written by ps4-dualsense-touchpad.py (mic button, PS5-style)
+
+
+def pad_id_for(path):
+    """Same id as ps4-dualsense-touchpad.py: Bluetooth MAC (HID_UNIQ), else hidrawN."""
+    try:
+        with open(f"/sys/class/hidraw/{os.path.basename(path)}/device/uevent") as f:
+            for line in f:
+                if line.startswith("HID_UNIQ=") and line.split("=", 1)[1].strip():
+                    return line.split("=", 1)[1].strip().lower()
+    except OSError:
+        pass
+    return os.path.basename(path)
+
+
+def mic_muted(pad_id):
+    try:
+        with open(f"{MIC_STATE_DIR}/{pad_id}") as f:
+            return f.read().strip() == "1"
+    except OSError:
+        return False
+
+
 # ---------------------------------------------------------------- pads
 class Pad:
     kind = label = ""
@@ -194,6 +217,8 @@ class Pad:
         self.seq = 0
         self.counter = 0
         self.mic = False
+        self.muted = False          # mic button state (LED lit while muted)
+        self.pad_id = pad_id_for(self.path)
         self.alive = True
         self.mic_frames = 0
         self.sink = f"{self.kind}_speaker"
@@ -290,7 +315,9 @@ class DualSense(Pad):
         p[13:76] = self.SNAPSHOT
         if self.mic:
             p[13 + 6] = MIC_VOLUME                      # mic volume (0x40 = max effective)
-            p[13 + 9] = 0x00                            # clear mic-mute power-save bit
+            if not self.muted:
+                p[13 + 9] = 0x00                        # clear mic-mute power-save bit
+        p[13 + 8] = 1 if self.muted else 0              # mic LED (snapshot enables LED control)
         p[76], p[77] = 0x92, 64                         # haptics sub-packet (silent)
         p[142], p[143] = 0x93, OPUS_BYTES               # speaker sub-packet (0x96 = headphone jack)
         p[144:144 + len(frame)] = frame
@@ -409,6 +436,7 @@ def main():
                            stdout=subprocess.PIPE)
     idle_after = int(IDLE_SECONDS / pad.period)
     streaming, quiet, next_poll, want_mic = False, 0, 0.0, False
+    next_mute_poll = 0.0
     block_bytes = pad.block_frames * 4
     try:
         while pad.alive:
@@ -420,6 +448,13 @@ def main():
             loud = any(block)
             if pad.has_mic:
                 now = time.monotonic()
+                if now >= next_mute_poll:               # mic button state from the touchpad daemon
+                    next_mute_poll = now + 0.25
+                    m = mic_muted(pad.pad_id)
+                    if m != pad.muted:
+                        pad.muted = m
+                        pactl("set-source-mute", pad.MIC_SOURCE, "1" if m else "0")
+                        log(f"mic {'muted' if m else 'unmuted'} (pad button)")
                 if now >= next_poll:                    # cheap: 1 pactl pair per second
                     next_poll = now + 1.0
                     want = source_in_use(pad.MIC_SOURCE)

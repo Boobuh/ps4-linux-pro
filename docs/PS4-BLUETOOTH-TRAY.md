@@ -238,3 +238,28 @@ Fix: `ps4-bt-input-conf.sh` as `ExecStartPre=-+` drop-in of `bluetooth.service` 
 `fix-bluetooth-ps4.sh`) writes `UserspaceHID=false`, `ClassicBondedOnly=false`, `IdleTimeout=0` before every
 bluetoothd start. The `+` is required: the unit has `ProtectSystem=full`, so `/etc` is read-only inside it.
 Diagnose read-only with `btmon -w file` (never `bluetoothctl` on the boot path); never print the link key.
+
+## Pad desktop buttons: D-pad, L3/R3, mic button (2026-12-22)
+
+User rules: **D-pad → arrow keys**, **L3 → left click**, **R3 → right click**, and the DualSense
+**mic button works like on the PS5**: press = mute, mic LED lit while muted; press again = unmute.
+
+| Pad | How |
+|-----|-----|
+| DualSense | `ps4-dualsense-touchpad.py` (raw hidraw, kernel 5.4 has no hid-playstation): hat = `buttons[0] & 0x0F`, L3/R3 = `buttons[1]` bits 6/7, mic = `buttons[2]` bit 2. Virtual device "DualSense Desktop Buttons". |
+| DualShock 4 | `ps4-pad-desktop-keys.py` per hid-sony evdev node (`ABS_HAT0X/Y`, `BTN_THUMBL/R`), not grabbed; started by udev (`72-ps4-dualsense.rules` → `ps4-pad-desktop-keys@eventN`). Virtual device "DualShock 4 Desktop Buttons". |
+
+Shared code: `ps4_pad_input.py` (`DesktopPad`). **While a game window has focus** (WM_CLASS `*.exe` = Wine
+/ WoW / Battle.net, `steam_app_*`, `hl2*`, RetroArch) no new key or click is injected: games read the pad
+themselves, and arrows would turn the WoW character.
+
+Mic mute: the touchpad daemon sends an output report that only sets the mic LED + the hardware mic-mute
+power-save bit (hid-playstation layout: `valid_flag1` bits 0+1, common[8] LED, common[9] bit 4), and writes
+`/run/ps4-pad-mic/<pad MAC>` (`1` = muted; kept across a reconnect, cleared at boot).
+`ps4-dualsense-audio.py` reads it every 0.25 s: its 10 ms speaker/mic reports carry the same LED state
+(else streaming would switch the LED off) and it mutes PulseAudio source "DualSense Mic", so Discord
+hears silence too. The DS4 has no mic button.
+
+Golden: installed by `fix-bluetooth-ps4.sh` (also in `bluetooth-golden/bin`), restored by boot heal
+(`ps4-ui-boot-heal.sh` manifest, HDD copies in `/ps4hdd/system/boot`), guarded by
+`scripts/check-golden-tray-bt-2026-12-22.sh`.

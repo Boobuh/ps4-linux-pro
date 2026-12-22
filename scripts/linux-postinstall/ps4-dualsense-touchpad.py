@@ -10,6 +10,11 @@ Clicks (user rule): pad pressed with the finger on the LEFT half → left click,
 click. The device therefore exposes BTN_LEFT + BTN_RIGHT and is NOT a "buttonpad", so libinput
 passes our decision through instead of applying its own click areas.
 
+Desktop buttons (user rules 2026-12-22, shared code in ps4_pad_input.py): D-pad → arrow keys,
+L3 → left click, R3 → right click (not while a game window has focus); mic button → mute toggle like
+the PS5, mic LED lit while muted (hardware mic mute bit set too; ps4-dualsense-audio.py keeps the LED
+and mutes "DualSense Mic" in PulseAudio from /run/ps4-pad-mic/<pad>).
+
 Started per pad by udev (ENV{SYSTEMD_WANTS} → ps4-dualsense-touchpad@hidrawN.service), stopped by
 systemd when the pad disconnects (read error → exit). Usage: ps4-dualsense-touchpad.py hidrawN
 Report layout: Linux drivers/hid/hid-playstation.c (struct dualsense_input_report).
@@ -17,8 +22,11 @@ Report layout: Linux drivers/hid/hid-playstation.c (struct dualsense_input_repor
 import fcntl
 import os
 import sys
+import zlib
 
 from evdev import AbsInfo, UInput, ecodes as e
+
+from ps4_pad_input import DesktopPad, hat_dirs, read_mic_muted, write_mic_muted
 
 W, H, RES = 1920, 1080, 44
 BT_FULL, USB_FULL = 0x31, 0x01
@@ -69,6 +77,33 @@ def publish_battery(mac, status_byte, last):
     return status_byte
 
 
+def mic_led_report(bluetooth, muted, seq):
+    """Output report that only touches the mic LED + mic power-save (hid-playstation layout):
+    common[1] valid_flag1 = MIC_MUTE_LED_CONTROL_ENABLE | POWER_SAVE_CONTROL_ENABLE,
+    common[8] mute_button_led, common[9] power_save_control bit4 = mic muted."""
+    common = bytearray(47)
+    common[1] = 0x01 | 0x02
+    common[8] = 1 if muted else 0
+    common[9] = 0x10 if muted else 0x00
+    if bluetooth:
+        r = bytearray(78)
+        r[0], r[1], r[2] = 0x31, (seq & 0x0F) << 4, 0x10
+        r[3:3 + len(common)] = common
+        r[74:78] = zlib.crc32(b"\xa2" + bytes(r[:74])).to_bytes(4, "little")
+    else:
+        r = bytearray(63)
+        r[0] = 0x02
+        r[1:1 + len(common)] = common
+    return bytes(r)
+
+
+def set_mic_led(fd, bluetooth, muted, seq):
+    try:
+        os.write(fd, mic_led_report(bluetooth, muted, seq))
+    except OSError as err:
+        log(f"mic LED write failed: {err}")
+
+
 def main():
     node = sys.argv[1] if len(sys.argv) > 1 else ""
     path = node if node.startswith("/dev/") else f"/dev/{node}"
@@ -100,6 +135,13 @@ def main():
     log(f"virtual touchpad up for {path}")
 
     mac = pad_mac(path)
+    bluetooth = bool(mac)
+    pad_id = mac or os.path.basename(path)
+    keys = DesktopPad("DualSense Desktop Buttons")
+    muted = read_mic_muted(pad_id)            # survives a reconnect (cleared at boot: /run)
+    led_seq = 0
+    set_mic_led(fd, bluetooth, muted, led_seq)
+    mic_was_down = False
     bat_last = None
     slots = [None, None]          # tracking id per slot (None = no finger)
     next_tid = 0
@@ -149,6 +191,17 @@ def main():
         ui.write(e.EV_KEY, e.BTN_TOUCH, 1 if n else 0)
         ui.write(e.EV_KEY, e.BTN_TOOL_FINGER, 1 if n == 1 else 0)
         ui.write(e.EV_KEY, e.BTN_TOOL_DOUBLETAP, 1 if n == 2 else 0)
+        # buttons[0] low nibble = hat; buttons[1] bit6 L3, bit7 R3; buttons[2] bit2 = mic button
+        up, down, left, right = hat_dirs(r[7] & 0x0F)
+        keys.update(up, down, left, right, l3=bool(r[8] & 0x40), r3=bool(r[8] & 0x80))
+        mic_down = bool(r[9] & 0x04)
+        if mic_down and not mic_was_down:
+            muted = not muted
+            write_mic_muted(pad_id, muted)
+            led_seq += 1
+            set_mic_led(fd, bluetooth, muted, led_seq)
+            log(f"mic {'MUTED (LED on)' if muted else 'unmuted (LED off)'}")
+        mic_was_down = mic_down
         click = bool(r[9] & 0x02)  # buttons[2] bit1 = touchpad click
         if click and pressed is None:
             pressed = e.BTN_LEFT if last_x < W // 2 else e.BTN_RIGHT
@@ -158,6 +211,7 @@ def main():
             pressed = None
         ui.syn()
     ui.close()
+    keys.close()
     if mac:
         try:
             os.remove(f"{BAT_DIR}/{mac}")

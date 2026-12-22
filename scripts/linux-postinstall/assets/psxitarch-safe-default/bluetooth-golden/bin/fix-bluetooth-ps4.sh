@@ -111,6 +111,12 @@ if [[ -f "$SCRIPT_DIR/ps4-dualsense-touchpad.py" ]]; then
 	install -m644 "$SCRIPT_DIR/ps4-dualsense-touchpad@.service" /etc/systemd/system/
 	install -m644 "$SCRIPT_DIR/72-ps4-dualsense.rules" /etc/udev/rules.d/
 fi
+# Pad desktop buttons (2026-12-22): D-pad = arrows, L3/R3 = left/right click, DualSense mic button =
+# PS5-style mute + LED. Shared module next to its users; DS4 via evdev service (udev, 72 rules).
+for f in ps4_pad_input.py ps4-pad-desktop-keys.py; do
+	[[ -f "$SCRIPT_DIR/$f" ]] && install -m755 "$SCRIPT_DIR/$f" /usr/local/sbin/
+done
+[[ -f "$SCRIPT_DIR/ps4-pad-desktop-keys@.service" ]] && install -m644 "$SCRIPT_DIR/ps4-pad-desktop-keys@.service" /etc/systemd/system/
 # Tray: one icon + battery % per connected BT device (started by ps4-tray-order-lock.sh).
 [[ -f "$SCRIPT_DIR/ps4-bt-battery-tray.py" ]] && install -m755 "$SCRIPT_DIR/ps4-bt-battery-tray.py" /usr/local/sbin/
 # DualSense speaker + mic over Bluetooth → PulseAudio (needs libopus). docs/PS4-DUALSENSE-AUDIO.md

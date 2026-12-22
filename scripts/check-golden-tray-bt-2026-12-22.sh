@@ -60,6 +60,22 @@ for f in ps4-bt-input-conf.sh fix-bluetooth-ps4.sh restore-bluetooth-golden-ps4.
   cmp -s "$P/$f" "$G/bluetooth-golden/bin/$f" || bad "bluetooth-golden/bin/$f differs from scripts/linux-postinstall/$f"
 done
 
+# Pad desktop buttons (user 2026-12-22): D-pad = arrows, L3/R3 = left/right click, DualSense mic button =
+# PS5-style mute with LED; installed by the BT installer, restored by boot heal.
+grep -q 'hat_dirs(r\[7\] & 0x0F)' "$P/ps4-dualsense-touchpad.py" || bad "DualSense D-pad → arrows missing"
+grep -q 'l3=bool(r\[8\] & 0x40), r3=bool(r\[8\] & 0x80)' "$P/ps4-dualsense-touchpad.py" || bad "DualSense L3/R3 → clicks missing"
+grep -q 'mic_down = bool(r\[9\] & 0x04)' "$P/ps4-dualsense-touchpad.py" || bad "DualSense mic button mute missing"
+grep -q 'p\[13 + 8\] = 1 if self.muted' "$P/ps4-dualsense-audio.py" || bad "audio daemon would turn the mic LED off while streaming"
+grep -q 'BTN_THUMBL' "$P/ps4-pad-desktop-keys.py" || bad "DS4 L3/R3 → clicks missing"
+grep -q 'ps4-pad-desktop-keys@%k.service' "$P/72-ps4-dualsense.rules" || bad "udev does not start the DS4 desktop-keys service"
+for f in "$P/fix-bluetooth-ps4.sh" "$G/bluetooth-golden/bin/fix-bluetooth-ps4.sh"; do
+  grep -q 'ps4_pad_input.py ps4-pad-desktop-keys.py' "$f" || bad "$f does not install the pad desktop buttons"
+done
+for x in ps4_pad_input.py ps4-pad-desktop-keys.py ps4-dualsense-touchpad.py ps4-dualsense-audio.py \
+         ps4-pad-desktop-keys@.service 72-ps4-dualsense.rules; do
+  grep -q "/$x|" "$P/ps4-ui-boot-heal.sh" || bad "boot heal does not restore $x"
+done
+
 # Spotify snap audio: it picks PipeWire whenever the socket exists, and the bare PS4 pipewire has no
 # outputs → "playing" with no sound. The launcher must hide PipeWire so it uses PulseAudio (selected output).
 grep -q '^export PIPEWIRE_REMOTE=' "$P/install-spotify-snap-ps4.sh" || bad "Spotify launcher does not hide PipeWire (silent Spotify)"
