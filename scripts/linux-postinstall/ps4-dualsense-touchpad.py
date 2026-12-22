@@ -11,7 +11,8 @@ click. The device therefore exposes BTN_LEFT + BTN_RIGHT and is NOT a "buttonpad
 passes our decision through instead of applying its own click areas.
 
 Desktop buttons (user rules 2026-12-22, shared code in ps4_pad_input.py): D-pad → arrow keys,
-L3 → left click, R3 → right click (not while a game window has focus); mic button → mute toggle like
+L3 → left click, R3 → right click, left stick → cursor, right stick → moves the focused window
+(none of it while a game window has focus); mic button → mute toggle like
 the PS5, mic LED lit while muted (hardware mic mute bit set too; ps4-dualsense-audio.py keeps the LED
 and mutes "DualSense Mic" in PulseAudio from /run/ps4-pad-mic/<pad>).
 
@@ -194,6 +195,8 @@ def main():
         # buttons[0] low nibble = hat; buttons[1] bit6 L3, bit7 R3; buttons[2] bit2 = mic button
         up, down, left, right = hat_dirs(r[7] & 0x0F)
         keys.update(up, down, left, right, l3=bool(r[8] & 0x40), r3=bool(r[8] & 0x80))
+        # sticks: x, y, rx, ry = bytes 0..3 (0..255, centre 128) → cursor / focused window
+        keys.set_sticks((r[0] - 128) / 127, (r[1] - 128) / 127, (r[2] - 128) / 127, (r[3] - 128) / 127)
         mic_down = bool(r[9] & 0x04)
         if mic_down and not mic_was_down:
             muted = not muted

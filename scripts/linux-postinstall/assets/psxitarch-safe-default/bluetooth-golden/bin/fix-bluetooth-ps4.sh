@@ -113,6 +113,8 @@ if [[ -f "$SCRIPT_DIR/ps4-dualsense-touchpad.py" ]]; then
 fi
 # Pad desktop buttons (2026-12-22): D-pad = arrows, L3/R3 = left/right click, DualSense mic button =
 # PS5-style mute + LED. Shared module next to its users; DS4 via evdev service (udev, 72 rules).
+# sticks: left = cursor, right = focused window (python-xlib); game-focus check (xdotool)
+pacman -Q python-xlib xdotool >/dev/null 2>&1 || pacman -S --noconfirm --needed python-xlib xdotool || true
 for f in ps4_pad_input.py ps4-pad-desktop-keys.py; do
 	[[ -f "$SCRIPT_DIR/$f" ]] && install -m755 "$SCRIPT_DIR/$f" /usr/local/sbin/
 done

@@ -246,10 +246,18 @@ User rules: **D-pad → arrow keys**, **L3 → left click**, **R3 → right clic
 
 | Pad | How |
 |-----|-----|
-| DualSense | `ps4-dualsense-touchpad.py` (raw hidraw, kernel 5.4 has no hid-playstation): hat = `buttons[0] & 0x0F`, L3/R3 = `buttons[1]` bits 6/7, mic = `buttons[2]` bit 2. Virtual device "DualSense Desktop Buttons". |
-| DualShock 4 | `ps4-pad-desktop-keys.py` per hid-sony evdev node (`ABS_HAT0X/Y`, `BTN_THUMBL/R`), not grabbed; started by udev (`72-ps4-dualsense.rules` → `ps4-pad-desktop-keys@eventN`). Virtual device "DualShock 4 Desktop Buttons". |
+| DualSense | `ps4-dualsense-touchpad.py` (raw hidraw, kernel 5.4 has no hid-playstation): sticks = bytes 0..3, hat = `buttons[0] & 0x0F`, L3/R3 = `buttons[1]` bits 6/7, mic = `buttons[2]` bit 2. Virtual device "DualSense Desktop Buttons". |
+| DualShock 4 | `ps4-pad-desktop-keys.py` per hid-sony evdev node (`ABS_X/Y/RX/RY`, `ABS_HAT0X/Y`, `BTN_THUMBL/R`), not grabbed; started by udev (`72-ps4-dualsense.rules` → `ps4-pad-desktop-keys@eventN`). Virtual device "DualShock 4 Desktop Buttons". |
 
-Shared code: `ps4_pad_input.py` (`DesktopPad`). **While a game window has focus** (WM_CLASS `*.exe` = Wine
+**Sticks (user 2026-12-22):** left stick → mouse cursor (dead zone 0.14, quadratic curve, 1500 px/s at
+full tilt); right stick → moves the focused window (1100 px/s). Not moved: fullscreen, **maximized**
+(nowhere to go, and a move un-maximizes it in JWM), desktop and dock windows, or anything covering the
+whole screen. JWM places the *frame* at a ConfigureRequest's x/y, so the mover reads the client's offset
+inside its frame (reparent parent) once per press — without it the window drifts ~21 px down per press.
+Proven over SSH with synthetic stick input: cursor +100/−100 px; test window moved right/down exactly, no
+drift; maximized Spotify untouched.
+
+Shared code: `ps4_pad_input.py` (`DesktopPad`, `WindowMover`). **While a game window has focus** (WM_CLASS `*.exe` = Wine
 / WoW / Battle.net, `steam_app_*`, `hl2*`, RetroArch) no new key or click is injected: games read the pad
 themselves, and arrows would turn the WoW character.
 

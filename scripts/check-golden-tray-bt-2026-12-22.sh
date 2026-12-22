@@ -67,6 +67,10 @@ grep -q 'l3=bool(r\[8\] & 0x40), r3=bool(r\[8\] & 0x80)' "$P/ps4-dualsense-touch
 grep -q 'mic_down = bool(r\[9\] & 0x04)' "$P/ps4-dualsense-touchpad.py" || bad "DualSense mic button mute missing"
 grep -q 'p\[13 + 8\] = 1 if self.muted' "$P/ps4-dualsense-audio.py" || bad "audio daemon would turn the mic LED off while streaming"
 grep -q 'BTN_THUMBL' "$P/ps4-pad-desktop-keys.py" || bad "DS4 L3/R3 → clicks missing"
+grep -q 'keys.set_sticks((r\[0\] - 128)' "$P/ps4-dualsense-touchpad.py" || bad "DualSense sticks → cursor/window missing"
+grep -q 'pad.set_sticks(' "$P/ps4-pad-desktop-keys.py" || bad "DS4 sticks → cursor/window missing"
+grep -q '_NET_WM_STATE_FULLSCREEN' "$P/ps4_pad_input.py" || bad "right stick would move fullscreen windows"
+grep -q 'parent.id != self.root.id' "$P/ps4_pad_input.py" || bad "window mover lost the JWM frame offset (windows drift down)"
 grep -q 'ps4-pad-desktop-keys@%k.service' "$P/72-ps4-dualsense.rules" || bad "udev does not start the DS4 desktop-keys service"
 for f in "$P/fix-bluetooth-ps4.sh" "$G/bluetooth-golden/bin/fix-bluetooth-ps4.sh"; do
   grep -q 'ps4_pad_input.py ps4-pad-desktop-keys.py' "$f" || bad "$f does not install the pad desktop buttons"
