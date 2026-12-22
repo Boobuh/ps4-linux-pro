@@ -239,27 +239,27 @@ Kernel has no netfilter (`ip_tables` missing), so UDP 443 cannot be blocked syst
 Spotify with Chromium's `--disable-quic` (no UDP sockets afterwards). Result: still stalled (TCP only).
 Downgrade to Flatpak 1.2.89: same stall. **Resolution:** snap `--devmode` (top of page).
 
-## No sound from the snap (fixed 2026-12-22)
+## No sound from the snap (fixed 2026-12-22, verified by ear)
 
-Symptom: Spotify shows the track playing, but nothing on the TV or the DualSense/DualShock speaker;
-`pactl list sink-inputs` has no Spotify stream and Spotify is not even a PulseAudio client.
+Symptom: Spotify shows the track playing and the position advances, but nothing on the TV or the
+DualSense/DualShock speaker; `pactl list sink-inputs` has no Spotify stream.
 
-Cause: Spotify plays through **ALSA** (`libasound`), not libpulse. Inside the snap (base core24):
-1. libasound looks for `/usr/share/alsa/alsa.conf` — missing in core24 (it lives in the GNOME platform
-   content snap), so `default` is unknown;
-2. the host `/etc/alsa/conf.d/*` are symlinks to host-only files → libasound drops its whole config;
-3. the snap ships **no ALSA plugins**, and the Arch host `pulse` plugin needs Arch's private
-   `libpulsecommon-15.0` (snap has PulseAudio 16.1).
+**Root cause: PipeWire.** `spotify --show-console` logs `Using Pipewire` whenever
+`$XDG_RUNTIME_DIR/pipewire-0` exists. Arch socket-activates a bare `pipewire` (`pipewire.socket`,
+no wireplumber/media-session → no sinks), so Spotify renders audio into nothing. PulseAudio is the
+real sound server here (HDMI sink + DualSense/DualShock null sinks).
 
-Fix (`install-spotify-snap-ps4.sh` step 2b + launcher):
-- Ubuntu 24.04 `libasound2-plugins` 1.2.7.1-1ubuntu5 (SHA-256 checked against the Ubuntu index) → pulse
-  plugins in `~/snap/spotify/common/alsa-lib/`;
-- private `~/snap/spotify/common/alsa/alsa.conf` = the snap's GNOME platform `alsa.conf` with host
-  `/etc/alsa/conf.d` swapped for `~/snap/spotify/common/alsa/conf.d` (only `99-ps4-pulse.conf`), regenerated
-  by the launcher every start; launcher exports `ALSA_CONFIG_PATH`, `ALSA_CONFIG_DIR`, `ALSA_PLUGIN_DIR`.
-- ALSA `default` = PulseAudio, so Spotify follows the **selected output** (TV, DualSense, DualShock 4).
+Fix (launcher, `install-spotify-snap-ps4.sh`): `export PIPEWIRE_REMOTE=ps4-no-pipewire-use-pulse` before
+`exec spotify`. Spotify then logs `Using PulseAudio` (libpulse 16.1 from the gnome-46-2404 platform snap)
+and its stream lands on the default sink, i.e. the **selected output** (TV, DualSense, DualShock 4).
+The snap's own menu entry (`spotify_spotify.desktop`) is hidden per user, since it bypasses the launcher.
+Guarded by `scripts/check-golden-tray-bt-2026-12-22.sh`; launcher golden copy is
+`/ps4hdd/system/boot/spotify-launcher` (boot heal manifest).
 
-Verified: a libasound test inside the snap shows up as PulseAudio stream "ALSA plug-in" on the default sink.
+**Wrong theory (do not repeat):** a private ALSA config plus Ubuntu noble `libasound2-plugins` pulse
+plugins (`ALSA_CONFIG_PATH`/`ALSA_PLUGIN_DIR`). Spotify never opened ALSA, so it changed nothing;
+removed. Debug tip: `--show-console` prints the chosen driver; `strace` of openat/connect is quiet
+because playback goes to PipeWire's socket.
 
 Also seen the same day: PulseAudio had `dualsense_speaker` saved as default sink (left by a speaker test),
 so it became default each time the pad connected. Reset with `pactl set-default-sink <hdmi sink>`; the

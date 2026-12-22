@@ -60,9 +60,9 @@ for f in ps4-bt-input-conf.sh fix-bluetooth-ps4.sh restore-bluetooth-golden-ps4.
   cmp -s "$P/$f" "$G/bluetooth-golden/bin/$f" || bad "bluetooth-golden/bin/$f differs from scripts/linux-postinstall/$f"
 done
 
-# Spotify snap audio: ALSA → PulseAudio (else "playing" with no sound on TV or pads)
-grep -q 'export ALSA_CONFIG_PATH=' "$P/install-spotify-snap-ps4.sh" || bad "Spotify launcher lacks the snap ALSA config (silent Spotify)"
-grep -q 'ALSA_DEB_SHA=' "$P/install-spotify-snap-ps4.sh" || bad "Spotify installer does not fetch+verify the noble pulse ALSA plugins"
+# Spotify snap audio: it picks PipeWire whenever the socket exists, and the bare PS4 pipewire has no
+# outputs → "playing" with no sound. The launcher must hide PipeWire so it uses PulseAudio (selected output).
+grep -q '^export PIPEWIRE_REMOTE=' "$P/install-spotify-snap-ps4.sh" || bad "Spotify launcher does not hide PipeWire (silent Spotify)"
 
 # boot heal restores the new critical files
 for f in "$P/ps4-ui-boot-heal.sh" "$G/bin/ps4-ui-boot-heal.sh"; do
