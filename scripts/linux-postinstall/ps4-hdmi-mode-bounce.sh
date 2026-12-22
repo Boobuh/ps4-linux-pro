@@ -22,18 +22,24 @@ XRANDR_SET=(timeout 12 xrandr)
 
 mkdir -p /var/lib/ps4-linux-pro /tmp
 # Prefer durable state dir; fall back to /tmp (chmod so user+root both work)
+# Root and the desktop user both run this (wake-bounce runs it as the user). A lock/ts file owned by the
+# other one must never stop the bounce (2026-12-22: root-owned lock made every user bounce exit silently).
 STATE_DIR=/var/lib/ps4-linux-pro
-if [[ ! -w "$STATE_DIR" ]]; then
-  STATE_DIR=/tmp
+if [[ ! -w "$STATE_DIR" ]] || { [[ -e "$STATE_DIR/ps4-hdmi-mode-bounce.lock" ]] && [[ ! -w "$STATE_DIR/ps4-hdmi-mode-bounce.lock" ]]; }; then
+  STATE_DIR=/tmp/ps4-hdmi-bounce-$(id -u)
+  mkdir -p "$STATE_DIR"
 fi
 LOCK=$STATE_DIR/ps4-hdmi-mode-bounce.lock
 TS=$STATE_DIR/ps4-hdmi-mode-bounce.ts
+touch "$LOCK" "$TS" 2>/dev/null && chmod 666 "$LOCK" "$TS" 2>/dev/null
 LOG=/tmp/ps4-hdmi-mode-bounce.log
 touch "$LOG" 2>/dev/null || true
 chmod a+rw "$LOG" 2>/dev/null || true
 
-exec 9>"$LOCK"
-flock -n 9 || { echo "bounce busy"; exit 0; }
+if ! exec 9>"$LOCK"; then
+  exec 9>"/tmp/ps4-hdmi-mode-bounce-$(id -u).lock"
+fi
+flock -n 9 || { echo "bounce busy" | tee -a "$LOG"; exit 0; }
 
 log() { echo "$(date '+%H:%M:%S') $*" | tee -a "$LOG" | logger -t ps4-hdmi-bounce; }
 

@@ -736,9 +736,9 @@
     "semantic_hash": "81a650ac0585b7cbff7c3e13ae777fdf"
   },
   "scripts/linux-postinstall/display-stay-on-ps4.sh": {
-    "mtime": 1797597707.0443604,
-    "seen": 1797597865.577955,
-    "ast_hash": "74dcc76cb9eb87b1c35103ca22f925c6",
+    "mtime": 1797958015.9439986,
+    "seen": 1797960493.028745,
+    "ast_hash": "073da81920f9e41b6d148d513e6dd8ca",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/enable-arch-software-store-ps4.sh": {
@@ -1204,9 +1204,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-hdmi-mode-bounce.sh": {
-    "mtime": 1797554940.9141133,
-    "seen": 1797555798.454955,
-    "ast_hash": "c3221400acd5d613fcaaf84e771beb82",
+    "mtime": 1797959335.325059,
+    "seen": 1797960493.028864,
+    "ast_hash": "d5d56c2293c8895d2e478afb57c03f61",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-hdmi-screenshot.sh": {
@@ -1918,9 +1918,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-AGENT-NEVER-BREAK.md": {
-    "mtime": 1797795473.3221126,
-    "seen": 1797795476.8952708,
-    "ast_hash": "6bd2050f7c2a1c870b7fa8afb7bfa24b",
+    "mtime": 1797960483.1356847,
+    "seen": 1797960493.029024,
+    "ast_hash": "46d5dbaaa6793d7096b600735a6e02d7",
     "semantic_hash": ""
   },
   "docs/PS4-ANDROID-TV.md": {
@@ -1960,9 +1960,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-STATE.md": {
-    "mtime": 1797945887.3845246,
-    "seen": 1797945891.4270809,
-    "ast_hash": "bf48c651dd6c6a10be70ed03c08a210a",
+    "mtime": 1797960483.1368608,
+    "seen": 1797960493.029034,
+    "ast_hash": "1372e8cef165f838da3f0ae110ddc3b1",
     "semantic_hash": ""
   },
   "docs/PS4-HOMEBREW-LOADER-PATTERNS.md": {
@@ -2512,9 +2512,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-HDMI-CEC.md": {
-    "mtime": 1797601089.3127105,
-    "seen": 1797639917.500892,
-    "ast_hash": "44401026f048e1c5b9cdba112ae14ca6",
+    "mtime": 1797960483.136412,
+    "seen": 1797960493.0290408,
+    "ast_hash": "0f7c56a4efa31186423da02b07355ba7",
     "semantic_hash": ""
   },
   "scripts/build-neocine-mts-cec-inner.sh": {
@@ -3499,6 +3499,18 @@
     "mtime": 1797945887.3912387,
     "seen": 1797945891.427083,
     "ast_hash": "b0e62f9c6bec2791ab0bd2bb32cf85f6",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/ps4-hdmi-wake-bounce.py": {
+    "mtime": 1797958015.9430845,
+    "seen": 1797960493.0288682,
+    "ast_hash": "1e74304f135cc7f71ac693b3e0c6b285",
+    "semantic_hash": ""
+  },
+  "docs/PS4-HDMI-INPUT-SWITCH.md": {
+    "mtime": 1797960483.0928693,
+    "seen": 1797960493.029042,
+    "ast_hash": "fc2ce4c5ea978dda2cd83405895de8c9",
     "semantic_hash": ""
   }
 }

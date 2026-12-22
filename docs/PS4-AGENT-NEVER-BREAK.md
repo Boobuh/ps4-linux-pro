@@ -15,6 +15,7 @@
 |-------|-----|
 | `acpi=off` / `pci=noacpi` | No-signal on neocine |
 | `pci=biosirq` | Useless; not the fix |
+| Looped userspace CQ reads via `/dev/icc` (IRQ page `0x10f0–ff`, CEC `0x806x`, ~120 regs / 2 s) | Hung the PS4 in ~15 s, no kernel error (2026-12-22) — `docs/PS4-HDMI-INPUT-SWITCH.md` |
 | `drm.edid_firmware=…` on cmdline | Forced EDID blanked HDMI (picture worked when load failed) |
 | Early HDMI console / `loglevel=6` during **animation** mode | Steals HDMI from boot video; anim stays quiet+defer. **logs** mode intentionally shows console from t=0 |
 | FTP dual-slot stomping logs bootargs with `quiet`/`fbcon=defer` | Cuts off early HDMI log; sync `canonicalLogs` must match `BootDisplayMode.cpp` (2026-12-17) |

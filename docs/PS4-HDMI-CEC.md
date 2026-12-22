@@ -38,7 +38,7 @@ f0f’s FPGA emulator labeled banks `0x10` (IRQ) and `0x80` (“cec buffers”).
 - Userspace CQ via **`/dev/icc`** (chrdev major **73** / `'I'`; `mknod` — no udev node) works: `0x7008` HPD, `0x7005` TSYSCTRL=`0x80`.
 - **IRQ page `0x10`** matches f0f: `0x10fa=0x0f`, `0x10fc=0x50`, `0x10ff=0xd0`; `0x10f7` idle `0` (no `HDMI_INTRID_CECRX`).
 - **CQ page `0x80` ≠ SMBus `@0x3d` flat map** (SMBus `0x50=0xed` vs CQ `0x8050=0x00`). Do **not** retarget `ps4_cec` TX to CQ `0x80xx` from that alone.
-- **NEVER-AGAIN:** full CQ page-scans (256×N reads) pile ICC waiters into **D-state**. Keep RO probes to anchors + `0x10f0–0x10ff` + a small `0x80` window.
+- **NEVER-AGAIN:** full CQ page-scans (256×N reads) pile ICC waiters into **D-state**. Keep RO probes to anchors + `0x10f0–0x10ff` + a small `0x80` window — **one shot only**: looping those reads every 2 s hung the PS4 (2026-12-22, `PS4-HDMI-INPUT-SWITCH.md`).
 
 EMC blobs in `tmp/ps4-ic-fw` are encrypted — no plaintext `hdmiw`/TX map offline.
 

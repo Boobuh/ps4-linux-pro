@@ -58,6 +58,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Never `jwm -restart` from enable-align | That exited jwm with no respawn → Start+tray gone; enable script is USR1-only; Lightshot gate rule added (2026-12-16) |
 | HDMI DPMS stay-on (safe) | `ps4-display-stay-on.service` — keeps DPMS off; never `xrandr --off` (2026-12-16) |
 | HDMI Bravia soft-first heal | `ps4-hdmi-bravia-heal.service` — soft unblank on Monitor Off/Bad; then **720p↔1080p mode bounce** (not HPD); old 10Hz guard stays masked (2026-12-18) |
+| HDMI TV input switch (PS5→PS4) | Linux sees no event; `ps4-hdmi-wake-bounce.service` bounces on first input after 120 s idle, PS button held 1 s, or Space+Enter — verified 2026-12-22. TMONREG bit 2 = candidate auto-detect. [`PS4-HDMI-INPUT-SWITCH.md`](PS4-HDMI-INPUT-SWITCH.md) |
 | HDMI no-signal agent recovery | `ps4-hdmi-mode-bounce.sh` only — **never** ask user to unplug cable (`ps4-hdmi-never-ask-unplug.mdc`, 2026-12-18) |
 | Boot display: two products | `BootDisplayMode` + `ps4-boot-display.sh` — **HdmiLogs** vs **Animation** isolated (cmdline/UI/init); anim tuning stays in splash only (2026-12-16) |
 | Anim smoothness | GIF = Mac source only; boot paints **fbraw**. Animator is a **bg worker** (high ionice/nice); preload is **async** so spinner never stalls on “waiting for disk…”. Never paint from `/ps4hdd` mid-spin (2026-12-17) |

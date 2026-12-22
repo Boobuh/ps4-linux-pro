@@ -1,0 +1,17 @@
+[Unit]
+Description=PS4 HDMI wake bounce (retrain link when user returns after a TV input switch)
+After=graphical.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+Environment=PS4_WAKE_USER=psxita
+Environment=DISPLAY=:0
+Environment=PS4_WAKE_IDLE=120
+ExecStart=/usr/bin/python3 /usr/local/sbin/ps4-hdmi-wake-bounce.py
+Restart=always
+RestartSec=3
+Nice=5
+
+[Install]
+WantedBy=graphical.target

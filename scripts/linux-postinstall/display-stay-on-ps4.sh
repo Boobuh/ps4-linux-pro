@@ -568,31 +568,20 @@ for jwm in "$HOME_DIR"/.jwmrc "$HOME_DIR"/.jwmrc-*; do
 done
 chown "$USER_NAME:$USER_NAME" "$HOME_DIR"/.jwmrc* 2>/dev/null || true
 
-# Space+Enter chord → one 720p/1080p bounce. JWM cannot bind two non-modifiers
-# (Ctrl+Space is already the layout toggle). Listener does not grab keys.
+# HDMI wake bounce: the TV input switch (PS5 → PS4) is invisible to Linux (no HPD, link stays Good), but
+# the TV shows "signal not supported" until a 720p→1080p retrain. ps4-hdmi-wake-bounce.py retrains on the
+# first input after PS4_WAKE_IDLE s idle, on PS button held 1 s, and on Space+Enter. Reads evdev, no grab.
+# Replaces the older xinput Space+Enter listener.
 SRC="$(cd "$(dirname "$0")" && pwd)"
-if [[ -f "$SRC/ps4-hdmi-mode-bounce.sh" && -f "$SRC/ps4-hdmi-space-enter.sh" ]]; then
+if [[ -f "$SRC/ps4-hdmi-mode-bounce.sh" && -f "$SRC/ps4-hdmi-wake-bounce.py" ]]; then
   install -m755 "$SRC/ps4-hdmi-mode-bounce.sh" /usr/local/sbin/ps4-hdmi-mode-bounce.sh
-  install -m755 "$SRC/ps4-hdmi-space-enter.sh" /usr/local/sbin/ps4-hdmi-space-enter.sh
-  cat >/etc/systemd/system/ps4-hdmi-space-enter.service <<EOF
-[Unit]
-Description=PS4 HDMI recover on Space+Enter (passive, no key grab)
-After=ps4-desktop.service graphical.target
-
-[Service]
-Type=simple
-User=$USER_NAME
-Environment=DISPLAY=:0
-Environment=XAUTHORITY=$HOME_DIR/.Xauthority
-ExecStart=/usr/local/sbin/ps4-hdmi-space-enter.sh
-Restart=always
-RestartSec=2
-
-[Install]
-WantedBy=graphical.target
-EOF
+  install -m755 "$SRC/ps4-hdmi-wake-bounce.py" /usr/local/sbin/ps4-hdmi-wake-bounce.py
+  install -m644 "$SRC/ps4-hdmi-wake-bounce.service" /etc/systemd/system/ps4-hdmi-wake-bounce.service
+  sed -i "s/^Environment=PS4_WAKE_USER=.*/Environment=PS4_WAKE_USER=$USER_NAME/" /etc/systemd/system/ps4-hdmi-wake-bounce.service
+  systemctl disable --now ps4-hdmi-space-enter.service 2>/dev/null || true
+  rm -f /etc/systemd/system/ps4-hdmi-space-enter.service
   systemctl daemon-reload
-  systemctl enable --now ps4-hdmi-space-enter.service 2>/dev/null || true
+  systemctl enable --now ps4-hdmi-wake-bounce.service 2>/dev/null || true
 fi
 
 # Persist installer + helpers on HDD for next Boot
