@@ -12,7 +12,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `16e0dd11`
+- Built from commit: `a50adef4`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1865,7 +1865,7 @@ Cohesion: 0.25
 Nodes (8): KernelSbMask, kKernelSbAeolia, kKernelSbAeoliaBelize, kKernelSbAll, kKernelSbBaikal, kKernelSbBelize, kKernelSbLivermore, kKernelSbNone
 
 ## Knowledge Gaps
-- **1171 isolated node(s):** `PATH`, `SEEN`, `PATH`, `PATH`, `CHECK_INIT_TMP` (+1166 more)
+- **1171 isolated node(s):** `SEEN`, `PATH`, `PATH`, `CHECK_INIT_TMP`, `PATH` (+1166 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2080 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **177 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -1873,15 +1873,15 @@ Nodes (8): KernelSbMask, kKernelSbAeolia, kKernelSbAeoliaBelize, kKernelSbAll, k
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `String` connect `String` to `JUnitReporter`, `LinuxLoaderView.cpp`, `GuestPlainLoader.c`, `LinuxInstallDetect.cpp`, `AssertData`, `TestCase`, `LinuxBootConfigLite.cpp`, `Utility`, `Language`, `SubcaseSignature`, `doctest.h`, `HttpsDownload.cpp`, `FailSafe.c`, `Graphics.cpp`, `XmlWriter`, `PlatformInfo`, `JUnitTestCaseData`, `KernelDownload.cpp`, `AppFileLog`, `arch_grow_test.cpp`, `InitramfsSelect.cpp`, `ContextOptions`, `Ps4NetworkInherit.cpp`, `Ps4Log`, `.c_str`, `registerExceptionTranslatorImpl`?**
-  _High betweenness centrality (0.169) - this node is a cross-community bridge._
+  _High betweenness centrality (0.178) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `Controller` (e.g. with `CreditView::Update()` and `LinuxLoaderView::LeaveSubScreen()`) actually correct?**
   _`Controller` has 6 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `PATH`, `SEEN`, `PATH` to the rest of the system?**
+- **What connects `SEEN`, `PATH`, `PATH` to the rest of the system?**
   _1171 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Application` be split into smaller, more focused modules?**
   _Cohesion score 0.07126436781609195 - nodes in this community are weakly interconnected._
 - **Why does `Foundation` connect `Foundation` to `RemoteCheck`, `LinuxInstallState`, `ps4-linux-sync.swift`, `.isKexecLoaderBin`, `ps4-linux-cursor-chats-migrate.swift`, `.validateBundledAssets`, `LinuxMainMenuAction`, `GrowState`, `.runIntegration`, `.runE2E`, `ConsoleLaunchE2E`, `ps4-linux-legacy-titles.swift`, `Ps4Log`, `ps4-linux-launcher-build.swift`, `ps4-linux-console-cycle.swift`, `ps4-linux-remote.swift`, `SyncArchPreserveDecision`?**
-  _High betweenness centrality (0.085) - this node is a cross-community bridge._
+  _High betweenness centrality (0.103) - this node is a cross-community bridge._
 - **Are the 20 inferred relationships involving `Graphics` (e.g. with `CreditView::Render()` and `chipWidth()`) actually correct?**
   _`Graphics` has 20 INFERRED edges - model-reasoned connections that need verification._
 - **Should `ps4_gbe.c` be split into smaller, more focused modules?**
