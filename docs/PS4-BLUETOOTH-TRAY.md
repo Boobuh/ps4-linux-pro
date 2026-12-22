@@ -310,7 +310,10 @@ Fix:
   audio daemon has `SupplementaryGroups=ps4pad`), twin `root:input 0660`; our services skip the twin.
 - Muted → no mic stream at all (`pad.mic = want_mic and not pad.muted`).
 - Pad connect → `dualsense_mic` becomes the default input.
-- Wine keeps an already-open old raw node: turn the pad off/on (or restart WoW) once after installing.
+- Wine keeps an already-open old raw node: once after installing, the pad must really disconnect (hold PS
+  ~10 s, restart WoW, or unbind/rebind its hid-generic device). Proven 2026-12-22: after the rebind Wine read
+  only the twin; WoW kept polling the dead node for a while (EIO) and then picked up the twin by itself —
+  unmuted mic in WoW: no jumping/pings, controls work (user).
 
 NEVER-AGAIN: Bluetooth pads live under **`/devices/virtual/bluetooth/…`** on this kernel. Match the uhid
 twin with `DEVPATH=="/devices/virtual/misc/uhid/*"` only — `DEVPATH!="/devices/virtual/*"` excluded the
