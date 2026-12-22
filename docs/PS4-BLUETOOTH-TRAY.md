@@ -119,3 +119,56 @@ pgrep -a blueman-applet            # should be running (DBus backend)
 pgrep -a blueman-tray              # must be empty
 # tray: only one BT icon, beside the clock — click opens Devices
 ```
+## Bluetooth dies hours after boot → self-heal (2026-12-22, proven on HW)
+
+**Symptom:** tray Bluetooth "won't turn on"; `bluetoothctl show` → *No default controller available*;
+`btmgmt info` → *Index list with 0 items* while `/sys/class/bluetooth/hci0` still exists.
+
+**Root cause (same in the last 3 boots):** boot is fine (BT + Wi-Fi up at ~13 s). Hours later the shared
+Marvell 88W8897 Wi-Fi firmware hangs in **power-save** (`mwifiex … Timeout cmd id = 0xa4`, `ps_mode=1`,
+`FW is in bad state`) → driver resets the whole SDIO card → `mlan0` disappears and Bluetooth re-probe fails
+(`Bluetooth: module_cfg_cmd(f1) failed`).
+
+**Prevent:** Wi-Fi power-save off — `/etc/NetworkManager/conf.d/ps4-wifi-powersave-off.conf`
+(`wifi.powersave = 2`, next NM start) + `802-11-wireless.powersave 2` on **inactive** profiles only
+(never modify an active profile / restart NM — `ps4-never-freeze-linux.mdc`).
+
+**Self-heal (event-driven, no daemon):** `/etc/udev/rules.d/99-ps4-bt-heal.rules` → on every `btmrvl_sdio`
+bind / `hci` add (boot coldplug + every card reset) → `systemctl --no-block start ps4-bt-heal.service` →
+`ps4-bt-heal.sh` rebinds **only SDIO fn2** (`mmc0:0001:2`, Wi-Fi fn1 untouched) up to 3×, then
+`bluetoothctl power on`. `--no-block` keeps it off the boot path (NEVER-BREAK: no blocking bluetoothctl).
+Gotcha: `btmgmt` prints nothing with stdin closed (systemd) → the check pipes `sleep 3 |` into it.
+
+Proof 03:27–03:29: fn2 unbound (0 controllers) → heal: "controller back after 1 rebind(s)", Powered: yes;
+raw unbind+bind → udev started the heal by itself → OK, unit back to inactive.
+Install: `sudo bash scripts/linux-postinstall/fix-bluetooth-ps4.sh psxita`. Log: `journalctl -u ps4-bt-heal`.
+
+## Wi-Fi self-heal (same card, 2026-12-22)
+
+`99-ps4-wifi-heal.rules` (netdev `mlan*` removed / `mwifiex_sdio` bind) → `ps4-wifi-heal.service` →
+`ps4-wifi-heal.sh`. **Fail-safe:** acts only when the card has **no** Wi-Fi netdev (cannot drop a live
+path), never touches eth0 / NetworkManager / active profiles; kill switch `/etc/ps4-wifi-heal.disable`.
+Wi-Fi and BT heals share `/run/ps4-sdio-heal.lock` (a udev run once overlapped a manual run).
+
+**Proven: a driver rebind does NOT fix a hung FW** — probe logs `WLAN FW already running! Skip FW dnld`,
+then `Timeout cmd id = 0xa9` → `_mwifiex_fw_dpc: unregister device` (3/3 tries). Needs a card power-cycle:
+step 2 re-initialises SD host `0000:00:14.3` (`sdhci-pci`, carries only `mmc0`; Ethernet `14.1` / USB
+`14.7` are separate functions). **Opt-in, not yet proven on this kernel:**
+`touch /etc/ps4-wifi-heal.allow-host-reset`. Without it the heal stops after one rebind; a reboot clears it.
+
+## Every paired device: trust + auto-reconnect (2026-12-22, proven)
+
+After the 21:31 card reset the DualSense never came back: it was **not Trusted** → bluetoothd
+`Refusing connection from 14:3A:9A:FA:47:CA: unknown device`. And `ps4-bt-autoreconnect.service` did not
+exist on the console at all; the installers' unit had `RemainAfterExit=yes` (later starts ignored) and
+`WantedBy=multi-user.target` (bluetoothctl on the boot path).
+
+Now `ps4-bt-autoreconnect.sh` trusts + connects **every paired device** (Sony pads keep the HID-bond check),
+and the unit is **trigger-only**: `99-ps4-bt-heal.rules` (any device link up → newly paired devices get
+Trusted) and `ps4-bt-heal.sh` (controller back after boot / card reset). Proof 03:5x: chain
+heal → autoreconnect → "already connected" DualSense; DualShock 4 trusted, asleep (PS button reconnects).
+
+**DualSense in WoW/Wine:** kernel 5.4 has no `hid-playstation` → DualSense binds to `hid-generic`; Wine needs
+`/dev/hidraw*`, which stayed root 0600 because the JWM session has **no logind seat** (uaccess never
+applies). `71-ps4-playstation-hidraw.rules` → group `input` 0660 for 054C:05C4/09CC/0CE6/0DF2.
+Proof: WoW chat "GamePad 1 connected: DualSense Wireless Controller" (listed twice: hidraw + evdev).

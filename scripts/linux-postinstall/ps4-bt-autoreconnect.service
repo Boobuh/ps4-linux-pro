@@ -1,0 +1,15 @@
+[Unit]
+# Trigger-only (2026-12-22): started by 99-ps4-bt-heal.rules (device link up) and ps4-bt-heal.sh
+# (controller back after boot/card reset). No RemainAfterExit (later starts would be ignored) and no
+# WantedBy (bluetoothctl must never block the boot/desktop path — PS4-AGENT-NEVER-BREAK).
+Description=PS4 Bluetooth: trust + reconnect every paired device
+After=bluetooth.service
+Wants=bluetooth.service
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 3
+ExecStart=/usr/local/sbin/ps4-bt-autoreconnect.sh
+TimeoutStartSec=3min

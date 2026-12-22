@@ -1,0 +1,12 @@
+# Started only by udev (99-ps4-wifi-heal.rules) with --no-block: never on the boot path.
+# Fail-safe: ps4-wifi-heal.sh acts only when NO Wi-Fi netdev exists (cannot drop a live path).
+# Kill switch: touch /etc/ps4-wifi-heal.disable
+[Unit]
+Description=PS4 Wi-Fi self-heal (rebind mwifiex_sdio after a Marvell firmware hang)
+StartLimitIntervalSec=900
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ps4-wifi-heal.sh
+TimeoutStartSec=5min

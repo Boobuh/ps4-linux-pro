@@ -27,6 +27,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Ignore Consumer Control / System Control as extra pointers | `MatchProduct` `Option Ignore` in `40-ps4-hid-combo.conf` |
 | Seat0 for X | Recovery `getty@tty2`/`tty3` **stopped + disabled** before desktop |
 | Bluetooth daemon + white tray button | `bluetooth.service` + `ps4-blueman-backend.sh` + tray LMB `ps4-bluetooth-tray-menu.py --quick`; **golden:** `restore-bluetooth-golden-ps4.sh` (2026-12-20 adapter On + DualShock 4 Alias) |
+| Bluetooth self-heal + Wi-Fi power-save off (2026-12-22) | SSH: Wi-Fi FW hang in power-save resets the Marvell SDIO card hours after boot → BT `module_cfg_cmd(f1) failed`. udev `99-ps4-bt-heal.rules` → `ps4-bt-heal.service` rebinds only fn2; tested: broken → healed, Powered yes. [`PS4-BLUETOOTH-TRAY.md`](PS4-BLUETOOTH-TRAY.md) |
 | **Spotify Flatpak opens** | 2026-12-20 Lightshot: login+QR after direct `flatpak run`. Silent no-op was `ps4-run-heavy` + `OOMScoreAdjust=800`. Cold ~21 s; keep running for instant reopen. `docs/PS4-SPOTIFY.md` |
 | GoldHEN FTP on Orbis only | `10.0.1.7:2121` (IP can move); push/read `/data/linux/boot/` **while on GoldHEN** — **FTP is unavailable during Arch boot/desktop** (2026-12-19) |
 | Arch SSH on Linux only | Wi‑Fi `psxita@10.0.1.11` and/or LAN `psxita@10.0.1.7` (`eth0`) after NM is up — **no SSH on Orbis**; use FTP there instead (2026-12-19) |
@@ -81,6 +82,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Wine runners on disk | `~/Games/runners/wine-11.23-staging-amd64` + Wine-GE tree present (install path for Windows apps) |
 | **Battle.net launcher under Wine** | 2026-12-17 Lightshot: full UI (WoW Forever / Play / friends). Needs `wine explorer /desktop=BattleNet,…`, `ps4-run-heavy` **nice/ionice fallback** (user systemd scope fails), soft-GL (`GALLIUM_DRIVER=llvmpipe`). Cold start can look blank ~30–60s while CEF GPU process AVs then falls back |
 | **WoW Forever login + render (2026-12-21)** | TV screenshot: logged in → "Choose Your Experience Preset", 29.9 FPS on RADV/DXVK sidecar. Login **only** via Battle.net **Play** with BN started by Desktop **WoW Forever** (GPU env + per-exe `AppDefaults` DLL overrides); in-game password → `BLZ51914400`, direct `-launcherlogin` → `WOW51900308`. BN setting *Exit Battle.net completely* frees RAM. [`WOW-FOREVER-PS4-OPT.md`](WOW-FOREVER-PS4-OPT.md) |
+| **WoW Forever update-proof fixes (2026-12-21)** | SSH: `wow-forever-fixup.path` (system unit, inotify on `.build.info`/`Wow.exe`/`d3d11.dll`/`dxgi.dll`) restored a deliberately broken DXVK dll, then went idle. Build 1.60.1.71542 runs 30 FPS on ACO; `PS4_WOW_LLVM=1` crashes it at device create. [`WOW-FOREVER-PS4-OPT.md`](WOW-FOREVER-PS4-OPT.md) |
 
 ---
 

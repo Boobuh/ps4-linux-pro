@@ -75,6 +75,36 @@ install -d /usr/share/applications
 cp -a "$HOME_DIR/.local/share/applications/blueman-manager.desktop" \
   /usr/share/applications/ps4-bluetooth-devices.desktop
 
+# --- Boot/runtime resilience (2026-12-22): Wi-Fi FW hang in power-save resets the shared Marvell
+# SDIO card and leaves Bluetooth dead. Prevent (power-save off) + event-driven self-heal (udev). ---
+# Wi-Fi heal lives here too: Wi-Fi fn1 and Bluetooth fn2 share one card (one reset breaks both).
+for n in bt wifi; do
+  [[ -f "$SCRIPT_DIR/ps4-$n-heal.sh" ]] && install -m755 "$SCRIPT_DIR/ps4-$n-heal.sh" /usr/local/sbin/
+  [[ -f "$SCRIPT_DIR/ps4-$n-heal.service" ]] && install -m644 "$SCRIPT_DIR/ps4-$n-heal.service" /etc/systemd/system/
+  [[ -f "$SCRIPT_DIR/99-ps4-$n-heal.rules" ]] && install -m644 "$SCRIPT_DIR/99-ps4-$n-heal.rules" /etc/udev/rules.d/
+done
+# Controllers usable by the desktop user (no logind seat → uaccess never applies). 2026-12-22.
+[[ -f "$SCRIPT_DIR/ps4-bt-autoreconnect.sh" ]] && install -m755 "$SCRIPT_DIR/ps4-bt-autoreconnect.sh" /usr/local/sbin/
+[[ -f "$SCRIPT_DIR/ps4-bt-autoreconnect.service" ]] && install -m644 "$SCRIPT_DIR/ps4-bt-autoreconnect.service" /etc/systemd/system/
+rm -f /etc/systemd/system/multi-user.target.wants/ps4-bt-autoreconnect.service
+[[ -f "$SCRIPT_DIR/71-ps4-playstation-hidraw.rules" ]] && install -m644 "$SCRIPT_DIR/71-ps4-playstation-hidraw.rules" /etc/udev/rules.d/
+# Pads must be Trusted or BlueZ refuses their reconnect ("Refusing connection … unknown device").
+bluetoothctl devices 2>/dev/null | grep -iE "Wireless Controller|DualSense|DualShock" | awk '{print $2}' |
+  while read -r mac; do timeout 10 bluetoothctl trust "$mac" >/dev/null 2>&1 || true; done
+if [[ -d /etc/NetworkManager/conf.d && -f "$SCRIPT_DIR/ps4-wifi-powersave-off.conf" ]]; then
+  install -m644 "$SCRIPT_DIR/ps4-wifi-powersave-off.conf" /etc/NetworkManager/conf.d/  # next NM start
+fi
+# Inactive Wi-Fi profiles only (never modify an active profile — ps4-never-freeze-linux.mdc).
+if command -v nmcli >/dev/null; then
+  active=$(nmcli -t -f NAME con show --active 2>/dev/null)
+  nmcli -t -f NAME,TYPE con show 2>/dev/null | awk -F: '$2=="802-11-wireless"{print $1}' |
+    while IFS= read -r c; do
+      grep -qxF "$c" <<<"$active" || nmcli con modify "$c" 802-11-wireless.powersave 2 2>/dev/null || true
+    done
+fi
+systemctl daemon-reload 2>/dev/null || true
+udevadm control --reload 2>/dev/null || true
+
 # --- Policy: applet DBus yes; blueman-tray Dock icon no; white TrayButton yes ---
 # docs/PS4-BLUETOOTH-TRAY.md
 pkill -9 -u "$U" -f 'blueman-tray|blueman-manager' 2>/dev/null || true

@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# After bluetoothd is up: power adapter, trust Sony pads, try connect.
+# After bluetoothd is up: power adapter, trust EVERY paired device, try connect.
+# 2026-12-22: was Sony-pads-only + boot-only; after a Marvell card reset the untrusted DualSense was
+# refused ("Refusing connection … unknown device"). Now also event-driven: ps4-bt-heal.sh (controller
+# back) and 99-ps4-bt-heal.rules (any device link up → newly paired devices get trusted).
 # DualShock/DualSense must already have a *good* HID bond (UUIDs non-empty).
 # Broken bonds → Input/output error — re-run ps4-dualshock-fix.sh (SHARE+PS).
 set -euo pipefail
@@ -53,9 +56,9 @@ bond_ok() {
 connected=0
 while read -r _ mac _; do
   [[ -n "${mac:-}" ]] || continue
-  is_sony_pad "$mac" || continue
-  bluetoothctl trust "$mac" >/dev/null 2>&1 || true
-  if ! bond_ok "$mac"; then
+  timeout 10 bluetoothctl info "$mac" 2>/dev/null | grep -q 'Paired: yes' || continue  # every paired device
+  timeout 10 bluetoothctl trust "$mac" >/dev/null 2>&1 || true
+  if is_sony_pad "$mac" && ! bond_ok "$mac"; then
     log "SKIP $mac — broken bond (empty HID UUIDs). Re-pair: SHARE+PS + ps4-dualshock-fix.sh"
     continue
   fi
@@ -66,15 +69,17 @@ while read -r _ mac _; do
   fi
   log "connect $mac"
   # Pad must be awake (press PS). Host-initiated while asleep often fails.
-  bluetoothctl connect "$mac" >/dev/null 2>&1 || true
+  timeout 20 bluetoothctl connect "$mac" >/dev/null 2>&1 || true
   sleep 2
   if bluetoothctl info "$mac" 2>/dev/null | grep -q 'Connected: yes'; then
     log "OK connected $mac"
     connected=1
   else
-    log "wait for PS button on $mac (host connect while asleep often fails)"
+    log "not reachable now: $mac (pads: press PS — trusted pads reconnect themselves)"
   fi
 done < <(bluetoothctl devices 2>/dev/null)
+
+((connected)) && log "at least one device connected" || log "no device connected yet"
 
 # Alias pass if helper present
 [[ -x /usr/local/sbin/ps4-bt-alias-playstation.sh ]] && \

@@ -6,6 +6,16 @@ U="${PS4_WOW_USER:-psxita}"
 H=$(getent passwd "$U" 2>/dev/null | cut -d: -f6)
 [[ -n "$H" ]] || H=/home/psxita
 
+# Per-user env overrides for A/B tests without editing this script (desktop icon has no env):
+# ~/.config/ps4-wow-env holds KEY=VALUE lines, e.g. PS4_WOW_LLVM=1 or RADV_PS4_CMASK=1.
+if [[ -f "$H/.config/ps4-wow-env" ]]; then
+  set -a
+  # shellcheck source=/dev/null
+  source "$H/.config/ps4-wow-env"
+  set +a
+  echo "env overrides: $(grep -vE '^\s*(#|$)' "$H/.config/ps4-wow-env" | tr '\n' ' ')"
+fi
+
 WINEPREFIX="${WINEPREFIX:-$H/Games/battlenet}"
 WINEBIN="${WINEBIN:-$H/Games/runners/wine-11.23-staging-amd64}"
 FOREVER="${WOW_FOREVER:-$WINEPREFIX/drive_c/Program Files (x86)/World of Warcraft/_forever_}"
@@ -37,16 +47,57 @@ _notify() {
   echo "$1"
   command -v notify-send >/dev/null 2>&1 && notify-send -t 15000 "WoW Forever" "$1" || true
 }
+# Stale Wine session trap (2026-12-21, proven): Wine creates new processes inside the RUNNING
+# wineserver session, which keeps the env it was first started with. After a test override
+# (PS4_WOW_LLVM=1) was removed, "Exit Battle.net" + icon still gave BN (and Wow) the old
+# RADV_DEBUG=…llvm… → Wow crashed at device create. So every session is stamped with a signature
+# of the env overrides; a session with another stamp is ended cleanly (wineboot end-session,
+# keeps the BN login) and started fresh. Never while Wow.exe runs.
+# Locale trap (2026-12-21 19:36, proven): a session started without LANG (ssh, cron) runs Wine in the
+# C locale → UTF-8 Linux filenames (Cyrillic character dir under WTF/Account) decode to garbage →
+# Agent "Permissions check failure (2123)" → Play turns into Update → "Unable to fix permissions
+# (2113)". Always run Wine with a UTF-8 locale (system /etc/locale.conf, else en_US.UTF-8).
+if [[ -z "${LC_ALL:-}" && ( -z "${LANG:-}" || "$LANG" == C || "$LANG" == POSIX || "$LANG" != *[Uu][Tt][Ff]* ) ]]; then
+  LANG=$(sed -n 's/^LANG=//p' /etc/locale.conf 2>/dev/null | tr -d '"' | head -1)
+  [[ "$LANG" == *[Uu][Tt][Ff]* ]] || LANG=en_US.UTF-8
+  export LANG
+fi
+PS4_WOW_ENV_SIG=$( { echo "v2 LANG=$LANG LC_ALL=${LC_ALL:-}"; grep -vE '^\s*(#|$)' "$H/.config/ps4-wow-env" 2>/dev/null || true; } | cksum | cut -d' ' -f1)
+export PS4_WOW_ENV_SIG
+_session_env() { # $1 = KEY → value of KEY in the running wineserver's env (empty if none)
+  local _p
+  for _p in $(pgrep -u "$(id -u)" -x wineserver 2>/dev/null); do
+    tr '\0' '\n' <"/proc/$_p/environ" 2>/dev/null | grep -qx "WINEPREFIX=$WINEPREFIX" || continue
+    echo "running"
+    tr '\0' '\n' <"/proc/$_p/environ" 2>/dev/null | sed -n "s/^$1=//p"
+    return 0
+  done
+}
+_end_wine_session() {
+  _notify "Restarting Battle.net with the current WoW settings…"
+  WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all timeout 90 "$WINEBIN/bin/wine" wineboot --end-session --shutdown \
+    >/dev/null 2>&1 || true
+  WINEPREFIX="$WINEPREFIX" timeout 30 "$WINEBIN/bin/wineserver" -w 2>/dev/null ||
+    WINEPREFIX="$WINEPREFIX" "$WINEBIN/bin/wineserver" -k 2>/dev/null || true
+  # Wrappers of the old session (ps4-run-heavy → start.exe) exit with their wineserver.
+  sleep 2
+}
 if ((USE_BNET)); then
+  _sess=$(_session_env PS4_WOW_ENV_SIG)
+  if [[ -n "$_sess" && "$(sed -n 2p <<<"$_sess")" != "$PS4_WOW_ENV_SIG" ]]; then
+    if pgrep -f '_forever_.Wow\.exe' >/dev/null 2>&1; then
+      _notify "WoW is running with old settings — quit WoW, then click WoW Forever again."
+      exit 0
+    fi
+    echo "stale wine session (env sig '$(sed -n 2p <<<"$_sess")' != '$PS4_WOW_ENV_SIG') → ending it"
+    _end_wine_session
+  fi
   _bn_pid=$(pgrep -f -i 'Battle\.net\.exe' | head -1 || true)
   if [[ -n "$_bn_pid" ]]; then
-    if tr '\0' '\n' <"/proc/$_bn_pid/environ" 2>/dev/null | grep -qx 'PS4_WOW_GPU_ENV=1'; then
-      _notify "Battle.net is already running with the WoW GPU env — press Play there."
-    else
-      _notify "Battle.net was started without the WoW GPU env. Quit it (Battle.net menu → Exit), then click WoW Forever again."
-    fi
+    _notify "Battle.net is already running with the current WoW settings — press Play there."
     exit 0
   fi
+  unset _sess _bn_pid
 fi
 
 # Memory gate (advisory)
@@ -106,16 +157,7 @@ export DXVK_FRAME_RATE="${DXVK_FRAME_RATE:-30}"
 export MESA_VK_WSI_PRESENT_MODE="${MESA_VK_WSI_PRESENT_MODE:-fifo}"
 # DXVK 1.10.x: DXVK_CONFIG env is unreliable / often ignored → always write dxvk.conf in cwd.
 # Proven 2026-12-18: env said numCompilerThreads=1 but log still "Using 5 compiler threads".
-DXVK_CONF="$FOREVER/dxvk.conf"
-if [[ "${PS4_WOW_WRITE_DXVK_CONF:-1}" == "1" ]]; then
-  cat >"$DXVK_CONF" <<'EOF'
-# PS4 Gladius / Liverpool — keep CS submits calm (see docs/WOW-FOREVER-PS4-OPT.md)
-dxvk.numCompilerThreads = 1
-dxvk.maxFrameRate = 30
-dxgi.syncInterval = 1
-dxgi.numBackBuffers = 2
-EOF
-fi
+DXVK_CONF="$FOREVER/dxvk.conf"  # written by wow-forever-fixup.sh
 export DXVK_CONFIG_FILE="${DXVK_CONFIG_FILE:-$DXVK_CONF}"
 # Backup syntax (no spaces) if a newer DXVK honors the env
 export DXVK_CONFIG="${DXVK_CONFIG:-dxvk.numCompilerThreads=1;dxvk.maxFrameRate=30;dxgi.syncInterval=1}"
@@ -152,32 +194,17 @@ export WINEESYNC="${WINEESYNC:-0}"
 # Enable DXVK d3d11; force winevulkan (BN soft-GL sets winevulkan=disable + vulkan-1=native)
 export WINEDLLOVERRIDES="mscoree,mshtml,locationapi=d;vulkan-1,winevulkan=b;d3d11,dxgi,d3d10,d3d10_1,d3d10core,d3d9=n,b"
 
-# Seed potato config if empty / missing
-if [[ ! -s "$FOREVER/WTF/Config.wtf" ]]; then
-  if [[ -x /usr/local/sbin/wow-forever-potato-config.sh ]]; then
-    /usr/local/sbin/wow-forever-potato-config.sh "$U" || true
-  elif [[ -f "$(dirname "$0")/wow-forever-potato-config.sh" ]]; then
-    bash "$(dirname "$0")/wow-forever-potato-config.sh" "$U" || true
-  fi
-fi
-
-# DXVK self-heal (2026-12-20): Battle.net / wineboot prefix updates silently put Wine's
-# builtin d3d11/dxgi back → WoW sees wined3d "ATI Radeon HD 5600, dx11:false" → "Your 3D
-# accelerator card is not supported". Re-copy DXVK 1.10.3 (last Vulkan-1.2 build) every launch.
-DXVK_DIR="${PS4_DXVK_DIR:-$H/Games/dxvk-1.10.3}"
-if [[ -d "$DXVK_DIR/x64" ]]; then
-  for _d in d3d11 dxgi d3d10core d3d10 d3d10_1 d3d9; do
-    for _pair in "x64:system32" "x32:syswow64"; do
-      _src="$DXVK_DIR/${_pair%%:*}/$_d.dll" _dst="$WINEPREFIX/drive_c/windows/${_pair##*:}/$_d.dll"
-      if [[ -f "$_src" ]] && ! cmp -s "$_src" "$_dst"; then
-        cp -f "$_src" "$_dst" && echo "dxvk: restored ${_pair##*:}/$_d.dll"
-      fi
-    done
-  done
-  unset _d _pair _src _dst
+# Update-proof fixes (DXVK dlls, dxvk.conf, AppDefaults registry, BN HW accel off, potato
+# Config.wtf) live in ONE idempotent script, also run by the wow-forever-fixup.path unit after
+# every Battle.net/WoW/Wine update (inotify, no polling).
+_fixup=/usr/local/sbin/wow-forever-fixup.sh
+[[ -x "$_fixup" ]] || _fixup="$(dirname "$0")/wow-forever-fixup.sh"
+if [[ -f "$_fixup" ]]; then
+  PS4_WOW_USER="$U" bash "$_fixup" || true
 else
-  echo "WARN: DXVK missing at $DXVK_DIR — WoW will fall back to wined3d and refuse the GPU" >&2
+  echo "WARN: wow-forever-fixup.sh missing — DXVK/registry/config fixes not applied" >&2
 fi
+unset _fixup
 # DXVK writes Wow_d3d11.log / Wow_dxgi.log here — proof that DXVK (not wined3d) loaded.
 export DXVK_LOG_PATH="${DXVK_LOG_PATH:-$FOREVER}"
 
@@ -232,57 +259,21 @@ if ((${#EXTRA[@]} == 0)); then
 fi
 
 if ((USE_BNET)); then
-  # Per-exe DLL overrides (env WINEDLLOVERRIDES would hit BN CEF too). regedit boots the prefix
-  # (~40 s here) → only when the marker value is missing.
-  if ! grep -q '"ps4-wow-appdefaults"="2"' "$WINEPREFIX/user.reg" 2>/dev/null; then
-    _reg="${XDG_RUNTIME_DIR:-/tmp}/ps4-wow-appdefaults.reg"
-    cat >"$_reg" <<'EOF'
-REGEDIT4
-
-[HKEY_CURRENT_USER\Software\Wine\AppDefaults\Wow.exe\DllOverrides]
-"d3d11"="native,builtin"
-"dxgi"="native,builtin"
-"d3d10core"="native,builtin"
-"d3d10"="native,builtin"
-"d3d10_1"="native,builtin"
-"d3d9"="native,builtin"
-"winevulkan"="builtin"
-"vulkan-1"="builtin"
-
-[HKEY_CURRENT_USER\Software\Wine\AppDefaults\Battle.net.exe\DllOverrides]
-"winevulkan"=""
-
-[HKEY_CURRENT_USER\Software\Wine\PS4]
-"ps4-wow-appdefaults"="2"
-EOF
-    "$WINE" regedit /S "$_reg" >/dev/null 2>&1 || echo "WARN: regedit AppDefaults failed" >&2
-    unset _reg
-  fi
+  # Per-exe DLL overrides (AppDefaults) were applied by wow-forever-fixup.sh above.
   # BN CEF stays software: GL-only knobs (DXVK/RADV use Vulkan, unaffected) + HW accel off.
   export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe MESA_GL_VERSION_OVERRIDE=3.3 \
     MESA_GLSL_VERSION_OVERRIDE=330 SDL_VIDEODRIVER=x11
   export WINEDLLOVERRIDES="mscoree,mshtml,locationapi=d"
   export PS4_WOW_GPU_ENV=1
-  _cfg="$WINEPREFIX/drive_c/users/$U/AppData/Roaming/Battle.net/Battle.net.config"
-  if [[ -f "$_cfg" ]] && command -v python3 >/dev/null; then
-    python3 - "$_cfg" <<'PY' 2>/dev/null || true
-import json, sys
-p = sys.argv[1]
-cfg = json.load(open(p))
-cfg.setdefault("Client", {})["HardwareAcceleration"] = "false"
-json.dump(cfg, open(p, "w"), indent=4)
-open(p, "a").write("\n")
-PY
-  fi
-  unset _cfg
   # Stale Agent from a soft-GL BN session would hand its env to the game — stop it.
   pkill -f 'Agent\.exe --session' 2>/dev/null || true
+  # BN auto-close after sign-in: wow-forever-bnet-autoclose.path (event-driven, starts with Wow).
   echo "login: Battle.net Play (BN started with GPU env; Wow gets -launcherlogin from BN)"
   _notify "Battle.net starting — press Play on WoW: Forever."
   # JWM leaves battle.net.exe UnMapped without a virtual desktop. Cap covers BN + Wow (child).
   CMD=("$WINE" explorer "/desktop=BattleNet,1280x800" "$BNET_EXE")
   if [[ -x /usr/local/bin/ps4-run-heavy ]]; then
-    exec /usr/local/bin/ps4-run-heavy 3200M -- "${CMD[@]}"
+    PS4_HEAVY_NICE="${PS4_HEAVY_NICE:-0}" PS4_HEAVY_IOCLASS="${PS4_HEAVY_IOCLASS:-2}" exec /usr/local/bin/ps4-run-heavy 3200M -- "${CMD[@]}"
   fi
   exec "${CMD[@]}"
 fi
@@ -307,6 +298,6 @@ if [[ "${PS4_WOW_GAMEMODE:-0}" == "1" ]] && command -v gamemoderun >/dev/null 2>
 fi
 # Leave headroom for X — heavy games that hang DRM take the whole session with them.
 if [[ -x /usr/local/bin/ps4-run-heavy ]]; then
-  exec /usr/local/bin/ps4-run-heavy 2400M -- "${CMD[@]}"
+  PS4_HEAVY_NICE="${PS4_HEAVY_NICE:-0}" PS4_HEAVY_IOCLASS="${PS4_HEAVY_IOCLASS:-2}" exec /usr/local/bin/ps4-run-heavy 2400M -- "${CMD[@]}"
 fi
 exec "${CMD[@]}"

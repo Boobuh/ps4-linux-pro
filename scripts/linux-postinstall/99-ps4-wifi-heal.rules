@@ -1,0 +1,4 @@
+# PS4 Wi-Fi self-heal trigger (2026-12-22). Fires when the Marvell Wi-Fi netdev disappears (FW hang
+# → card reset) and when mwifiex binds (boot coldplug / after reset). No daemon, no polling.
+ACTION=="remove", SUBSYSTEM=="net", KERNEL=="mlan[0-9]*", RUN+="/usr/bin/systemctl --no-block start ps4-wifi-heal.service"
+ACTION=="bind", SUBSYSTEM=="sdio", DRIVER=="mwifiex_sdio", RUN+="/usr/bin/systemctl --no-block start ps4-wifi-heal.service"

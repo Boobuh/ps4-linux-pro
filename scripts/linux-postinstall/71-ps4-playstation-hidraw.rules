@@ -1,0 +1,7 @@
+# PS4 Arch (2026-12-22): let the desktop user open PlayStation controller hidraw nodes.
+# The JWM session has NO logind seat → TAG+="uaccess" (70-uaccess / Steam rules) never applies →
+# /dev/hidraw* stay root 0600. Kernel 5.4 has no hid-playstation: the DualSense binds to hid-generic
+# (useless evdev mapping), so Wine/WoW need hidraw to see a real DualSense. User is in group input.
+# DualShock 4 v1/v2 (05C4/09CC), DualSense (0CE6), DualSense Edge (0DF2) — Bluetooth + USB.
+KERNEL=="hidraw*", KERNELS=="*054C:05C4*|*054C:09CC*|*054C:0CE6*|*054C:0DF2*", GROUP="input", MODE="0660"
+KERNEL=="hidraw*", ATTRS{idVendor}=="054c", ATTRS{idProduct}=="05c4|09cc|0ce6|0df2", GROUP="input", MODE="0660"

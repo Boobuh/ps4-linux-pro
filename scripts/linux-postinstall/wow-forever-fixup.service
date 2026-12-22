@@ -1,0 +1,13 @@
+# Started only by wow-forever-fixup.path (see there). Oneshot: runs, logs, exits.
+[Unit]
+Description=Re-apply PS4 WoW Forever fixes (DXVK, registry, dxvk.conf, potato config)
+
+[Service]
+Type=oneshot
+User=@USER@
+Environment=PS4_WOW_USER=@USER@ HOME=@HOME@
+ExecStart=/usr/local/sbin/wow-forever-fixup.sh --event
+Nice=10
+IOSchedulingClass=idle
+MemoryHigh=512M
+TimeoutStartSec=15min

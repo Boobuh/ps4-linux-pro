@@ -1,0 +1,19 @@
+# Event-driven WoW Forever fixup (2026-12-21). System unit on purpose: the systemd --user manager
+# on psxitarch does not answer (desktop runs a standalone dbus-daemon; private socket drops us).
+# PID 1 holds the inotify watches: no extra process, no polling, ~0 RAM until a file changes.
+#   .build.info / Wow.exe  → Battle.net finished a WoW update
+#   d3d11.dll / dxgi.dll   → wineboot/prefix update put Wine's builtins back over DXVK
+# Then wow-forever-fixup.service runs once (debounced) as @USER@ and exits.
+# Log: @HOME@/.cache/ps4-wow-fixup.log. Installed by enable-wow-forever-ps4.sh (@HOME@/@USER@ filled).
+[Unit]
+Description=Re-apply PS4 WoW Forever fixes after Battle.net/WoW/Wine updates
+
+[Path]
+PathChanged=@HOME@/Games/battlenet/drive_c/Program Files (x86)/World of Warcraft/.build.info
+PathChanged=@HOME@/Games/battlenet/drive_c/Program Files (x86)/World of Warcraft/_forever_/Wow.exe
+PathChanged=@HOME@/Games/battlenet/drive_c/windows/system32/d3d11.dll
+PathChanged=@HOME@/Games/battlenet/drive_c/windows/system32/dxgi.dll
+Unit=wow-forever-fixup.service
+
+[Install]
+WantedBy=multi-user.target

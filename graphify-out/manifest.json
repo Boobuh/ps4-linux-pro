@@ -748,9 +748,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/enable-bluetooth-ps4.sh": {
-    "mtime": 1797548011.8805819,
-    "seen": 1797548059.865118,
-    "ast_hash": "dd781af73764b96c10599441745423a0",
+    "mtime": 1797904392.2560518,
+    "seen": 1797904471.2325199,
+    "ast_hash": "1477aaf44678334924513c96d1cf9fe3",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/enable-desktop-icon-align-ps4.sh": {
@@ -868,9 +868,9 @@
     "semantic_hash": "d925c631166a4078dd5bbca3dab50675"
   },
   "scripts/linux-postinstall/fix-bluetooth-ps4.sh": {
-    "mtime": 1797718216.98541,
-    "seen": 1797718253.162595,
-    "ast_hash": "e54806dfa4e470c8154f141175951d79",
+    "mtime": 1797904392.256627,
+    "seen": 1797904471.232548,
+    "ast_hash": "740c01db26e30b539c01e2e09135cca8",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/fix-desktop-rightclick-ps4.sh": {
@@ -1108,10 +1108,10 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-bt-autoreconnect.sh": {
-    "mtime": 1797300244.084774,
-    "seen": 1797540858.171134,
-    "ast_hash": "95521ed03b9771936993129596f6a736",
-    "semantic_hash": "95521ed03b9771936993129596f6a736"
+    "mtime": 1797904352.7953086,
+    "seen": 1797904471.2326012,
+    "ast_hash": "80c9cf717ecfaa6cdc02e96c4341ac88",
+    "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-cursor.sh": {
     "mtime": 1797656380.1008294,
@@ -1348,10 +1348,10 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-run-heavy.sh": {
-    "mtime": 1797470595.493819,
-    "seen": 1797540858.172114,
-    "ast_hash": "83119715da9eb712bcfe89c4c2d6864e",
-    "semantic_hash": "83119715da9eb712bcfe89c4c2d6864e"
+    "mtime": 1797904610.8244998,
+    "seen": 1797904644.345414,
+    "ast_hash": "f6d7c517b7162b20e4c210178f663bc8",
+    "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-startx-once.sh": {
     "mtime": 1797630463.0801258,
@@ -1948,9 +1948,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BLUETOOTH-TRAY.md": {
-    "mtime": 1797718712.3804486,
-    "seen": 1797718720.8282208,
-    "ast_hash": "d58db134f7b225925bd4218fe26852b8",
+    "mtime": 1797904467.6387994,
+    "seen": 1797904471.2327979,
+    "ast_hash": "4668f288dc2086ec38c7504debca39af",
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-LOGS.md": {
@@ -1960,9 +1960,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-STATE.md": {
-    "mtime": 1797850628.3251903,
-    "seen": 1797850630.920562,
-    "ast_hash": "3c531a803da2cf0508c27715310866dd",
+    "mtime": 1797902981.0753746,
+    "seen": 1797902984.602325,
+    "ast_hash": "7f641475e109f9fdcdd93f2ec6952c9b",
     "semantic_hash": ""
   },
   "docs/PS4-HOMEBREW-LOADER-PATTERNS.md": {
@@ -2080,9 +2080,9 @@
     "semantic_hash": ""
   },
   "docs/WOW-FOREVER-PS4-OPT.md": {
-    "mtime": 1797850578.831025,
-    "seen": 1797850585.425493,
-    "ast_hash": "9414769b3ec1820a583bf039d6d5431c",
+    "mtime": 1797904640.757629,
+    "seen": 1797904644.34558,
+    "ast_hash": "deb6fb6c2ed44b1b347c502dc074b9d4",
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/README.md": {
@@ -2386,21 +2386,21 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/enable-wow-forever-ps4.sh": {
-    "mtime": 1797795321.0476294,
-    "seen": 1797795476.895027,
-    "ast_hash": "631cffb10af97d400632c7afdc997325",
+    "mtime": 1797902349.7945848,
+    "seen": 1797902393.6250062,
+    "ast_hash": "6463772221c31ae00602bfcd58ab7d2d",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-launch-ps4.sh": {
-    "mtime": 1797849992.2600257,
-    "seen": 1797850585.42538,
-    "ast_hash": "dfe2260384f0aa872ff82edd52cafb41",
+    "mtime": 1797904610.8248553,
+    "seen": 1797904644.3454661,
+    "ast_hash": "d41f2874952e257c6415c0555126eb8b",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-potato-config.sh": {
-    "mtime": 1797560737.0802543,
-    "seen": 1797560773.604347,
-    "ast_hash": "399d0d1fb226990d8bf8afbb17441a8b",
+    "mtime": 1797904592.8780923,
+    "seen": 1797904644.3454669,
+    "ast_hash": "b6ad4dcdc73d8b682d2b682c90537b55",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/apply-fluent-tray-icons-ps4.sh": {
@@ -3310,9 +3310,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/restore-bluetooth-golden-ps4.sh": {
-    "mtime": 1797718704.8673537,
-    "seen": 1797718720.8281238,
-    "ast_hash": "b0c6ec6759c12eb3f58b61d0c9bb0603",
+    "mtime": 1797904392.256427,
+    "seen": 1797904471.232696,
+    "ast_hash": "4da605ddba6d973445fd588a8d27ed5e",
     "semantic_hash": ""
   },
   "graphify-out/memory/bluetooth-golden-restore-2026-12-20.md": {
@@ -3409,6 +3409,30 @@
     "mtime": 1797792623.8125556,
     "seen": 1797792626.775717,
     "ast_hash": "3c847e30fd2c5403f4e4733c206366bc",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/wow-forever-fixup.sh": {
+    "mtime": 1797871534.5911987,
+    "seen": 1797871738.894132,
+    "ast_hash": "3f24f110b2e63e3facdfdccafcb22a25",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/wow-forever-bnet-autoclose.sh": {
+    "mtime": 1797902349.719331,
+    "seen": 1797902393.625171,
+    "ast_hash": "dbedee0aeca091810681c343c56fd65e",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/ps4-bt-heal.sh": {
+    "mtime": 1797904339.144394,
+    "seen": 1797904471.2326028,
+    "ast_hash": "0a8fc41f1de246c12de28357c2bddb38",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/ps4-wifi-heal.sh": {
+    "mtime": 1797903649.5076146,
+    "seen": 1797903676.713978,
+    "ast_hash": "3f9aa53fbbbbaa8f68b9aaeb18d60320",
     "semantic_hash": ""
   }
 }

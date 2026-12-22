@@ -291,3 +291,69 @@ How the launcher does it (`PS4_WOW_BNET=1` default; opt out `touch ~/.config/ps4
 - If a BN without the marker is running (old `battlenet` icon), the icon refuses and asks to quit it.
 - Wow runs inside the BN Wine virtual desktop (blue frame). Works; cursor/look on JWM not yet judged.
 - `wineserver -k` does **not** kill old `ps4-run-heavy`/`start.exe` wrappers — they respawn old-env BN/Wow on the next wineserver. Kill those pids too.
+
+### NEVER-AGAIN: `PS4_WOW_LLVM=1` crashes Wow at device create (2026-12-21, build 71542)
+
+A/B test for the green/red "shard" artifacts put `PS4_WOW_LLVM=1` in `~/.config/ps4-wow-env` →
+`RADV_DEBUG=…,llvm,…`. Every Play after that died before the first frame: `Errors/*_Crash_*.txt`
+`unknown exception: 0x80000100` in `dxgi.dll`, **"No GX Device Created"** (also looked like
+"WoW broke after the Battle.net update" — it did not; 1.60.1.71542 runs at 30 FPS on ACO).
+Trap: **Battle.net keeps the env it was started with and Wow inherits it**, so removing the
+override is not enough — quit Battle.net (menu → Exit) and start it again from the **WoW Forever**
+icon. Check: `tr '\0' '\n' </proc/$(pgrep -f 'Battle\.net\.exe --from' | head -1)/environ | grep RADV_DEBUG`.
+Deeper trap (19:16, proven): even "Exit" + icon kept `llvm` — Wine starts new processes inside the
+**running wineserver session**, which keeps the env of whoever started it first (here 15:10). The
+launcher now stamps each session with `PS4_WOW_ENV_SIG` (cksum of the active `ps4-wow-env` lines) and
+ends a session with another stamp via `wineboot --end-session --shutdown` before starting BN
+(19:34: stale session ended, BN came back **still logged in**, `RADV_DEBUG` without `llvm`).
+
+**NEVER-AGAIN: Wine session without a UTF-8 locale (2026-12-21 19:36, proven).** BN started from ssh
+(`LANG` unset → C locale) showed **Update** instead of Play. Agent log: `Build marked non-playable for
+wowf: Permissions check failure (2123)`, then `fix_permissions path=".../WTF/Account/<id>/93/PQP1P0-PP>P3"
+failed` → `Unable to fix permissions (2113)` — the Cyrillic character folder decoded as garbage. The
+launcher now forces a UTF-8 `LANG` (from `/etc/locale.conf`, else `en_US.UTF-8`) and puts it in
+`PS4_WOW_ENV_SIG`, so a C-locale session is restarted. 19:40: `LANG=uk_UA.UTF-8` → "WoW: Forever Now Playable".
+
+## Auto re-apply after updates (2026-12-21, proven on HW)
+
+Battle.net/WoW/Wine updates undo our fixes (Wine builtin `d3d11`/`dxgi` over DXVK, Config.wtf
+presets, BN settings). All fixes now live in ONE idempotent script,
+`scripts/linux-postinstall/wow-forever-fixup.sh` (DXVK dlls, `dxvk.conf`, AppDefaults registry,
+BN `HardwareAcceleration=false`, potato `--perf-only`). It runs:
+
+- on every **WoW Forever** launch (the launcher calls it), and
+- **event-driven** via `wow-forever-fixup.path` (system unit; PID 1 inotify, no polling, no
+  resident process). Watched: WoW `.build.info`, `_forever_/Wow.exe`, prefix
+  `system32/d3d11.dll` + `dxgi.dll`. The oneshot service waits until the install dir is quiet for
+  30 s (max 10 min), applies, exits. Log: `~/.cache/ps4-wow-fixup.log`.
+
+System unit on purpose: `systemctl --user` does not reach the user manager on psxitarch (the
+desktop runs a standalone `dbus-daemon`, the manager's private socket drops the connection).
+Proof 2026-12-21 18:46: wine builtin copied over `syswow64/d3d9.dll`, touched `Wow.exe` → log
+`dxvk: restored syswow64/d3d9.dll`, service back to `inactive`. DLLs are replaced via temp +
+rename (never in place under a running Wine process). Install: `enable-wow-forever-ps4.sh`.
+
+### Battle.net auto-close is event-driven too (2026-12-22, proven)
+
+The old launcher watcher lived 1 h from BN start; Play pressed 7 h later → BN stayed open, Wow + BN
+= 108 MiB available, load 16, 1.6 GiB swap, sign-in took ~10 min. Now `wow-forever-bnet-autoclose.path`
+(PID 1 inotify, `PathModified` on `_forever_/Logs/gx.log`, which Wow writes at every start) runs
+`wow-forever-bnet-autoclose.sh` only from Wow start to sign-in (`:3724` ESTAB → `pkill Battle.net.exe`,
+max 15 min) and exits; with BN closed it exits at once. Proof 03:17:58: "Wow signed in → Battle.net
+closed", available 108 MiB → 1.5 GiB, character select at 30 FPS. Opt out: `~/.config/ps4-wow-keep-bnet`.
+
+## CPU-bound, not GPU-bound (2026-12-22, measured)
+
+Booty Bay 10–16 FPS: `top -H` → Wow main + render thread ~100 % each; lowering GPU settings further
+won't help. `/proc/cpuinfo` says 1594 MHz (base PS4 clock; can't tell from Linux whether the Pro's
+2.13 GHz is active — not touched). Levers applied:
+- **Priority:** Wow ran at **nice 10 + `ionice -c3` (idle I/O)** via `ps4-run-heavy`'s fallback. Wrapper
+  now honours `PS4_HEAVY_NICE` / `PS4_HEAVY_IOCLASS`; the WoW launcher passes 0 / 2 (best-effort).
+- **Draw less per frame** (potato `--perf-only`, every launch): `farclip` 3000→400, `graphicsViewDistance` 0,
+  `terrainLodDist`/`wmoLodDist` 150, `doodadLodScale` 25, `lodObjectCullSize` 60, `groundEffectDist` 0,
+  `weatherDensity` 0.
+- Not measured cleanly yet (camera moved between shots) — compare at a fixed spot next session.
+
+**NEVER-AGAIN:** typing `/console …` into WoW with xdotool while the user plays — the chat box keeps
+the last chat type (a whisper) and the X layout may be `ua` → Cyrillic garbage. Put CVars in the
+potato config (applied at next launch) instead.

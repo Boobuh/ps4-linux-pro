@@ -1,0 +1,12 @@
+# Started only by udev (99-ps4-bt-heal.rules) with --no-block: never part of boot ordering, so it
+# can not delay the desktop (PS4-AGENT-NEVER-BREAK: no blocking bluetoothctl on the boot path).
+[Unit]
+Description=PS4 Bluetooth self-heal (rebind btmrvl_sdio after a Marvell SDIO card reset)
+After=bluetooth.service
+StartLimitIntervalSec=600
+StartLimitBurst=6
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ps4-bt-heal.sh
+TimeoutStartSec=3min

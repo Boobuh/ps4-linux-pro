@@ -15,7 +15,7 @@ echo "=== enable-wow-forever-ps4 $(date -Is 2>/dev/null || date) ==="
 install -d /usr/local/sbin "$H/.local/bin" "$DESK" "$HDD" \
   "$H/.local/share/applications" /usr/local/share/applications
 
-for f in wow-forever-potato-config.sh wow-forever-launch-ps4.sh \
+for f in wow-forever-potato-config.sh wow-forever-launch-ps4.sh wow-forever-fixup.sh wow-forever-bnet-autoclose.sh \
   ps4-mesa-sidecar-install.sh build-mesa-ps4-sidecar.sh patch-mesa-ps4-sidecar.py; do
   src=
   for c in "$SCRIPT_DIR/$f" "$HDD/$f" /usr/local/sbin/"$f"; do
@@ -48,6 +48,23 @@ fi
 
 # Potato Config
 /usr/local/sbin/wow-forever-potato-config.sh "$U"
+
+# Event-driven re-apply after Battle.net/WoW/Wine updates: system .path unit (PID 1 inotify, no
+# polling). Not systemd --user: that manager does not answer on psxitarch (standalone dbus-daemon).
+for u in wow-forever-fixup.path wow-forever-fixup.service \
+  wow-forever-bnet-autoclose.path wow-forever-bnet-autoclose.service; do
+  src=
+  for c in "$SCRIPT_DIR/$u" "$HDD/$u"; do
+    [[ -f "$c" ]] && src=$c && break
+  done
+  [[ -n "$src" ]] || { echo "WARN: missing $u" >&2; continue; }
+  sed -e "s|@HOME@|$H|g" -e "s|@USER@|$U|g" "$src" >/etc/systemd/system/"$u"
+  chmod 644 /etc/systemd/system/"$u"
+  cp -f "$src" "$HDD/" 2>/dev/null || true
+done
+systemctl daemon-reload
+systemctl enable --now wow-forever-fixup.path wow-forever-bnet-autoclose.path ||
+  echo "WARN: could not enable the wow-forever .path units" >&2
 
 # Input must survive GPU hangs (Wow/DXVK → amdgpu timeout)
 if [[ -x "$SCRIPT_DIR/enable-x-input-watchdog-ps4.sh" ]]; then
@@ -109,5 +126,5 @@ install -m755 "$0" /usr/local/sbin/enable-wow-forever-ps4.sh 2>/dev/null || true
 cp -f /usr/local/sbin/enable-wow-forever-ps4.sh "$HDD/" 2>/dev/null || true
 
 echo "OK — launch: wow-forever   or Desktop → WoW Forever"
-echo "NOTE: Do NOT use Battle.net Play (soft-GL → 'graphics card not supported')."
+echo "NOTE: log in via the WoW Forever icon (starts Battle.net with the GPU env) → press Play."
 exit 0

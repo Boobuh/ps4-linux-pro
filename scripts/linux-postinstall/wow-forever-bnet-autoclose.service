@@ -1,0 +1,11 @@
+# Started only by wow-forever-bnet-autoclose.path. Oneshot: waits for sign-in (max 15 min), exits.
+[Unit]
+Description=Close Battle.net after WoW Forever signs in
+
+[Service]
+Type=oneshot
+User=@USER@
+Environment=HOME=@HOME@
+ExecStart=/usr/local/sbin/wow-forever-bnet-autoclose.sh
+Nice=10
+TimeoutStartSec=20min

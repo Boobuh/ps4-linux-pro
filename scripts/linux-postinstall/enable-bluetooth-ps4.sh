@@ -163,21 +163,23 @@ if [[ -f "$SCRIPT_DIR/ps4-bt-autoreconnect.sh" ]]; then
 fi
 cat >/etc/systemd/system/ps4-bt-autoreconnect.service <<'UNIT'
 [Unit]
-Description=PS4 DualShock/DualSense Bluetooth autoreconnect
+# Trigger-only (2026-12-22): started by 99-ps4-bt-heal.rules (device link up) and ps4-bt-heal.sh
+# (controller back after boot/card reset). No RemainAfterExit (later starts would be ignored) and no
+# WantedBy (bluetoothctl must never block the boot/desktop path — PS4-AGENT-NEVER-BREAK).
+Description=PS4 Bluetooth: trust + reconnect every paired device
 After=bluetooth.service
 Wants=bluetooth.service
+StartLimitIntervalSec=300
+StartLimitBurst=10
 
 [Service]
 Type=oneshot
 ExecStartPre=/bin/sleep 3
 ExecStart=/usr/local/sbin/ps4-bt-autoreconnect.sh
-RemainAfterExit=yes
-
-[Install]
-WantedBy=multi-user.target
+TimeoutStartSec=3min
 UNIT
+rm -f /etc/systemd/system/multi-user.target.wants/ps4-bt-autoreconnect.service  # old boot-path install
 systemctl daemon-reload
-systemctl enable ps4-bt-autoreconnect.service 2>/dev/null || true
 systemctl restart bluetooth.service 2>/dev/null || true
 systemctl start ps4-bt-autoreconnect.service 2>/dev/null || true
 

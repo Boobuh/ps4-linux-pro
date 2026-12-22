@@ -1,0 +1,13 @@
+# Event-driven Battle.net auto-close (2026-12-22). PID 1 inotify on Wow's gx.log, which Wow
+# truncates/writes at every start → wow-forever-bnet-autoclose.service runs until sign-in, exits.
+# Later gx.log writes just re-run the service, which exits at once when Battle.net is not open.
+# Installed by enable-wow-forever-ps4.sh (@HOME@/@USER@ filled).
+[Unit]
+Description=Close Battle.net after WoW Forever signs in
+
+[Path]
+PathModified=@HOME@/Games/battlenet/drive_c/Program Files (x86)/World of Warcraft/_forever_/Logs/gx.log
+Unit=wow-forever-bnet-autoclose.service
+
+[Install]
+WantedBy=multi-user.target

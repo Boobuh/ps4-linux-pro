@@ -23,8 +23,13 @@ if [[ "${AVAIL:-0}" -lt 200000 ]]; then
   exit 1
 fi
 
+# Priority (2026-12-22): defaults keep heavy apps polite (nice 10, idle I/O). Foreground games set
+# PS4_HEAVY_NICE=0 PS4_HEAVY_IOCLASS=2 — WoW at nice 10 + idle I/O lost CPU to background tasks
+# and stalled zone/texture loads behind any other disk user.
+NICE="${PS4_HEAVY_NICE:-10}"
+IOCLASS="${PS4_HEAVY_IOCLASS:-3}"
 run_plain() {
-  exec nice -n 10 ionice -c3 "$@"
+  exec nice -n "$NICE" ionice -c"$IOCLASS" "$@"
 }
 
 # Prefer a memory-scoped unit when cgroup move works; otherwise plain nice.
@@ -37,7 +42,7 @@ if command -v systemd-run >/dev/null 2>&1; then
   # Do NOT exec: need fallback when scope create fails (common on Baikal/PS4).
   if systemd-run --user --scope \
       -p "MemoryMax=$MEM" -p "MemoryHigh=$HIGH" \
-      --nice=10 \
+      --nice="$NICE" \
       -- "$@" 2>/tmp/ps4-run-heavy-systemd.err; then
     exit 0
   fi
