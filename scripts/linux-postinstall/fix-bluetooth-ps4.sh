@@ -88,6 +88,14 @@ done
 [[ -f "$SCRIPT_DIR/ps4-bt-autoreconnect.service" ]] && install -m644 "$SCRIPT_DIR/ps4-bt-autoreconnect.service" /etc/systemd/system/
 rm -f /etc/systemd/system/multi-user.target.wants/ps4-bt-autoreconnect.service
 [[ -f "$SCRIPT_DIR/71-ps4-playstation-hidraw.rules" ]] && install -m644 "$SCRIPT_DIR/71-ps4-playstation-hidraw.rules" /etc/udev/rules.d/
+# D-Bus-activated GUI (blueman-manager from the stock tray icon) runs under systemd --user,
+# which had no DISPLAY → "cannot open display", Bluetooth Devices never opened (2026-12-22).
+# environment.d is read when the user manager starts; XAUTHORITY deliberately left out
+# (an empty ~/.Xauthority after reboot breaks Gtk — see PS4-AGENT-NEVER-BREAK).
+install -d -o "$U" -g "$U" "/home/$U/.config/environment.d"
+printf '%s\n' '# PS4: X is always :0; D-Bus-activated GUIs (blueman-manager) need it.' 'DISPLAY=:0' \
+	>"/home/$U/.config/environment.d/50-ps4-display.conf"
+chown "$U:$U" "/home/$U/.config/environment.d/50-ps4-display.conf"
 # DualSense touchpad -> mouse (kernel 5.4 has no hid-playstation): left half click = LMB, right = RMB.
 if [[ -f "$SCRIPT_DIR/ps4-dualsense-touchpad.py" ]]; then
 	install -m755 "$SCRIPT_DIR/ps4-dualsense-touchpad.py" /usr/local/sbin/

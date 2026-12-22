@@ -185,3 +185,23 @@ opt-in step 2 of `ps4-wifi-heal.sh`, `/etc/ps4-wifi-heal.allow-host-reset`) **oo
 `bpcie_msi_free(43)` → `BUG: NULL pointer dereference` in `free_msi_irqs` ← `pcim_release`. The host then
 refuses to bind again (`ENODEV`, `drivers_probe` no-op) → Wi-Fi **and** Bluetooth (pads) gone until reboot.
 Step removed from the script; the opt-in file is deleted. A hung Marvell FW = reboot. Ethernet unaffected.
+
+
+## Bluetooth Devices window would not open (2026-12-22)
+
+The stock blueman tray icon opens the manager by **D-Bus activation** → `blueman-manager.service` under
+`systemd --user`, whose environment had **no `DISPLAY`** → `cannot open display`, exit 1 (journal 13:47, 13:57).
+Fix: `~/.config/environment.d/50-ps4-display.conf` with `DISPLAY=:0` (installed by `fix-bluetooth-ps4.sh`;
+live: `systemctl --user set-environment DISPLAY=:0; dbus-update-activation-environment --systemd DISPLAY=:0`).
+`XAUTHORITY` deliberately not set (empty `~/.Xauthority` after reboot breaks Gtk). Verified: window opens,
+DualSense shows connected.
+
+"DualSense not connecting": bluetoothd's outgoing reconnects log `Host is down` while a pad sleeps — normal.
+Press PS; it connected 13:58:34 (`hidraw2`, touchpad service started).
+
+## DualSense info over Bluetooth (read-only, `HIDIOCGFEATURE` report 0x20)
+
+Firmware build `Jul  4 2025 10:38:40`, fw_type 0x0002, sw_series 0x000b, hw_info 0x00000811,
+firmware 0x0110002a, update 0x0630. Report IDs in the BT descriptor: 0x01 0x05 0x08 0x09 0x0b 0x20 0x22
+0x31–0x39 0x80–0x83 0xf0–0xf7. 0x32–0x39 are the extended output reports the community uses for
+Bluetooth speaker/haptics audio and mic enable (see DualSense audio task).

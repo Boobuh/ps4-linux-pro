@@ -868,9 +868,9 @@
     "semantic_hash": "d925c631166a4078dd5bbca3dab50675"
   },
   "scripts/linux-postinstall/fix-bluetooth-ps4.sh": {
-    "mtime": 1797906326.4302828,
-    "seen": 1797907397.4668071,
-    "ast_hash": "bb0f9d5a60beaeda33103139e22d0b07",
+    "mtime": 1797940802.113816,
+    "seen": 1797940959.946056,
+    "ast_hash": "2f1eecb0bcb0d91bcc1e350a28af7857",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/fix-desktop-rightclick-ps4.sh": {
@@ -1948,9 +1948,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BLUETOOTH-TRAY.md": {
-    "mtime": 1797912480.349736,
-    "seen": 1797912535.7247202,
-    "ast_hash": "4a3972644e5f652db424558852bddde8",
+    "mtime": 1797940956.6829398,
+    "seen": 1797940959.946424,
+    "ast_hash": "311967e1f43f991dd1dedfee4d65f774",
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-LOGS.md": {
@@ -3346,9 +3346,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-SPOTIFY.md": {
-    "mtime": 1797918739.0177197,
-    "seen": 1797940437.194092,
-    "ast_hash": "0adff2768ae9f0b6164dff47b9f58d43",
+    "mtime": 1797940956.6848783,
+    "seen": 1797940959.946455,
+    "ast_hash": "5c6c368231771a29f735697fab5f1b71",
     "semantic_hash": ""
   },
   "graphify-out/memory/spotify-flatpak-launch-2026-12-20.md": {

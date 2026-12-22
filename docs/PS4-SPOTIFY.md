@@ -119,7 +119,7 @@ bash scripts/macos-ps4-spotify.sh restart    # just a clean restart
 bash scripts/macos-ps4-spotify.sh status
 ```
 
-## QR login did not complete (2026-12-20) — solved 2026-12-22, see dead-IPv6 section
+## QR login does not complete (2026-12-20, still open 2026-12-22 — see dead-IPv6 section)
 
 Tested 3× (iPhone + iPad approve successfully; desktop stays on the QR panel).
 
@@ -158,10 +158,22 @@ Also `x-scheme-handler/spotify` defaulted to **chromium.desktop** (a `spotify:` 
 Network-failsafe safe: no NetworkManager restart, IPv4 untouched (SSH stayed up).
 
 **Result:** login screen (Log in + QR) paints in < 40 s after restart instead of never.
-**QR login WORKS (2026-12-22 07:51):** `Login succeeded: method: qr_login` (`--show-console` log) after IPv6 off +
-a fresh client start. First scan (07:4x) on the client started *before* the fix still failed — restart Spotify after
-applying the fix. The **Log in** (browser) button still does not call OpenURI (strace: no execve, dbus: no portal call),
-although `xdg-open` from inside the sandbox opens Chromium fine — use the QR code.
+**QR login: NOT fixed yet (2026-12-22).** The native core logs `Login succeeded: method: qr_login`
+(07:51 and 08:00, `--show-console`), but the window never leaves the login page. A CDP logger on
+`login.app.spotify.com` (`--remote-debugging-port=9222`, websocket-client with `suppress_origin=True`)
+saw **no** console message, exception or navigation at login time. The core's last line is
+`DeviceCapabilityMap::fetchCapabilities Fetching from DeviceCapabilities`, then silence until the window is
+closed; on restart `No auto-login details found`. Ruled out: IPv6 (off), keyring (unlocked, writes OK),
+RAM (3 GB free, no OOM), renderer (alive), `xpui.spa` (intact), sandbox `faccessat2` (ENOSYS → fallback OK).
+The **Log in** (browser) button does not call OpenURI (strace: no execve; no portal call), though `xdg-open`
+from inside the sandbox opens Chromium fine.
 
 Silent-exit gotcha: a launch that exits at once with rc 0 and no output = Chromium singleton
 forwarded to an instance that is still starting (or a stale `SingletonLock -> psxitarch-4`, pid 4 exists in every sandbox).
+
+### 2026-12-22 14:00 — socket recording at QR login
+
+`ss -tunp` every 2 s: no SYN-SENT; at `Login succeeded` (13:57:50) a **UDP 443 (QUIC)** flow to
+35.186.224.24 (spclient) opened and was gone within 4 s while `fetchCapabilities` never completed.
+Kernel has no netfilter (`ip_tables` missing), so UDP 443 cannot be blocked system-wide; next test runs
+Spotify with Chromium's `--disable-quic` (no UDP sockets afterwards). Result: pending user scan.
