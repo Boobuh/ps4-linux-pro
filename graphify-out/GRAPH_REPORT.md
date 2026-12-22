@@ -12,7 +12,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `bc5667b9`
+- Built from commit: `32b92940`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1855,7 +1855,7 @@ Nodes (5): size_type, view, capacity, ptr, size
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `String` connect `Utility.h` to `JUnitReporter`, `XmlWriter`, `LinuxInstallDetect.cpp`, `AssertData`, `TestCase`, `Utility`, `Language`, `Ps4NetworkInherit.cpp`, `doctest.h`, `HttpsDownload.cpp`, `App.cpp`, `SubcaseSignature`, `LinuxLoaderView.cpp`, `Graphics.cpp`, `Ps4Log`, `KernelDownload.cpp`, `.c_str`, `LinuxBootConfigLite.cpp`, `PlatformInfo`, `JUnitTestCaseData`, `AppFileLog`, `arch_grow_test.cpp`, `InitramfsSelect.cpp`, `registerExceptionTranslatorImpl`, `ContextOptions`, `view`?**
-  _High betweenness centrality (0.163) - this node is a cross-community bridge._
+  _High betweenness centrality (0.167) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `Controller` (e.g. with `CreditView::Update()` and `LinuxLoaderView::LeaveSubScreen()`) actually correct?**
   _`Controller` has 6 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `PATH`, `PS4_BT_GOLDEN_ICONS`, `PS4_BT_GOLDEN_ICONS` to the rest of the system?**
@@ -1863,7 +1863,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `Application` be split into smaller, more focused modules?**
   _Cohesion score 0.04756871035940803 - nodes in this community are weakly interconnected._
 - **Why does `Foundation` connect `Foundation` to `LinuxMenuLogic`, `ps4-linux-sync.swift`, `LinuxBootConfigLogic`, `RemoteCheck`, `ps4-linux-cursor-chats-migrate.swift`, `InitramfsSovereigntyLogic`, `.runE2E`, `ConsoleLaunchE2E`, `.isKexecLoaderBin`, `.validateBundledAssets`, `PkgInspector`, `ps4-linux-legacy-titles.swift`, `Ps4Log`, `ps4-linux-launcher-build.swift`, `ps4-linux-console-cycle.swift`, `.detect`, `ps4-linux-remote.swift`, `SyncArchPreserveDecision`?**
-  _High betweenness centrality (0.088) - this node is a cross-community bridge._
+  _High betweenness centrality (0.092) - this node is a cross-community bridge._
 - **Are the 20 inferred relationships involving `Graphics` (e.g. with `CreditView::Render()` and `chipWidth()`) actually correct?**
   _`Graphics` has 20 INFERRED edges - model-reasoned connections that need verification._
 - **Should `ps4_gbe.c` be split into smaller, more focused modules?**
