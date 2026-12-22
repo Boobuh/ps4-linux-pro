@@ -290,41 +290,14 @@ PY
 }
 
 ensure_tray_clock() {
-  local py=/usr/local/bin/ps4-tray-clock.py
-  local wrap=/usr/local/bin/ps4-tray-clock
-  # Refuse to "start" a shell one-liner mistakenly installed as .py
-  if [[ -f "$py" ]] && [[ "$(wc -c <"$py" 2>/dev/null || echo 0)" -lt 500 ]]; then
-    log "ensure_tray_clock: $py too small/corrupt — skip"
-    return 0
-  fi
-  [[ -f "$py" ]] || return 0
-  [[ -x "$wrap" || -x "$py" ]] || return 0
+  # RETIRED 2026-12-22: stock tray uses JWM <Clock>. The overlay window hid under the
+  # tray (mapped but covered) and its borders never matched. Only stop a leftover one.
   if pgrep -u "$uid" -f 'python.*ps4-tray-clock\.py' >/dev/null 2>&1; then
-    if tray_clock_viewable; then
-      return 0
-    fi
-    # JWM tray refresh can unmap the overlay for <1s — never kill on a single miss.
-    sleep 0.5
-    if tray_clock_viewable; then
-      return 0
-    fi
-    log "ensure_tray_clock: process up but window unmapped — restart"
+    log "ensure_tray_clock: stopping retired overlay clock"
     pkill -u "$uid" -f 'python.*ps4-tray-clock\.py' 2>/dev/null || true
     rm -f "/run/user/$uid/ps4-tray-clock.lock" 2>/dev/null || true
-    sleep 0.3
   fi
-  # Redirect as $U — root>>user log trips set -e and skips start.
-  # 9>&- : never inherit once/watch flock (python held lock forever → once busy)
-  # Locale: datetime weekday/month from system language (not keyboard EN/UA).
-  # setsid -f: survive caller exit (Refresh UI oneshot / PAM).
-  runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
-    HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
-    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-    bash -c 'setsid -f /usr/local/bin/ps4-tray-clock >>/tmp/ps4-tray-clock.log 2>&1' 9>&- || true
-  sleep 0.5
-  if ! tray_clock_viewable; then
-    log "ensure_tray_clock: WARN still not viewable after start"
-  fi
+  return 0
 }
 
 # Start mushroom → PS logo while root menu open (overlay; survives empty Xauthority)
@@ -494,7 +467,7 @@ if ! pgrep -u "$uid" -f 'ps4-tray-order-lock.sh watch' >/dev/null 2>&1; then
 fi
 
 if shortcuts_ok; then
-  log "once: OK shortcuts + language StatusIcon + overlay clock + start easter"
+  log "once: OK stock tray (freemem + language StatusIcon + JWM Clock) + start easter"
   date +%s >"/run/user/$uid/ps4-tray-order-ok.ts" 2>/dev/null || true
   exec 9>&-
   exit 0

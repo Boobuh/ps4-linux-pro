@@ -1252,9 +1252,9 @@
     "semantic_hash": "3a94136a480ede543d0e3ac78e78505b"
   },
   "scripts/linux-postinstall/ps4-jwmrc-failsafe.sh": {
-    "mtime": 1797600049.2958262,
-    "seen": 1797600065.954688,
-    "ast_hash": "aa4cff3e8348dca42614d0fe67a8b123",
+    "mtime": 1797917941.0147028,
+    "seen": 1797918172.2764192,
+    "ast_hash": "7ecd026632b58dbaf61df680c9d9d6d7",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-kb-layout.sh": {
@@ -1366,9 +1366,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-tray-jwmrc-sot.py": {
-    "mtime": 1797737994.9073384,
-    "seen": 1797738360.0693738,
-    "ast_hash": "a1609fd03ca8b46fe99e85e66b09cfec",
+    "mtime": 1797917924.59461,
+    "seen": 1797918172.276454,
+    "ast_hash": "6d27049caa69c00c8983ae905d09b61e",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-tray-lightshot.sh": {
@@ -1384,9 +1384,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-tray-order-lock.sh": {
-    "mtime": 1797739537.4296725,
-    "seen": 1797740830.183261,
-    "ast_hash": "198026c33483875d60610b52090b57c8",
+    "mtime": 1797917982.306734,
+    "seen": 1797918172.276457,
+    "ast_hash": "36231ea22d5ac5d6ef350061e17960bb",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-tray-scale-panel-icons.py": {
@@ -1498,9 +1498,9 @@
     "semantic_hash": "7e708c6b3763ac548499fe2d260a5e60"
   },
   "scripts/linux-postinstall/snapshot-jwm-tray-safe-ps4.sh": {
-    "mtime": 1797583211.839458,
-    "seen": 1797583229.773865,
-    "ast_hash": "0908b6642cbabc938f7b60820a51625c",
+    "mtime": 1797917999.244097,
+    "seen": 1797918172.276481,
+    "ast_hash": "04f397516e326c5e7e34571160a09f6a",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/sync-cursor-settings-from-mac.sh": {
@@ -1888,15 +1888,15 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-tray-clock.py": {
-    "mtime": 1797655236.462493,
-    "seen": 1797655326.884614,
-    "ast_hash": "d78e0d7d86b0215a28af8db69b019650",
+    "mtime": 1797917970.1169138,
+    "seen": 1797918172.276451,
+    "ast_hash": "b645be49995bf3f2e7ac0187cc2a6dcd",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-tray-clock.sh": {
-    "mtime": 1797574048.4298923,
-    "seen": 1797574111.351945,
-    "ast_hash": "1521e4a9a0e44b6cf29dc65a0efb8c3a",
+    "mtime": 1797917970.1091034,
+    "seen": 1797918172.276452,
+    "ast_hash": "36f0b078d2338fcb3ae1dac29bf2bc7a",
     "semantic_hash": ""
   },
   "README.md": {
@@ -2554,9 +2554,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-desktop-polish.sh": {
-    "mtime": 1797652482.942214,
-    "seen": 1797652521.602836,
-    "ast_hash": "55de0f868378c925db39b76ec7483257",
+    "mtime": 1797917990.1026134,
+    "seen": 1797918172.2763882,
+    "ast_hash": "8254d31370394201617f1235f3bbebb9",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-x-input-watchdog.sh": {
@@ -2596,9 +2596,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-jwmrc-failsafe.sh": {
-    "mtime": 1797600052.6235125,
-    "seen": 1797600065.95451,
-    "ast_hash": "aa4cff3e8348dca42614d0fe67a8b123",
+    "mtime": 1797917999.2534509,
+    "seen": 1797918172.276256,
+    "ast_hash": "7ecd026632b58dbaf61df680c9d9d6d7",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-kb-layout.sh": {
@@ -2632,21 +2632,21 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-tray-clock": {
-    "mtime": 1797574070.4642615,
-    "seen": 1797574111.3517902,
-    "ast_hash": "1521e4a9a0e44b6cf29dc65a0efb8c3a",
+    "mtime": 1797917970.112605,
+    "seen": 1797918172.276263,
+    "ast_hash": "36f0b078d2338fcb3ae1dac29bf2bc7a",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-tray-clock.py": {
-    "mtime": 1797655241.5809498,
-    "seen": 1797655326.884449,
-    "ast_hash": "d78e0d7d86b0215a28af8db69b019650",
+    "mtime": 1797917970.1198032,
+    "seen": 1797918172.276264,
+    "ast_hash": "b645be49995bf3f2e7ac0187cc2a6dcd",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-tray-jwmrc-sot.py": {
-    "mtime": 1797737994.907701,
-    "seen": 1797738360.069195,
-    "ast_hash": "a1609fd03ca8b46fe99e85e66b09cfec",
+    "mtime": 1797917999.259841,
+    "seen": 1797918172.276264,
+    "ast_hash": "6d27049caa69c00c8983ae905d09b61e",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-tray-normalize-shortcut-icons.py": {
@@ -2656,9 +2656,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-tray-order-lock.sh": {
-    "mtime": 1797739537.430207,
-    "seen": 1797740830.1830778,
-    "ast_hash": "198026c33483875d60610b52090b57c8",
+    "mtime": 1797917999.2661529,
+    "seen": 1797918172.276266,
+    "ast_hash": "36231ea22d5ac5d6ef350061e17960bb",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-tray-shortcut.sh": {
@@ -2722,9 +2722,9 @@
     "semantic_hash": ""
   },
   "scripts/check-tray-clock-viewable.sh": {
-    "mtime": 1797575087.3904243,
-    "seen": 1797575166.90934,
-    "ast_hash": "d137bb3379e58c97db23ee4e170204cc",
+    "mtime": 1797918144.175453,
+    "seen": 1797918172.276232,
+    "ast_hash": "8535b1cda01c71bd539f9f683adf7272",
     "semantic_hash": ""
   },
   "scripts/check-desktop-refresh-no-move.sh": {
@@ -2794,9 +2794,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/snapshot-jwm-tray-safe-ps4.sh": {
-    "mtime": 1797583225.9261255,
-    "seen": 1797583229.773708,
-    "ast_hash": "0908b6642cbabc938f7b60820a51625c",
+    "mtime": 1797917999.2492566,
+    "seen": 1797918172.2762702,
+    "ast_hash": "04f397516e326c5e7e34571160a09f6a",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/enable-sudo-terminal-ps4.sh": {
@@ -3460,9 +3460,15 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/fix-spotify-login-ps4.sh": {
-    "mtime": 1797917648.158295,
-    "seen": 1797917664.826321,
-    "ast_hash": "dc5e9a58f63412debf0c9beec9b27f87",
+    "mtime": 1797917691.9808557,
+    "seen": 1797917702.3838878,
+    "ast_hash": "b38ff3eec27c8f7e60e88510c56375d5",
+    "semantic_hash": ""
+  },
+  "docs/PS4-TRAY-STOCK.md": {
+    "mtime": 1797918168.452672,
+    "seen": 1797918172.276607,
+    "ast_hash": "5b5ef34662253e6e11f450c390bc5333",
     "semantic_hash": ""
   }
 }

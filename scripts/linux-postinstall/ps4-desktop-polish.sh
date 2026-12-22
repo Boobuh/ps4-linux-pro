@@ -220,73 +220,10 @@ elif [ -x "$HDD/ps4-jwmrc-failsafe.sh" ]; then
   bash "$HDD/ps4-jwmrc-failsafe.sh" psxita >/dev/null 2>&1 || true
 fi
 
-# Mid-tray clock: NEVER JWM <Clock> (any %S/%M redraws whole tray → TaskList blink).
-# Spacer placeholder + /usr/local/bin/ps4-tray-clock overlay paints only its text.
-step "jwm tray isolated overlay clock (no JWM Clock)"
-JWMRC=/home/psxita/.jwmrc
-# Boot-speed: skip rewrite when slot already present (Boot C: patch broke main → RESTORE ~62s)
-if [ -f "$JWMRC" ] && grep -q 'PS4-TRAY-CLOCK-BEGIN' "$JWMRC" 2>/dev/null; then
-  step "skip overlay clock jwmrc patch (stamp ok)"
-elif [ -f "$JWMRC" ]; then
-  if grep -q '<TaskList' "$JWMRC" && grep -q '<Dock/>' "$JWMRC"; then
-    cp -a "$JWMRC" "$JWMRC.bak-date-tray" 2>/dev/null || true
-    python3 - <<'PY' || true
-from pathlib import Path
-import re
-p = Path("/home/psxita/.jwmrc")
-t = p.read_text(encoding="utf-8", errors="replace")
-# Drop every JWM Clock
-t2 = re.sub(r"[ \t]*<Clock\b[^>]*>.*?</Clock>\s*", "", t, flags=re.S)
-slot = (
-    "        <!-- PS4-TRAY-CLOCK-BEGIN -->\n"
-    "        <Spacer width=\"420\"/>\n"
-    "        <!-- PS4-TRAY-CLOCK-END -->\n"
-)
-if "PS4-TRAY-CLOCK-BEGIN" not in t2:
-    # Insert after first mid-tray Spacer following TaskList
-    t2, n = re.subn(
-        r"(<TaskList[^/]*/>\s*<Spacer\s*/>\s*)",
-        r"\1" + slot,
-        t2,
-        count=1,
-        flags=re.S,
-    )
-    if n == 0:
-        t2, n = re.subn(
-            r"(<!-- PS4-TRAY-SHORTCUTS-BEGIN -->)",
-            slot + r"        <Spacer/>\n\1",
-            t2,
-            count=1,
-        )
-if "ps4-tray-clock" not in t2:
-    t2 = t2.replace(
-        "/usr/local/bin/ps4-kb-tray &amp;",
-        "/usr/local/bin/ps4-kb-tray &amp;\n       /usr/local/bin/ps4-tray-clock &amp;",
-        1,
-    )
-t2 = re.sub(
-    r'<TrayStyle group="true" list="all">',
-    '<TrayStyle group="false" list="desktop">',
-    t2,
-)
-if t2 != t:
-    p.write_text(t2, encoding="utf-8")
-    print("jwmrc: overlay clock slot OK")
-PY
-    # If patch invalidated start-menu gate, revert immediately (no RESTORE storm)
-    if [ -x /usr/local/sbin/ps4-jwmrc-failsafe.sh ]; then
-      if ! /usr/local/sbin/ps4-jwmrc-failsafe.sh check psxita >/dev/null 2>&1; then
-        if [ -f "$JWMRC.bak-date-tray" ]; then
-          cp -a "$JWMRC.bak-date-tray" "$JWMRC"
-          chown psxita:psxita "$JWMRC" 2>/dev/null || true
-          step "overlay clock patch reverted (kept valid jwmrc)"
-        fi
-        /usr/local/sbin/ps4-jwmrc-failsafe.sh psxita >/dev/null 2>&1 || true
-      fi
-    fi
-  fi
-  chown psxita:psxita "$JWMRC" 2>/dev/null || true
-fi
+# Tray clock (2026-12-22, user): stock JWM <Clock> owned by ps4-tray-jwmrc-sot.py +
+# ps4-jwmrc-failsafe.sh. The old overlay-clock slot patch lived here; it stripped <Clock>
+# and the overlay then hid under the tray. Nothing to do at boot any more.
+step "jwm tray clock = stock JWM <Clock> (sot/failsafe own it)"
 # Install overlay clock binary if present next to this script / already on HDD
 for src in \
   /usr/local/bin/ps4-tray-clock.py \

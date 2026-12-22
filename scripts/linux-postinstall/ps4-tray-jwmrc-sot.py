@@ -54,7 +54,11 @@ BT_MENU_BEGIN = "<!-- PS4-BT-TRAY-MENU-BEGIN -->"
 BT_MENU_END = "<!-- PS4-BT-TRAY-MENU-END -->"
 LOCK_LINE = "       /usr/local/sbin/ps4-tray-order-lock.sh once &amp;\n"
 KB_TRAY_LINE = "       /usr/local/bin/ps4-kb-tray &amp;\n"
-CLOCK_LINE = "       /usr/local/bin/ps4-tray-clock &amp;\n"
+# 2026-12-22 (user): tray back to STOCK psxitarch layout — menu | TaskList | freemem |
+# Dock(language) | JWM <Clock>. No Pager (1-4), no overlay clock window (it hid under the
+# tray: mapped but covered, keep-alive only checked Map State; and its flat 48 px box never
+# matched the tray outline). JWM <Clock> without %S repaints once a minute.
+CLOCK_XML = '        <Clock format="%a %d %b  %H:%M"/>\n'
 START_EASTER_LINE = "       /usr/local/bin/ps4-start-easter-egg &amp;\n"
 
 
@@ -93,7 +97,7 @@ def buttons_xml(items: list[tuple[str, str, str]]) -> str:
     for tid, icon, sid in items:
         if tid in DOCK_LIVE:
             continue
-        # Fixed 48×48 so a fat mid-tray clock Spacer cannot squeeze glyphs
+        # Fixed 48×48 so TaskList cannot squeeze glyphs
         if tid == "bluetooth":
             lines.append(
                 f'        <TrayButton width="48" height="48" icon="{icon}" '
@@ -132,7 +136,7 @@ def bt_tray_rootmenu_xml() -> str:
 def ensure_bt_tray_menu(text: str) -> str:
     block = bt_tray_rootmenu_xml()
     t = re.sub(
-        re.escape(BT_MENU_BEGIN) + r".*?" + re.escape(BT_MENU_END) + r"\s*",
+        r"[ \t]*" + re.escape(BT_MENU_BEGIN) + r".*?" + re.escape(BT_MENU_END) + r"\s*",
         "",
         text,
         flags=re.S,
@@ -193,47 +197,28 @@ def patch(text: str) -> str:
     # Drop orphan TrayButtons/Dock pasted after </JWM> (old sot bug when no <Clock>)
     t = re.sub(r"</JWM>\s*.*$", "</JWM>\n", t, count=1, flags=re.S)
 
-    # Prefer insert after overlay-clock spacer, else after JWM Clock, else before </Tray>
-    inserted = False
-    if "PS4-TRAY-CLOCK-END" in t:
-        t2, n = re.subn(
-            r"(<!-- PS4-TRAY-CLOCK-END -->\s*(?:<Spacer\s*/>\s*)?)",
-            r"\1" + shortcuts_then_dock,
-            t,
-            count=1,
-        )
-        if n:
-            t, inserted = t2, True
-    if not inserted and re.search(r"</Clock>", t):
-        if re.search(r"</Clock>\s*<Spacer\s*/>", t):
-            t, n = re.subn(
-                r"(</Clock>\s*<Spacer\s*/>)",
-                r"\1\n" + shortcuts_then_dock.rstrip("\n"),
-                t,
-                count=1,
-            )
-        else:
-            t, n = re.subn(
-                r"(</Clock>)",
-                r"\1\n" + shortcuts_then_dock.rstrip("\n"),
-                t,
-                count=1,
-            )
-        inserted = n > 0
-    if not inserted:
-        t2, n = re.subn(
-            r"(</Tray>)",
-            shortcuts_then_dock + r"\1",
-            t,
-            count=1,
-        )
-        if n:
-            t = t2
-        else:
-            # last resort — still never after </JWM>
-            t = t.replace("</JWM>", shortcuts_then_dock + "</JWM>", 1)
+    # Stock layout: strip overlay-clock slot, Pager, old Clock and flexible Spacers inside
+    # <Tray>, then append shortcuts + Dock + Clock right before </Tray>.
+    t = re.sub(r"[ \t]*<!-- PS4-TRAY-CLOCK-BEGIN -->.*?<!-- PS4-TRAY-CLOCK-END -->\s*", "", t, flags=re.S)
 
-    # Startup: order-lock + language StatusIcon + overlay clock
+    def _stock_tray(m: "re.Match[str]") -> str:
+        body = m.group(2)
+        body = re.sub(r"[ \t]*<Pager\b[^>]*/>\s*", "", body)
+        body = re.sub(r"[ \t]*<Pager\b[^>]*>.*?</Pager>\s*", "", body, flags=re.S)
+        body = re.sub(r"[ \t]*<Clock\b[^>]*/>\s*", "", body)
+        body = re.sub(r"[ \t]*<Clock\b[^>]*>.*?</Clock>\s*", "", body, flags=re.S)
+        body = re.sub(r"[ \t]*<Spacer\s*/>\s*", "", body)
+        body = re.sub(r"[ \t]*<Spacer\s+width=\"(?:[3-9]\d|\d{3,})\"\s*/>\s*", "", body)
+        body = body.rstrip() + "\n" + shortcuts_then_dock + CLOCK_XML
+        return m.group(1) + body + m.group(3)
+
+    t, n = re.subn(r"(<Tray\b[^>]*>)(.*?)(</Tray>)", _stock_tray, t, count=1, flags=re.S)
+    if not n:
+        t = t.replace("</JWM>", shortcuts_then_dock + CLOCK_XML + "</JWM>", 1)
+    # One desktop: with no Pager, windows sent to desktops 2-4 would be unreachable.
+    t = re.sub(r'<Desktops\s+width="\d+"\s+height="\d+"', '<Desktops width="1" height="1"', t)
+
+    # Startup: order-lock + language StatusIcon (overlay clock retired 2026-12-22)
     if "ps4-tray-order-lock.sh" not in t and "<StartupCommand>" in t:
         t = t.replace("</StartupCommand>", LOCK_LINE + "    </StartupCommand>", 1)
     t = re.sub(
@@ -254,8 +239,6 @@ def patch(text: str) -> str:
         "",
         t,
     )
-    if "<StartupCommand>" in t and "ps4-tray-clock &amp;" not in t:
-        t = t.replace("</StartupCommand>", CLOCK_LINE + "    </StartupCommand>", 1)
     t = re.sub(
         r"[ \t]*/usr/local/bin/ps4-start-easter-egg(?:\.py)?[ \t]*&amp;[ \t]*\n",
         "",

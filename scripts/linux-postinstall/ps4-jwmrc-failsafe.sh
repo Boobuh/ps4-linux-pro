@@ -3,9 +3,9 @@
 #
 # Golden standard (2026-12-17 Lightshot-proven):
 #   - Start menu (RootMenu 8, favorites, Applications include, mushroom → root:8)
-#   - Tray: height 48, clock mid (Spacers), shortcuts (lightshot…sound), Dock(language)
+#   - Tray (stock, 2026-12-22): height 48, menu | TaskList | freemem | Dock(language) | JWM <Clock>
 #   - Language = ps4-kb-tray StatusIcon (live EN/UA, never jwm -reload on toggle)
-#   - Mid-tray clock = ps4-tray-clock overlay (NOT JWM <Clock> — avoids tray blink)
+#   - No Pager, no overlay clock (ps4-tray-clock retired: it hid under the tray)
 #   - ps4-tray.conf (order, height, icon_size; language|applet)
 #
 # Restores from ~/.ps4-linux-pro-ui-safe / HDD /usr share / repo asset when bad,
@@ -145,7 +145,6 @@ need = [
     "ps4-tray-shortcut.sh",
     "<Dock",
     "ps4-kb-tray",  # live language StatusIcon launcher
-    "ps4-tray-clock",  # isolated mid-tray clock (not JWM <Clock>)
 ]
 for n in need:
     if n not in t:
@@ -153,13 +152,14 @@ for n in need:
 # Language must NOT be a TrayButton (that forced full-tray jwm -reload)
 if re.search(r'<TrayButton[^>]*icon="ps4-lang-tray', t):
     sys.exit(1)
-# NEVER-AGAIN: JWM <Clock %S> redraws entire tray → TaskList blink.
-# Mid-tray slot must be Spacer + overlay (PS4-TRAY-CLOCK markers), not <Clock>.
-if "<Clock" in t:
+# 2026-12-22 (user): stock tray — JWM <Clock> inside <Tray>, no overlay clock window
+# (it hid under the tray), no Pager. %S would repaint the tray every second → forbid it.
+_tray = re.search(r"<Tray\b[^>]*>.*?</Tray>", t, re.S)
+if not _tray or "<Clock" not in _tray.group(0):
     sys.exit(1)
-if "PS4-TRAY-CLOCK-BEGIN" not in t or "PS4-TRAY-CLOCK-END" not in t:
+if re.search(r'<Clock\b[^>]*format="[^"]*%S', t):
     sys.exit(1)
-if not re.search(r"PS4-TRAY-CLOCK-BEGIN.*?Spacer width=\"\d+\".*?PS4-TRAY-CLOCK-END", t, re.S):
+if "PS4-TRAY-CLOCK-BEGIN" in t:
     sys.exit(1)
 # Flat dump of categories into RootMenu = the tall broken menu
 if 'label="Accessories"' in t and 'label="Applications"' in t:
@@ -195,13 +195,11 @@ if startup:
             continue
         if re.search(r"/usr/local/bin/ps4-kb-tray(\s|&)", line):
             continue  # golden: live language glyph
-        if re.search(r"/usr/local/bin/ps4-tray-clock(\s|&)", line):
-            continue  # golden: isolated mid-tray clock
         if banned.search(line) or re.search(r"ps4-lan-tray(\s|&)", line):
             sys.exit(1)
-# Must have ≥4 shortcut TrayButtons INSIDE <Tray> (not orphaned after </JWM>)
+# Must have ≥1 shortcut TrayButton (freemem) INSIDE <Tray> (not orphaned after </JWM>)
 tray = re.search(r"<Tray\b[^>]*>.*?</Tray>", t, re.S)
-if not tray or tray.group(0).count("ps4-tray-shortcut.sh") < 4:
+if not tray or tray.group(0).count("ps4-tray-shortcut.sh") < 1:
     sys.exit(1)
 if "<Dock" not in (tray.group(0) if tray else ""):
     sys.exit(1)
@@ -382,14 +380,14 @@ snapshot_good() {
   {
     echo "snapshot=$(date -Is 2>/dev/null || date)"
     echo "label=golden-desktop-start-tray-apple-sf"
-    echo "covers=desktop,start-menu,tray-sot,lang-statusicon,pager-sf,clock-sf,tray-opacity-1.0"
+    echo "covers=desktop,start-menu,tray-sot,lang-statusicon,stock-tray,jwm-clock"
     echo "golden=2026-12-18"
     echo -n "tray_order_rtl="
     awk -F'|' '/^(sound|bluetooth|wifi|lan|lightshot|language)\|/{printf "%s%s", (n++?",":""), $1}' "$TRAY_CONF_LIVE" 2>/dev/null || true
     echo
     echo "height=$(awk -F= '/^height=/{print $2; exit}' "$TRAY_CONF_LIVE" 2>/dev/null || echo 48)"
     echo "language=ps4-kb-tray StatusIcon (Dock) — no jwm -reload on toggle"
-    echo "clock=ps4-tray-clock overlay SF Pro Text 17 (tray-clock.conf); pager TrayStyle/PagerStyle=SF Pro Text-12"
+    echo "clock=JWM <Clock> (stock tray 2026-12-22); no pager; overlay ps4-tray-clock retired"
     echo "restore=Start → Restore safe desktop  OR  sudo restore-jwm-safe-default-ps4.sh"
     echo "restore_alt=sudo /usr/local/sbin/ps4-jwmrc-failsafe.sh"
     echo "resnapshot=sudo /usr/local/sbin/snapshot-jwm-tray-safe-ps4.sh"

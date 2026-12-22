@@ -1,21 +1,19 @@
 <?xml version="1.0"?>
 <JWM>
-    <StartupCommand>
-       setxkbmap -layout us,ua -option grp:alt_shift_toggle,grp_led:scroll &amp;
+    <StartupCommand>       setxkbmap -layout us,ua -option grp:alt_shift_toggle,grp_led:scroll &amp;
 pcmanfm --desktop &amp;
        xset s off &amp;
        xset -dpms &amp;
        /usr/local/sbin/ps4-cec-ignore.sh &amp;
        ( sleep 2; bluetoothctl power on; bluetoothctl pairable on ) &amp;
        /usr/local/bin/ps4-kb-layout.sh apply-default &amp;
-           /usr/local/bin/ps4-kb-tray &amp;
+       /usr/local/bin/ps4-kb-tray &amp;
        /usr/local/sbin/ps4-tray-order-lock.sh once &amp;
        /usr/local/sbin/ps4-desktop-icon-snap.sh watch &amp;
            /usr/local/sbin/ps4-desktop-icons-failsafe.sh once &amp;
        /usr/local/sbin/ps4-desktop-icons-failsafe.sh watch &amp;
-           /usr/local/bin/ps4-tray-clock &amp;
            /usr/local/bin/ps4-start-easter-egg &amp;
-    </StartupCommand>
+</StartupCommand>
 
         <!-- The root menu. -->
     <RootMenu onroot="8">
@@ -77,43 +75,18 @@ pcmanfm --desktop &amp;
 
     </RootMenu>
 
-    <!-- PS4-BT-TRAY-MENU-BEGIN -->
-    <RootMenu name="ps4-bluetooth-tray" height="24">
-        <Include>exec:/usr/local/bin/ps4-bluetooth-tray-jwm-menu</Include>
-        <Separator/>
-        <Program icon="blueman.svg" label="Bluetooth settings">exec:/usr/local/bin/ps4-bluetooth-gui</Program>
-        <Program label="Pair DualShock 4 / DualSense">exec:/usr/local/sbin/ps4-dualshock-fix.sh</Program>
-        <Program label="Add a device (discoverable)">exec:/usr/local/bin/ps4-bt-adapter.sh discoverable</Program>
-        <Program label="Turn Bluetooth on">exec:/usr/local/bin/ps4-bt-adapter.sh on</Program>
-        <Program label="Turn Bluetooth off">exec:/usr/local/bin/ps4-bt-adapter.sh off</Program>
-    </RootMenu>
-    <!-- PS4-BT-TRAY-MENU-END -->
-
-    <!-- Tray at the bottom. -->
+<!-- Tray at the bottom. -->
     <Tray height="48" x="0" y="0" autohide="off">
 
         <TrayButton width="48" height="48" icon="psxita-tray.png">root:8</TrayButton>
         <Spacer width="2"/>
 
-        <Pager labeled="true"/>
-
-        <TaskList maxwidth="256"/>
-
-        <Spacer/>
-        
-        <!-- PS4-TRAY-CLOCK-BEGIN -->
-        <Spacer width="420"/>
-        <!-- PS4-TRAY-CLOCK-END -->
-<Spacer/>
+<TaskList maxwidth="256"/>
         <!-- PS4-TRAY-SHORTCUTS-BEGIN -->
         <TrayButton width="48" height="48" icon="ps4-freemem.png">exec:/usr/local/bin/ps4-tray-shortcut.sh freemem</TrayButton>
-        <TrayButton width="48" height="48" icon="ps4-lightshot.png">exec:/usr/local/bin/ps4-tray-shortcut.sh lightshot</TrayButton>
-        <TrayButton width="48" height="48" icon="ps4-wifi-tray.png">exec:/usr/local/bin/ps4-tray-shortcut.sh wifi</TrayButton>
-        <TrayButton width="48" height="48" icon="ps4-lan-tray.png">exec:/usr/local/bin/ps4-tray-shortcut.sh lan</TrayButton>
-        <TrayButton width="48" height="48" icon="bluetooth-tray-white.png" popup="ps4-bluetooth-tray">exec:/usr/local/bin/ps4-tray-shortcut.sh bluetooth</TrayButton>
-        <TrayButton width="48" height="48" icon="ps4-sound-tray.png">exec:/usr/local/bin/ps4-tray-shortcut.sh sound</TrayButton>
         <!-- PS4-TRAY-SHORTCUTS-END -->
         <Dock/>
+        <Clock format="%a %d %b  %H:%M"/>
 </Tray>
 
     <!-- Visual Styles -->
@@ -513,7 +486,7 @@ pcmanfm --desktop &amp;
 
     <!-- Virtual Desktops -->
     <!-- Desktop tags can be contained within Desktops for desktop names. -->
-    <Desktops width="4" height="1">
+    <Desktops width="1" height="1">
     <!-- Default background. Note that a Background tag can be
               contained within a Desktop tag to give a specific background
               for that desktop. -->
@@ -577,4 +550,16 @@ pcmanfm --desktop &amp;
     <Key mask="S" key="Print">exec:env LIGHTSHOT_MODE=full /usr/local/bin/ps4-tray-lightshot.sh</Key>
     <!-- PS4-KB-HOTKEY --><Key mask="C" key="space">exec:/usr/local/bin/ps4-kb-layout.sh toggle-quiet</Key><!-- /PS4-KB-HOTKEY -->
     <!-- PS4-TASKMGR-HOTKEY --><Key mask="CS" key="Escape">exec:/usr/local/bin/ps4-task-manager</Key><!-- /PS4-TASKMGR-HOTKEY -->
+    <!-- PS4-BT-TRAY-MENU-BEGIN -->
+    <RootMenu name="ps4-bluetooth-tray" height="24">
+        <Include>exec:/usr/local/bin/ps4-bluetooth-tray-jwm-menu</Include>
+        <Separator/>
+        <Program icon="blueman.svg" label="Bluetooth settings">exec:/usr/local/bin/ps4-bluetooth-gui</Program>
+        <Program label="Pair DualShock 4 / DualSense">exec:/usr/local/sbin/ps4-dualshock-fix.sh</Program>
+        <Program label="Add a device (discoverable)">exec:/usr/local/bin/ps4-bt-adapter.sh discoverable</Program>
+        <Program label="Turn Bluetooth on">exec:/usr/local/bin/ps4-bt-adapter.sh on</Program>
+        <Program label="Turn Bluetooth off">exec:/usr/local/bin/ps4-bt-adapter.sh off</Program>
+    </RootMenu>
+    <!-- PS4-BT-TRAY-MENU-END -->
+
 </JWM>

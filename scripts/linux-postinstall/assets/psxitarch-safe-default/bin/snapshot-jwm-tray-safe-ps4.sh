@@ -85,29 +85,8 @@ from pathlib import Path
 import re
 p = Path("$H/.jwmrc")
 t = p.read_text(encoding="utf-8", errors="replace")
-# Strip JWM Clock — overlay ps4-tray-clock owns mid-tray time
-t = re.sub(r"[ \t]*<Clock\b[^>]*>.*?</Clock>\s*", "", t, flags=re.S)
-if "PS4-TRAY-CLOCK-BEGIN" not in t:
-    slot = (
-        "        <!-- PS4-TRAY-CLOCK-BEGIN -->\n"
-        "        <Spacer width=\"420\"/>\n"
-        "        <!-- PS4-TRAY-CLOCK-END -->\n"
-    )
-    t2, n = re.subn(
-        r"(<TaskList[^/]*/>\s*<Spacer\s*/>\s*)",
-        r"\1" + slot,
-        t,
-        count=1,
-        flags=re.S,
-    )
-    if n:
-        t = t2
-if "ps4-tray-clock" not in t:
-    t = t.replace(
-        "/usr/local/bin/ps4-kb-tray &amp;",
-        "/usr/local/bin/ps4-kb-tray &amp;\n       /usr/local/bin/ps4-tray-clock &amp;",
-        1,
-    )
+# 2026-12-22: stock tray — keep JWM <Clock>; overlay ps4-tray-clock retired (hid under tray).
+t = re.sub(r"[ \t]*/usr/local/bin/ps4-tray-clock &amp;\n", "", t)
 # Pager 1–4 inherits TrayStyle Font on this JWM — Apple SF, NOT gothic clock.
 # Mid-tray datetime is Gtk overlay (ps4-tray-clock) with its own conf.
 spec = "SF Pro Text-12"
@@ -284,7 +263,7 @@ fi
   echo "golden=2026-12-18"
   echo "label=golden-desktop-start-tray-apple-sf"
   echo "tray_icons=Segoe Fluent (MIT) via assets/tray + apply-fluent-tray-icons-ps4.sh"
-  echo "clock=ps4-tray-clock overlay SF Pro Text 17 (tray-clock.conf); pager TrayStyle/PagerStyle=SF Pro Text-12; weekday/month from /etc/locale.conf"
+  echo "clock=JWM <Clock> (stock tray 2026-12-22); no pager; weekday/month from JWM locale"
   echo "start_egg=ps4-start-easter-egg X11 Map/Unmap PS logo while root menu open"
   echo "tray_opacity=1.0"
   echo "desktop_sort=none"
