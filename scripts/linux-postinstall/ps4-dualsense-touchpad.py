@@ -74,6 +74,8 @@ def main():
         if not data:
             break
         if data[0] == BT_FULL and len(data) >= 78:
+            if data[1] & 0x0F != 1:
+                continue          # BT mic audio frame (type 2, ps4-dualsense-audio.py), not pad state
             r = data[2:]
         elif data[0] == USB_FULL and len(data) >= 64:
             r = data[1:]

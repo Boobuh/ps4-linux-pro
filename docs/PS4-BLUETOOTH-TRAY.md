@@ -204,4 +204,4 @@ Press PS; it connected 13:58:34 (`hidraw2`, touchpad service started).
 Firmware build `Jul  4 2025 10:38:40`, fw_type 0x0002, sw_series 0x000b, hw_info 0x00000811,
 firmware 0x0110002a, update 0x0630. Report IDs in the BT descriptor: 0x01 0x05 0x08 0x09 0x0b 0x20 0x22
 0x31–0x39 0x80–0x83 0xf0–0xf7. 0x32–0x39 are the extended output reports the community uses for
-Bluetooth speaker/haptics audio and mic enable (see DualSense audio task).
+Bluetooth speaker/haptics audio and mic enable — done: [`PS4-DUALSENSE-AUDIO.md`](PS4-DUALSENSE-AUDIO.md).

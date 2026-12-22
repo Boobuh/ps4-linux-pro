@@ -1,0 +1,18 @@
+# DualSense speaker + mic over Bluetooth → PulseAudio "DualSense Speaker" / "DualSense Mic".
+# One instance per Bluetooth DualSense hidraw node (%i = hidrawN), pulled in by udev
+# (72-ps4-dualsense.rules) and stopped with the device. Runs as the desktop user so it can
+# reach that user's PulseAudio. Waits up to 2 min for PulseAudio, then retries. 2026-12-22.
+[Unit]
+Description=DualSense Bluetooth speaker/mic for PulseAudio (%i)
+BindsTo=dev-%i.device
+After=dev-%i.device
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=psxita
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+ExecStart=/usr/bin/python3 -u /usr/local/sbin/ps4-dualsense-audio.py %i
+Restart=on-failure
+RestartSec=10
+Nice=-10

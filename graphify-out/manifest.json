@@ -868,9 +868,9 @@
     "semantic_hash": "d925c631166a4078dd5bbca3dab50675"
   },
   "scripts/linux-postinstall/fix-bluetooth-ps4.sh": {
-    "mtime": 1797940802.113816,
-    "seen": 1797940959.946056,
-    "ast_hash": "2f1eecb0bcb0d91bcc1e350a28af7857",
+    "mtime": 1797943135.4029768,
+    "seen": 1797943227.353916,
+    "ast_hash": "e1eced69a8550f52bc19be8e0508ff4c",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/fix-desktop-rightclick-ps4.sh": {
@@ -1948,9 +1948,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BLUETOOTH-TRAY.md": {
-    "mtime": 1797940956.6829398,
-    "seen": 1797940959.946424,
-    "ast_hash": "311967e1f43f991dd1dedfee4d65f774",
+    "mtime": 1797943223.6644156,
+    "seen": 1797943227.354246,
+    "ast_hash": "0257ba646e4fed679321c258d0f33e67",
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-LOGS.md": {
@@ -1960,9 +1960,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-STATE.md": {
-    "mtime": 1797942340.8622653,
-    "seen": 1797942448.829621,
-    "ast_hash": "27c882baa62ffd003f6d6b06b5fee755",
+    "mtime": 1797943213.307581,
+    "seen": 1797943227.354251,
+    "ast_hash": "4c1d1cd008b67d7d8f82d77ed78775b6",
     "semantic_hash": ""
   },
   "docs/PS4-HOMEBREW-LOADER-PATTERNS.md": {
@@ -3436,9 +3436,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-dualsense-touchpad.py": {
-    "mtime": 1797905878.708722,
-    "seen": 1797906187.0342772,
-    "ast_hash": "efc5dbcf25f19b2398b0ed448e546a58",
+    "mtime": 1797943135.403493,
+    "seen": 1797943227.3539982,
+    "ast_hash": "740f6d6b9e05f2965000720d450513ba",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/install-hl2dm-ps4.sh": {
@@ -3475,6 +3475,18 @@
     "mtime": 1797942216.2034938,
     "seen": 1797942448.829395,
     "ast_hash": "8462543af5c700f30e5baec36b841af3",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/ps4-dualsense-audio.py": {
+    "mtime": 1797943135.4038253,
+    "seen": 1797943227.353997,
+    "ast_hash": "e0351d9bb9870f9d8bee65b6e240e8b5",
+    "semantic_hash": ""
+  },
+  "docs/PS4-DUALSENSE-AUDIO.md": {
+    "mtime": 1797943212.8795116,
+    "seen": 1797943227.354254,
+    "ast_hash": "96eb28ddfe12c78c4b5577adb53613c6",
     "semantic_hash": ""
   }
 }

@@ -102,6 +102,20 @@ if [[ -f "$SCRIPT_DIR/ps4-dualsense-touchpad.py" ]]; then
 	install -m644 "$SCRIPT_DIR/ps4-dualsense-touchpad@.service" /etc/systemd/system/
 	install -m644 "$SCRIPT_DIR/72-ps4-dualsense.rules" /etc/udev/rules.d/
 fi
+# DualSense speaker + mic over Bluetooth → PulseAudio (needs libopus). docs/PS4-DUALSENSE-AUDIO.md
+if [[ -f "$SCRIPT_DIR/ps4-dualsense-audio.py" ]]; then
+	pacman -Q opus >/dev/null 2>&1 || pacman -S --noconfirm --needed opus || true
+	install -m755 "$SCRIPT_DIR/ps4-dualsense-audio.py" /usr/local/sbin/
+	sed "s/^User=psxita$/User=$U/; s#/run/user/1000#/run/user/$(id -u "$U")#" \
+		"$SCRIPT_DIR/ps4-dualsense-audio@.service" >/etc/systemd/system/ps4-dualsense-audio@.service
+	systemctl daemon-reload
+	udevadm control --reload-rules
+	# start for a pad that is already connected
+	for h in /sys/class/hidraw/hidraw*; do
+		grep -qiE '^HID_ID=0005:0000054C:00000(CE6|DF2)' "$h/device/uevent" 2>/dev/null &&
+			systemctl start "ps4-dualsense-audio@${h##*/}.service" || true
+	done
+fi
 # Pads must be Trusted or BlueZ refuses their reconnect ("Refusing connection … unknown device").
 bluetoothctl devices 2>/dev/null | grep -iE "Wireless Controller|DualSense|DualShock" | awk '{print $2}' |
   while read -r mac; do timeout 10 bluetoothctl trust "$mac" >/dev/null 2>&1 || true; done
