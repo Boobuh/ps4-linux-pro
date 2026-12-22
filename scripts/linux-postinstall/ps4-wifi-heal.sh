@@ -53,21 +53,10 @@ sleep 3
 echo "$fn" >"$DRV/bind" 2>/dev/null || log "bind $fn failed"
 wait_netdev && healed "driver rebind"
 
-# Step 2: power-cycle the card by re-initialising its SD host (PCI 0000:00:14.3, sdhci-pci; carries
-# ONLY mmc0 = this Wi-Fi/BT card — Ethernet 14.1 / USB 14.7 are separate functions). Forces a fresh
-# FW download. Opt-in until proven on this kernel: touch /etc/ps4-wifi-heal.allow-host-reset
-HOST=0000:00:14.3 SDHCI=/sys/bus/pci/drivers/sdhci-pci
-if [[ -e /etc/ps4-wifi-heal.allow-host-reset && -e "$SDHCI/$HOST" ]]; then
-  log "FW hung → power-cycling SD host $HOST (Wi-Fi + Bluetooth card)"
-  echo "$HOST" >"$SDHCI/unbind" 2>/dev/null
-  sleep 3
-  echo "$HOST" >"$SDHCI/bind" 2>/dev/null || log "sdhci bind $HOST failed"
-  sleep 5
-  fn=$(wifi_fn)
-  [[ -n "$fn" ]] && wait_netdev && healed "SD host power-cycle"
-else
-  log "FW hung; host power-cycle not enabled (/etc/ps4-wifi-heal.allow-host-reset) — leaving it"
-fi
-log "FAILED: Wi-Fi netdev still missing after 3 rebinds (needs a reboot; Ethernet unaffected)"
+# NEVER-AGAIN (2026-12-22): do NOT unbind/bind the SD host 0000:00:14.3 (sdhci-pci). On kernel
+# 5.4.247-neocine the unbind oopses in the Baikal MSI teardown (bpcie_msi_free -> free_msi_irqs NULL
+# deref, pcim_release); the host never rebinds (ENODEV) -> Wi-Fi AND Bluetooth dead until reboot.
+# A hung Marvell FW therefore needs a reboot. Stop here.
+log "FAILED: Wi-Fi netdev still missing after driver rebind — FW hung, needs a reboot (Ethernet unaffected)"
 systemctl --no-block start ps4-bt-heal.service 2>/dev/null || true
 exit 1

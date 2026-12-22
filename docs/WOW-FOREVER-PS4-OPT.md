@@ -389,3 +389,7 @@ But: LLVM shader compiles on Jaguar push Wow to **2.2 GB RSS**, 1.6 GB swap, 47 
 `ERROR #109 Soft Lock (thread frozen 60 s)` at "Logging in to game server". So the green-shard A/B under
 LLVM never reached the world. **Keep `PS4_WOW_LLVM` off** unless RAM is freed (e.g. bigger swap on SSD /
 zram) — then retry to tell whether the shards are an ACO bug.
+
+**RAM headroom for the LLVM retry (2026-12-22):** zram raised 1024 → **1536 MB** (documented cap; never more,
+see `PS4-SWAP-PANIC-2026-12-15.md`), `vm.swappiness 100`, `vm.page-cluster 0` (harden script + console unit).
+The size applies at next boot; retry `PS4_WOW_LLVM=1` after that.

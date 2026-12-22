@@ -151,10 +151,8 @@ path), never touches eth0 / NetworkManager / active profiles; kill switch `/etc/
 Wi-Fi and BT heals share `/run/ps4-sdio-heal.lock` (a udev run once overlapped a manual run).
 
 **Proven: a driver rebind does NOT fix a hung FW** — probe logs `WLAN FW already running! Skip FW dnld`,
-then `Timeout cmd id = 0xa9` → `_mwifiex_fw_dpc: unregister device` (3/3 tries). Needs a card power-cycle:
-step 2 re-initialises SD host `0000:00:14.3` (`sdhci-pci`, carries only `mmc0`; Ethernet `14.1` / USB
-`14.7` are separate functions). **Opt-in, not yet proven on this kernel:**
-`touch /etc/ps4-wifi-heal.allow-host-reset`. Without it the heal stops after one rebind; a reboot clears it.
+then `Timeout cmd id = 0xa9` → `_mwifiex_fw_dpc: unregister device`. A card power-cycle via the SD host
+is **unsafe** (kernel oops, see NEVER-AGAIN below), so the heal stops after one rebind; **a reboot clears it**.
 
 ## Every paired device: trust + auto-reconnect (2026-12-22, proven)
 
@@ -181,3 +179,9 @@ Started per pad by `72-ps4-dualsense.rules` → `ps4-dualsense-touchpad@hidrawN.
 hidraw device: exits on disconnect, no polling). The same rule hides the hid-generic event/js duplicate
 (root 0600) so WoW lists the pad once (Wine uses hidraw). Installed by `fix-bluetooth-ps4.sh`.
 Proof 2026-12-22: udev `ID_INPUT_TOUCHPAD=1`, `xinput` shows it as slave pointer, 0x31 reports flowing.
+
+**NEVER-AGAIN — SD host power-cycle (2026-12-22):** unbinding `0000:00:14.3` from `sdhci-pci` (the old
+opt-in step 2 of `ps4-wifi-heal.sh`, `/etc/ps4-wifi-heal.allow-host-reset`) **oopses kernel 5.4.247-neocine**:
+`bpcie_msi_free(43)` → `BUG: NULL pointer dereference` in `free_msi_irqs` ← `pcim_release`. The host then
+refuses to bind again (`ENODEV`, `drivers_probe` no-op) → Wi-Fi **and** Bluetooth (pads) gone until reboot.
+Step removed from the script; the opt-in file is deleted. A hung Marvell FW = reboot. Ethernet unaffected.

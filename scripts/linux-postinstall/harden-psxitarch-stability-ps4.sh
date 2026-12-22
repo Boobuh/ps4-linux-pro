@@ -22,7 +22,9 @@ vm.dirty_background_ratio = 5
 vm.dirty_ratio = 15
 vm.dirty_expire_centisecs = 1500
 vm.dirty_writeback_centisecs = 100
-vm.swappiness = 60
+# zram is first swap (prio above the 2G disk file): push idle anon pages there early, read 1 page at a time.
+vm.swappiness = 100
+vm.page-cluster = 0
 # Prefer killing the fat Electron app over sshd/jwm.
 vm.oom_kill_allocating_task = 1
 EOF
@@ -39,7 +41,7 @@ fi
 
 # --- 3) zram swap (RAM-backed; avoids growing Arch.img with a swapfile) ---
 # Cap: never size zram ≈ physical RAM (4G zram on 4G RAM + 25G dd → 2026-12-15 panic).
-ZRAM_SIZE_MB="${PS4_ZRAM_MB:-1024}"
+ZRAM_SIZE_MB="${PS4_ZRAM_MB:-1536}"  # 2026-12-22: 1536 = documented cap (WoW + LLVM headroom)
 if [[ "${ZRAM_SIZE_MB}" -gt 1536 ]]; then
   echo "WARN: capping zram ${ZRAM_SIZE_MB}M → 1536M (PS4 ~4G RAM safety)" >&2
   ZRAM_SIZE_MB=1536

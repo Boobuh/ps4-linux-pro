@@ -928,9 +928,9 @@
     "semantic_hash": "fd26329d767e442014c7fb0a457b2204"
   },
   "scripts/linux-postinstall/harden-psxitarch-stability-ps4.sh": {
-    "mtime": 1797723629.407327,
-    "seen": 1797723768.742712,
-    "ast_hash": "eaf73e3730c81529f2eed61d9cc1894f",
+    "mtime": 1797912511.6441252,
+    "seen": 1797912535.724481,
+    "ast_hash": "41e84835872de1257bd77adb449280a4",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/heal-boot-warnings-ps4.sh": {
@@ -1948,9 +1948,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BLUETOOTH-TRAY.md": {
-    "mtime": 1797906326.41007,
-    "seen": 1797907397.467061,
-    "ast_hash": "083fce5f71e62e2e53b35483a854fd76",
+    "mtime": 1797912480.349736,
+    "seen": 1797912535.7247202,
+    "ast_hash": "4a3972644e5f652db424558852bddde8",
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-LOGS.md": {
@@ -2080,9 +2080,9 @@
     "semantic_hash": ""
   },
   "docs/WOW-FOREVER-PS4-OPT.md": {
-    "mtime": 1797912015.6314106,
-    "seen": 1797912018.844425,
-    "ast_hash": "331ec072637f04fa94b5fbf72d6bb6ab",
+    "mtime": 1797912533.166973,
+    "seen": 1797912535.72475,
+    "ast_hash": "8aea0b3a448d5547bf71a6b8c25cd5fb",
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/README.md": {
@@ -3430,9 +3430,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-wifi-heal.sh": {
-    "mtime": 1797903649.5076146,
-    "seen": 1797903676.713978,
-    "ast_hash": "3f9aa53fbbbbaa8f68b9aaeb18d60320",
+    "mtime": 1797912463.8711472,
+    "seen": 1797912535.7246091,
+    "ast_hash": "9ae5dc039df1376d2127b7045bdaf7ec",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-dualsense-touchpad.py": {
