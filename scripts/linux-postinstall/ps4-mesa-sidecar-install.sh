@@ -45,9 +45,12 @@ else
   exit 1
 fi
 
+# Keep the opt-in real LLVM 11 (PS4_WOW_LLVM=1; see wow-forever-launch-ps4.sh) across re-extracts.
+[[ -d "$PREFIX/llvm11-real" && ! -d "$src/llvm11-real" ]] && mv "$PREFIX/llvm11-real" "$tmpdir/keep-llvm11-real"
 rm -rf "$PREFIX"
 mkdir -p "$(dirname "$PREFIX")"
 cp -a "$src" "$PREFIX"
+[[ -d "$tmpdir/keep-llvm11-real" ]] && mv "$tmpdir/keep-llvm11-real" "$PREFIX/llvm11-real"
 
 ICD_DIR="$PREFIX/share/vulkan/icd.d"
 mkdir -p "$ICD_DIR"

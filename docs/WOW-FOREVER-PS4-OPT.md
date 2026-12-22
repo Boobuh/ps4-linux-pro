@@ -292,7 +292,7 @@ How the launcher does it (`PS4_WOW_BNET=1` default; opt out `touch ~/.config/ps4
 - Wow runs inside the BN Wine virtual desktop (blue frame). Works; cursor/look on JWM not yet judged.
 - `wineserver -k` does **not** kill old `ps4-run-heavy`/`start.exe` wrappers — they respawn old-env BN/Wow on the next wineserver. Kill those pids too.
 
-### NEVER-AGAIN: `PS4_WOW_LLVM=1` crashes Wow at device create (2026-12-21, build 71542)
+### NEVER-AGAIN: `PS4_WOW_LLVM=1` crashes Wow at device create (2026-12-21, build 71542) — cause: shim LLVM, see 2026-12-22 below
 
 A/B test for the green/red "shard" artifacts put `PS4_WOW_LLVM=1` in `~/.config/ps4-wow-env` →
 `RADV_DEBUG=…,llvm,…`. Every Play after that died before the first frame: `Errors/*_Crash_*.txt`
@@ -372,3 +372,20 @@ potato config (applied at next launch) instead.
 Shards are surface-bound green texels on wood/barrels: a RADV/Liverpool rendering bug, not a CVar. Remaining suspect:
 texture layout/tiling of small mip levels in the Liverpool addrlib/ac_gpu_info sidecar patches, or an
 ACO (MUBUF-addr64) miscompile — needs a driver rebuild + shader/image dump, not a runtime switch.
+
+### LLVM crash root cause found; LLVM still not usable on 4 GB (2026-12-22)
+
+The 2026-12-21 "`PS4_WOW_LLVM=1` crashes at device create" was **not** an LLVM/RADV bug: the sidecar's
+`lib64/libLLVM-11.so.1` is the 16 KB `ps4-llvm11-shim.c` stub that forwards to Arch `llvm-libs-git
+11.0.0_r355126` (a pre-release snapshot, different C++ ABI). ACO barely touches LLVM, so only the
+LLVM backend broke. Fix (opt-in): the real Ubuntu `libLLVM-11.so.1` (83 MB) + `libedit.so.2`,
+`libtinfo.so.6`, `libbsd.so.0`, `libffi.so.7` in `/opt/mesa-ps4-patched/llvm11-real/` (from
+`tmp/mesa-sidecar-build/out/vkdeps`). The launcher links them into the vk-only dir **only** when
+`PS4_WOW_LLVM=1` (and puts the shim back otherwise); `ps4-mesa-sidecar-install.sh` keeps the folder
+across tarball re-extracts. Proof: `Wow_dxgi.log` "AMD RADV LIVERPOOL (LLVM 11.0.0)", `Dx11 Device Create
+Successful`, `/proc/PID/maps` shows only `llvm11-real/libLLVM-11.so.1`.
+
+But: LLVM shader compiles on Jaguar push Wow to **2.2 GB RSS**, 1.6 GB swap, 47 % iowait → WoW watchdog
+`ERROR #109 Soft Lock (thread frozen 60 s)` at "Logging in to game server". So the green-shard A/B under
+LLVM never reached the world. **Keep `PS4_WOW_LLVM` off** unless RAM is freed (e.g. bigger swap on SSD /
+zram) — then retry to tell whether the shards are an ACO bug.

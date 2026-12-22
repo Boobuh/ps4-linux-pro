@@ -141,6 +141,21 @@ if [[ -n "$_mesa_lib" ]]; then
       "$_mesa_lib"/*) ln -sfn "$_dep" "$_vk_only/$(basename "$_dep")" ;;
     esac
   done < <(ldd "$_mesa_lib/libvulkan_radeon.so" 2>/dev/null | awk '/=> \// {print $3}')
+  # LLVM backend needs the REAL Ubuntu LLVM 11 the sidecar was built against: the default
+  # libLLVM-11.so.1 is a 5-symbol shim over llvm-libs-git r355126 (pre-release snapshot,
+  # different ABI) — fine for ACO, crashes RADV_DEBUG=llvm at device create (2026-12-21).
+  # Opt-in only: real lib + its deps live in $MESA_PS4/llvm11-real (ps4-mesa-sidecar-install.sh).
+  _real="$MESA_PS4/llvm11-real"
+  for _base in libLLVM-11.so.1 libedit.so.2 libtinfo.so.6 libbsd.so.0 libffi.so.7; do
+    if [[ "${PS4_WOW_LLVM:-0}" == "1" && -f "$_real/$_base" ]]; then
+      ln -sfn "$_real/$_base" "$_vk_only/$_base"
+    elif [[ "$(readlink "$_vk_only/$_base" 2>/dev/null)" == "$_real/"* ]]; then
+      rm -f "$_vk_only/$_base"
+      [[ -e "$_mesa_lib/$_base" ]] && ln -sfn "$_mesa_lib/$_base" "$_vk_only/$_base"
+    fi
+  done
+  [[ "${PS4_WOW_LLVM:-0}" == "1" ]] && echo "llvm: real LLVM 11 from $_real"
+  unset _real
   export LD_LIBRARY_PATH="${_vk_only}:${LD_LIBRARY_PATH:-}"
   unset LIBGL_DRIVERS_PATH MESA_LOADER_DRIVER_OVERRIDE
   if [[ -f "$MESA_PS4/share/vulkan/icd.d/radeon_icd.x86_64.json" ]]; then

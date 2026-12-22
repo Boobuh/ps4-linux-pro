@@ -1,7 +1,7 @@
 # Graph Report - ps4-linux-pro  (2026-12-22)
 
 ## Corpus Check
-- 483 files · ~476,982 words
+- 483 files · ~477,319 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 146 file(s) not represented in the graph (top: .mdc 42, (none) 23, .service 16)
 - WARNING: 146 of 716 files seen (20%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
@@ -12,7 +12,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `58e481d5`
+- Built from commit: `c9461acf`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1816,7 +1816,7 @@ Cohesion: 0.11
 Nodes (9): apply_system_time_locale(), _conf_paths(), _family_installed(), main(), _max_clock_width_px(), read_font_conf(), _read_locale_conf(), resolve_font_description() (+1 more)
 
 ## Knowledge Gaps
-- **1133 isolated node(s):** `Ctrl`, `Graph`, `Lang`, `m_CurrentView`, `m_FlipArgs` (+1128 more)
+- **1133 isolated node(s):** `PATH`, `LD_LIBRARY_PATH`, `WINEARCH`, `WINEDEBUG`, `DISPLAY` (+1128 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1978 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **164 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -1824,15 +1824,15 @@ Nodes (9): apply_system_time_locale(), _conf_paths(), _family_installed(), main(
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `String` connect `String` to `JUnitReporter`, `TestCase`, `LinuxBootConfigLite.cpp`, `Utility`, `doctest.h`, `XmlWriter`, `HttpsDownload.cpp`, `SettingsView`, `SubcaseSignature`, `FailSafe.c`, `Ps4Log`, `Graphics.cpp`, `LinuxInstallDetect.cpp`, `JUnitTestCaseData`, `AppFileLog`, `InitramfsSelect.cpp`, `StringContains`, `arch_grow_test.cpp`, `ResultBuilder::log`, `Dev PATH in this repo`, `ContextOptions`, `StringContains`?**
-  _High betweenness centrality (0.173) - this node is a cross-community bridge._
+  _High betweenness centrality (0.194) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `Controller` (e.g. with `CreditView::Update()` and `LinuxLoaderView::LeaveSubScreen()`) actually correct?**
   _`Controller` has 6 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `Ctrl`, `Graph`, `Lang` to the rest of the system?**
+- **What connects `PATH`, `LD_LIBRARY_PATH`, `WINEARCH` to the rest of the system?**
   _1133 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Application` be split into smaller, more focused modules?**
   _Cohesion score 0.07126436781609195 - nodes in this community are weakly interconnected._
 - **Why does `Ps4LogLevel` connect `Ps4Log` to `String`?**
-  _High betweenness centrality (0.083) - this node is a cross-community bridge._
+  _High betweenness centrality (0.089) - this node is a cross-community bridge._
 - **Are the 20 inferred relationships involving `Graphics` (e.g. with `CreditView::Render()` and `chipWidth()`) actually correct?**
   _`Graphics` has 20 INFERRED edges - model-reasoned connections that need verification._
 - **Should `ps4_gbe.c` be split into smaller, more focused modules?**

@@ -2080,9 +2080,9 @@
     "semantic_hash": ""
   },
   "docs/WOW-FOREVER-PS4-OPT.md": {
-    "mtime": 1797909302.5073915,
-    "seen": 1797909307.091955,
-    "ast_hash": "b9ac3a3ac5bcc234fe4fe2b03dc785f6",
+    "mtime": 1797912015.6314106,
+    "seen": 1797912018.844425,
+    "ast_hash": "331ec072637f04fa94b5fbf72d6bb6ab",
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/README.md": {
@@ -2392,9 +2392,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-launch-ps4.sh": {
-    "mtime": 1797906326.4310324,
-    "seen": 1797907397.466978,
-    "ast_hash": "e2fc9e44f3d46ae58b76a14f2569c656",
+    "mtime": 1797909685.241781,
+    "seen": 1797912018.844278,
+    "ast_hash": "db45222e7a7b7aca3bb9a8cd99c6a309",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-potato-config.sh": {
@@ -3016,9 +3016,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-mesa-sidecar-install.sh": {
-    "mtime": 1797792623.8127759,
-    "seen": 1797792626.775718,
-    "ast_hash": "34fa0bedfc668224dbfdb14599e0e99b",
+    "mtime": 1797909704.8301268,
+    "seen": 1797912018.844198,
+    "ast_hash": "368524f98f400e63fd09134dd1d04c0d",
     "semantic_hash": ""
   },
   "scripts/check-boot-health-write.sh": {
