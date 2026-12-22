@@ -319,6 +319,11 @@ NEVER-AGAIN: Bluetooth pads live under **`/devices/virtual/bluetooth/…`** on t
 twin with `DEVPATH=="/devices/virtual/misc/uhid/*"` only — `DEVPATH!="/devices/virtual/*"` excluded the
 real pad, udev dropped its services and the touchpad/audio/twin all stopped.
 
+NEVER-AGAIN (2026-12-22, measured): never run `udevadm trigger --action=change --subsystem-match=hidraw`
+(or unbind/rebind a pad) while Wine runs. Wine opened a second fd on the raw node; after the node went
+away `winedevice.exe` kept reading it — ~10 000 EIO reads / 2 s, one thread at ~90 % CPU — and WoW FPS
+dropped by about half until WoW (the whole wineserver) was restarted. Deploy udev rule changes with WoW closed.
+
 Mic tray: showed "not connected" for a connected pad after boot — PulseAudio refused connections for a
 moment under WoW load and the tray kept that view. Pad presence + mute now come from sysfs and
 `/run/ps4-pad-mic`; a 10 s safety refresh can never die on an exception.

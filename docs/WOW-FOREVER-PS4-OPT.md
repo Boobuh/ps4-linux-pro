@@ -422,3 +422,9 @@ square". Our Config.wtf already has `shadowMode 0`, `graphicsShadowQuality 0`, `
 under characters; on this driver stack it renders as a square. Next: find the cvar that removes the blob
 (test in-game with `/console <cvar> 0` while WoW runs, then add it to the potato SETS — WoW rewrites
 Config.wtf at exit, the launcher re-applies `--perf-only` keys each start). Verify with a screenshot.
+
+Tested 2026-12-22 in-game with screenshots (Booty Bay): `graphicsShadowQuality 1` (Fair, the fix from the
+Blizzard "Shadow rectangle bug" thread) — square stays, FPS 14.3 → 12.9; `graphicsTextureResolution 1` —
+square stays. Both reverted to 0. No cvar removes the blob in current clients (`shadowLOD` is gone).
+Next test: WoW closed, `_forever_/Cache` + `_forever_/Wow.dxvk-cache` deleted (both rebuild), relaunch.
+Sources: warcraft.wiki.gg/wiki/CVar_shadowMode, us.forums.blizzard.com/en/wow/t/shadow-rectangle-bug/1511167.
