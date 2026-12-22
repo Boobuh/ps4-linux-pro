@@ -461,7 +461,9 @@ chmod 644 /etc/systemd/system/ps4-hdmi-guard.service
 cat >/etc/systemd/system/ps4-hdmi-bravia-heal.service <<'EOF'
 [Unit]
 Description=PS4 HDMI Bravia soft-first heal (rare HPD)
-After=ps4-desktop-prep.service ps4-display-stay-on.service
+# NEVER-AGAIN 2026-12-22: display-stay-on is After=multi-user.target, so without the explicit
+# multi-user.target here systemd saw an ordering cycle at boot and dropped this job (error on TV).
+After=ps4-desktop-prep.service multi-user.target ps4-display-stay-on.service
 ConditionPathExists=/usr/local/sbin/ps4-hdmi-bravia-heal.sh
 
 [Service]

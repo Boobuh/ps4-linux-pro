@@ -200,8 +200,15 @@ ensure_kb_tray() {
 # re-run on restart — jwmrc <RestartCommand> calls `order-lock once`, which lands here.
 ensure_stock_applets() {
   local name cmd
-  for name in nm-applet pasystray blueman-applet blueman-tray ps4-bt-battery-tray; do
+  for name in dunst nm-applet pasystray blueman-applet blueman-tray ps4-bt-battery-tray; do
     case "$name" in
+      dunst)
+        # NEVER-AGAIN 2026-12-22: without a notification daemon blueman shows a "Connected"
+        # WINDOW the user must close on every pad reconnect. dunst must own
+        # org.freedesktop.Notifications BEFORE blueman-applet starts. Not via systemd
+        # dunst.service: its Type=dbus start times out on this box and kills dunst.
+        pgrep -u "$uid" -x dunst >/dev/null 2>&1 && continue
+        cmd=/usr/bin/dunst ;;
       ps4-bt-battery-tray)
         # one icon + battery % per connected Bluetooth device (event-driven, docs/PS4-BLUETOOTH-TRAY.md)
         pgrep -u "$uid" -f '^/usr/bin/python3 /usr/local/sbin/ps4-bt-battery-tray.py' >/dev/null 2>&1 && continue
@@ -228,10 +235,15 @@ ensure_stock_applets() {
     esac
     [[ -x "${cmd%% *}" ]] || continue
     log "ensure_stock_applets: starting $name"
-    runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
+    # NEVER-AGAIN 2026-12-22: StartupCommand runs this as the desktop user, and runuser
+    # only works as root — every applet then waited ~2 min for polish (root) to start it.
+    local as_user=(runuser -u "$U" --)
+    [[ $EUID -eq 0 ]] || as_user=()
+    "${as_user[@]}" env -u XAUTHORITY DISPLAY=:0 \
       HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
       DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
       bash -c "cd /home/psxita; setsid -f $cmd </dev/null >>/tmp/ps4-$name.log 2>&1" 9>&- || true
+    [[ $name == dunst ]] && sleep 1
   done
 }
 

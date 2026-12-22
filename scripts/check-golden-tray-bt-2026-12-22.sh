@@ -19,14 +19,22 @@ grep -v '^[[:space:]]*#' "$P/ps4-desktop-polish.sh" | grep -qE 'pkill[^#]*-x (nm
 grep -q 'ps4-tray-order-lock.sh once' "$P/ps4-desktop-polish.sh" \
   || bad "ps4-desktop-polish.sh lacks the final tray-applet pass"
 
-# tray conf: ours = freemem + lightshot + language; stock applets cover wifi/lan/bluetooth/sound
+# tray conf: ours = freemem + wifi + lightshot + language; stock applets cover lan/bluetooth/sound
+# (stock nm-applet draws ONE icon for the primary link — LAN — so Wi-Fi needs our button; user 2026-12-22)
 for c in "$P/ps4-tray.conf" "$G/ps4-tray.conf"; do
-  for id in freemem lightshot language; do
+  for id in freemem wifi lightshot language; do
     grep -qE "^$id\|[^|]*\|[^|]*\|1$" "$c" || bad "$c: $id must be enabled"
   done
-  for id in wifi lan bluetooth sound; do
+  for id in lan bluetooth sound; do
     grep -qE "^$id\|[^|]*\|[^|]*\|0$" "$c" || bad "$c: $id TrayButton must be off (stock applet duplicates it)"
   done
+done
+
+# notifications: dunst before blueman, else a "Connected" window on every pad reconnect;
+# order-lock runs as the desktop user from StartupCommand, where runuser fails
+for f in "$P/ps4-tray-order-lock.sh" "$G/bin/ps4-tray-order-lock.sh"; do
+  grep -q 'for name in dunst nm-applet' "$f" || bad "$f: dunst must be ensured first"
+  grep -q 'EUID -eq 0' "$f" || bad "$f: applet start must not require root (runuser)"
 done
 
 # tray edits must restart JWM (reload = menus only); clock keeps seconds
