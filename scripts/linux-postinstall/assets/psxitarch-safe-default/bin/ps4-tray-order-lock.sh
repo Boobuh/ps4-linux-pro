@@ -200,7 +200,7 @@ ensure_kb_tray() {
 # re-run on restart — jwmrc <RestartCommand> calls `order-lock once`, which lands here.
 ensure_stock_applets() {
   local name cmd
-  for name in dunst nm-applet pasystray blueman-applet blueman-tray ps4-bt-battery-tray; do
+  for name in dunst nm-applet pasystray blueman-applet blueman-tray ps4-bt-battery-tray ps4-mic-tray; do
     case "$name" in
       dunst)
         # NEVER-AGAIN 2026-12-22: without a notification daemon blueman shows a "Connected"
@@ -209,6 +209,11 @@ ensure_stock_applets() {
         # dunst.service: its Type=dbus start times out on this box and kills dunst.
         pgrep -u "$uid" -x dunst >/dev/null 2>&1 && continue
         cmd=/usr/bin/dunst ;;
+      ps4-mic-tray)
+        # DualSense mic: on / muted (pad button, LED) / not connected; menu = mute, input, settings
+        pgrep -u "$uid" -f '^/usr/bin/python3 /usr/local/sbin/ps4-mic-tray.py' >/dev/null 2>&1 && continue
+        cmd="/usr/bin/python3 /usr/local/sbin/ps4-mic-tray.py"
+        [[ -f /usr/local/sbin/ps4-mic-tray.py ]] || continue ;;
       ps4-bt-battery-tray)
         # one icon + battery % per connected Bluetooth device (event-driven, docs/PS4-BLUETOOTH-TRAY.md)
         pgrep -u "$uid" -f '^/usr/bin/python3 /usr/local/sbin/ps4-bt-battery-tray.py' >/dev/null 2>&1 && continue

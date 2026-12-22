@@ -241,12 +241,25 @@ def read_mic_muted(pad_id):
 
 
 def write_mic_muted(pad_id, muted):
+    """Root (pad button) and the desktop user (ps4-mic-tray.py menu) both write: sticky world-writable dir."""
     try:
-        os.makedirs(MIC_DIR, mode=0o755, exist_ok=True)
-        tmp = f"{MIC_DIR}/.{pad_id}"
+        path = f"{MIC_DIR}/{pad_id}"
+        data = b"1\n" if muted else b"0\n"
+        try:                                   # exists: overwrite the 2 bytes in place — the dir is
+            fd = os.open(path, os.O_WRONLY)    # sticky (1777), so renaming over root's file is EPERM
+            try:
+                os.write(fd, data)
+            finally:
+                os.close(fd)
+            return
+        except FileNotFoundError:
+            pass
+        os.makedirs(MIC_DIR, exist_ok=True)
+        os.chmod(MIC_DIR, 0o1777)
+        tmp = f"{MIC_DIR}/.{pad_id}.{os.getpid()}"
         with open(tmp, "w") as f:
             f.write("1\n" if muted else "0\n")
-        os.chmod(tmp, 0o644)
+        os.chmod(tmp, 0o666)
         os.replace(tmp, mic_state_path(pad_id))
     except OSError as err:
         log(f"mic state file: {err}")

@@ -271,3 +271,25 @@ hears silence too. The DS4 has no mic button.
 Golden: installed by `fix-bluetooth-ps4.sh` (also in `bluetooth-golden/bin`), restored by boot heal
 (`ps4-ui-boot-heal.sh` manifest, HDD copies in `/ps4hdd/system/boot`), guarded by
 `scripts/check-golden-tray-bt-2026-12-22.sh`.
+
+## Microphone tray icon, Windows-style (2026-12-22)
+
+`ps4-mic-tray.py`: its own tray icon (started by `ps4-tray-order-lock.sh` with the stock applets).
+
+| Icon | Meaning |
+|------|---------|
+| `mic-on` (green mic) | DualSense connected, mic live |
+| `mic-off` (mic + red ✕) | muted — pad mic button (LED lit) or this icon |
+| `audio-input-microphone-none-panel` | no DualSense connected |
+
+Like Windows: **hover** = state + "In use by: <apps recording>"; **left click** = fixed-width flyout under
+the icon (input device, mute button, level slider 0–150 %, "Sound settings" → pavucontrol Input Devices);
+Esc / click elsewhere closes it; **right click** = Mute/Unmute + Sound settings.
+Mute from the tray writes the same `/run/ps4-pad-mic/<pad>` file as the pad button; the touchpad daemon
+polls it (0.25 s) and sets the pad LED + hardware mute, the audio daemon mutes PulseAudio. For a non-pad
+input device the button uses PulseAudio's source mute. Event-driven (`pactl subscribe` + a cheap stat).
+
+NEVER-AGAIN: `/run/ps4-pad-mic` is sticky (1777) so root and the desktop user can both write; the user may
+NOT rename over root's file (EPERM, tray mute silently did nothing). Writers overwrite the 2-byte file in
+place. Proven 2026-12-22: tray mute → file 1, `dualsense_mic` Mute: yes, daemon "mic MUTED (tray)", icon ✕;
+unmute reverses all.

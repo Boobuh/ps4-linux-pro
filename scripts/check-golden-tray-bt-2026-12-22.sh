@@ -80,6 +80,18 @@ for x in ps4_pad_input.py ps4-pad-desktop-keys.py ps4-dualsense-touchpad.py ps4-
   grep -q "/$x|" "$P/ps4-ui-boot-heal.sh" || bad "boot heal does not restore $x"
 done
 
+# Mic tray (user 2026-12-22): own icon, Windows-style (flyout / menu / "in use by"); on / muted / not connected.
+for f in "$P/ps4-tray-order-lock.sh" "$G/bin/ps4-tray-order-lock.sh"; do
+  grep -q 'ps4-bt-battery-tray ps4-mic-tray; do' "$f" || bad "$f does not start the mic tray"
+done
+grep -q 'ps4-mic-tray.py' "$P/fix-bluetooth-ps4.sh" || bad "BT installer does not install the mic tray"
+grep -q '/ps4-mic-tray.py|' "$P/ps4-ui-boot-heal.sh" || bad "boot heal does not restore the mic tray"
+for f in "$P/ps4-mic-tray.py" "$P/ps4_pad_input.py"; do
+  # /run/ps4-pad-mic is sticky 1777: renaming over root's state file is EPERM for the desktop user
+  grep -q 'fd = os.open(path, os.O_WRONLY)' "$f" || bad "$f must overwrite the mic state file in place"
+done
+grep -q 'mic {.MUTED. if muted else .unmuted.} (tray)' "$P/ps4-dualsense-touchpad.py" || bad "touchpad daemon ignores tray mute (LED would not follow)"
+
 # Spotify snap audio: it picks PipeWire whenever the socket exists, and the bare PS4 pipewire has no
 # outputs → "playing" with no sound. The launcher must hide PipeWire so it uses PulseAudio (selected output).
 grep -q '^export PIPEWIRE_REMOTE=' "$P/install-spotify-snap-ps4.sh" || bad "Spotify launcher does not hide PipeWire (silent Spotify)"

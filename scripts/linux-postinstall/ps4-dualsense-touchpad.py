@@ -27,6 +27,8 @@ import zlib
 
 from evdev import AbsInfo, UInput, ecodes as e
 
+import time
+
 from ps4_pad_input import DesktopPad, hat_dirs, read_mic_muted, write_mic_muted
 
 W, H, RES = 1920, 1080, 44
@@ -140,8 +142,10 @@ def main():
     pad_id = mac or os.path.basename(path)
     keys = DesktopPad("DualSense Desktop Buttons")
     muted = read_mic_muted(pad_id)            # survives a reconnect (cleared at boot: /run)
+    write_mic_muted(pad_id, muted)            # file exists while known → tray can toggle it
     led_seq = 0
     set_mic_led(fd, bluetooth, muted, led_seq)
+    next_state_poll = 0.0
     mic_was_down = False
     bat_last = None
     slots = [None, None]          # tracking id per slot (None = no finger)
@@ -205,6 +209,15 @@ def main():
             set_mic_led(fd, bluetooth, muted, led_seq)
             log(f"mic {'MUTED (LED on)' if muted else 'unmuted (LED off)'}")
         mic_was_down = mic_down
+        now = time.monotonic()
+        if now >= next_state_poll:             # tray menu (ps4-mic-tray.py) may have toggled it
+            next_state_poll = now + 0.25
+            m = read_mic_muted(pad_id)
+            if m != muted:
+                muted = m
+                led_seq += 1
+                set_mic_led(fd, bluetooth, muted, led_seq)
+                log(f"mic {'MUTED' if muted else 'unmuted'} (tray)")
         click = bool(r[9] & 0x02)  # buttons[2] bit1 = touchpad click
         if click and pressed is None:
             pressed = e.BTN_LEFT if last_x < W // 2 else e.BTN_RIGHT

@@ -121,6 +121,8 @@ done
 [[ -f "$SCRIPT_DIR/ps4-pad-desktop-keys@.service" ]] && install -m644 "$SCRIPT_DIR/ps4-pad-desktop-keys@.service" /etc/systemd/system/
 # Tray: one icon + battery % per connected BT device (started by ps4-tray-order-lock.sh).
 [[ -f "$SCRIPT_DIR/ps4-bt-battery-tray.py" ]] && install -m755 "$SCRIPT_DIR/ps4-bt-battery-tray.py" /usr/local/sbin/
+# Tray: DualSense mic on / muted / not connected (started by ps4-tray-order-lock.sh). 2026-12-22.
+[[ -f "$SCRIPT_DIR/ps4-mic-tray.py" ]] && install -m755 "$SCRIPT_DIR/ps4-mic-tray.py" /usr/local/sbin/
 # DualSense speaker + mic over Bluetooth → PulseAudio (needs libopus). docs/PS4-DUALSENSE-AUDIO.md
 if [[ -f "$SCRIPT_DIR/ps4-dualsense-audio.py" ]]; then
 	pacman -Q opus >/dev/null 2>&1 || pacman -S --noconfirm --needed opus || true
