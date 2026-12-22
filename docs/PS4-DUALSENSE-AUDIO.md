@@ -91,7 +91,7 @@ anywhere (2026-12-22), so no DS4 source is offered.
 
 **Proven 2026-12-22 14:51:** the user heard the test sound from a genuine DS4 v2 (CUH-ZCT2, 054C:09CC) speaker, with 0x11 arm + 0x17 SBC as above.
 (An earlier connect at 14:45 dropped after 6 s before any audio was sent. That was unrelated to the daemon, which had not written anything yet.)
-Upstream notes: on some clones audio reports turn the lightbar off; and Bluetooth SNIFF mode can make writes
+Lightbar: stays on (blue) during and after audio on the genuine DS4 (user, 2026-12-22). Upstream notes say audio reports turn the lightbar off on some clones; and Bluetooth SNIFF mode can make writes
 fail with EAGAIN after ~14 s (`hcitool lp <mac> RSWITCH`). Writes that would block are dropped, not fatal.
 
 ## Side effects and limits
