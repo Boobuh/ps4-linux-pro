@@ -3346,9 +3346,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-SPOTIFY.md": {
-    "mtime": 1797916128.7017992,
-    "seen": 1797916131.884243,
-    "ast_hash": "4fdcb4565563beb35e8c590313c5f201",
+    "mtime": 1797917662.2083068,
+    "seen": 1797917664.8265889,
+    "ast_hash": "b61bb142e8dc237acad6eccbc09d5f2d",
     "semantic_hash": ""
   },
   "graphify-out/memory/spotify-flatpak-launch-2026-12-20.md": {
@@ -3457,6 +3457,12 @@
     "mtime": 1797917121.773032,
     "seen": 1797917209.386237,
     "ast_hash": "8e2e39a686b96649e2163edd1905ed2b",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/fix-spotify-login-ps4.sh": {
+    "mtime": 1797917648.158295,
+    "seen": 1797917664.826321,
+    "ast_hash": "dc5e9a58f63412debf0c9beec9b27f87",
     "semantic_hash": ""
   }
 }

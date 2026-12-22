@@ -144,3 +144,21 @@ from the Mac, open the URL in the Mac browser → the `127.0.0.1:49123` callback
 Mesa 25 stack wants a newer amdgpu DRM than kernel 5.4 (same reason Flatpak needed `--nodevice=dri`).
 Removed with its runtimes (`spotify gnome-46-2404 gtk-common-themes mesa-2404 core24 bare`); the Flatpak icon
 (`~/Desktop/Spotify.desktop`) is the only one.
+
+## Dead IPv6 = blank "…" window and logins that never complete (2026-12-22)
+
+**Found:** the router advertises an IPv6 default route (RA via `eth0`/`mlan0`) but upstream IPv6 is dead:
+`ping -6 2001:4860:4860::8888` 100 % loss, `curl -6` to google/spclient times out. DNS answers AAAA first,
+so the client sat on `SYN-SENT [2a12:…]:… → [2a00:1450:…]:443` and the window stayed black with "…" forever.
+Also `x-scheme-handler/spotify` defaulted to **chromium.desktop** (a `spotify:` callback looped in the browser).
+
+**Fix:** `sudo bash scripts/linux-postinstall/fix-spotify-login-ps4.sh` →
+`/etc/sysctl.d/98-ps4-no-ipv6.conf` (disable_ipv6), `/etc/gai.conf` IPv4 precedence,
+`spotify:` → `com.spotify.Client.desktop`, stale `Singleton*` removed when no client runs.
+Network-failsafe safe: no NetworkManager restart, IPv4 untouched (SSH stayed up).
+
+**Result:** login screen (Log in + QR) paints in < 40 s after restart instead of never.
+QR/phone approval end-to-end: _pending user test_ (update this line).
+
+Silent-exit gotcha: a launch that exits at once with rc 0 and no output = Chromium singleton
+forwarded to an instance that is still starting (or a stale `SingletonLock -> psxitarch-4`, pid 4 exists in every sandbox).
