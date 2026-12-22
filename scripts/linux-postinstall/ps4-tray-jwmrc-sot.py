@@ -59,6 +59,9 @@ KB_TRAY_LINE = "       /usr/local/bin/ps4-kb-tray &amp;\n"
 # tray: mapped but covered, keep-alive only checked Map State; and its flat 48 px box never
 # matched the tray outline). JWM <Clock> without %S repaints once a minute.
 CLOCK_XML = '        <Clock format="%a %d %b  %H:%M"/>\n'
+# Stock psxitarch tray applets (user 2026-12-22): Wi-Fi/LAN, sound. Bluetooth icon comes
+# from blueman-applet (ps4-blueman-backend) launching the real blueman-tray.
+STOCK_APPLET_LINES = ("       nm-applet &amp;\n", "       pasystray &amp;\n")
 START_EASTER_LINE = "       /usr/local/bin/ps4-start-easter-egg &amp;\n"
 
 
@@ -246,6 +249,22 @@ def patch(text: str) -> str:
     )
     if "<StartupCommand>" in t and "ps4-start-easter-egg &amp;" not in t:
         t = t.replace("</StartupCommand>", START_EASTER_LINE + "    </StartupCommand>", 1)
+
+    for line in STOCK_APPLET_LINES:
+        name = line.split()[0]
+        if "<StartupCommand>" in t and not re.search(
+            r"<StartupCommand>.*?^[ \t]*" + re.escape(name) + r"[ \t]*&amp;.*?</StartupCommand>",
+            t, re.S | re.M,
+        ):
+            t = t.replace("</StartupCommand>", line + "    </StartupCommand>", 1)
+
+    # JWM restart does not re-run StartupCommand: re-dock applets / language via order-lock.
+    if "<RestartCommand>" not in t:
+        t = t.replace(
+            "</StartupCommand>",
+            "</StartupCommand>\n    <RestartCommand>/usr/local/sbin/ps4-tray-order-lock.sh once</RestartCommand>",
+            1,
+        )
 
     t = normalize_startup_tray_order(t)
     t = ensure_bt_tray_menu(t)

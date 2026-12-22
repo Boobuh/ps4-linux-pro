@@ -4,7 +4,26 @@
 language switcher and free-RAM button; find out why the date/time vanished and why its borders
 did not match the bar. **Verified on HDMI 07:41:** menu | task list | free RAM | EN | `вт 22 гру 07:41`.
 
-## Layout now
+## Update 13:53 — stock applets back + Wi-Fi button (user: "restore original tray services")
+
+Verified on HDMI after `jwm -restart`: **freemem | Wi-Fi | Bluetooth | EN | sound | LAN | clock**.
+
+- `nm-applet` (LAN/Wi-Fi status, shows the *primary* connection → wired icon), `pasystray` (sound),
+  `blueman-tray` (Bluetooth) dock in `<Dock/>` again; generator adds `nm-applet &` / `pasystray &` to StartupCommand.
+- `nm-applet` never shows a second icon for Wi-Fi while LAN is primary → the old **Wi-Fi TrayButton** is
+  re-enabled (`wifi|…|1`, click = SSID picker `ps4-wifi-gui.sh`).
+- Undone layers that hid them: `ps4-tray-dock-forbid.sh` (now *allows*: removes `PS4-TRAY-SHORTCUTS-ONLY`,
+  restores blueman-tray, stops stripping jwmrc lines), `ps4-blueman-divert-tray.sh` (now *restores*
+  `/usr/lib/ps4/blueman-tray.real`), `ps4-blueman-backend.sh` (no more reaping), order-lock
+  `kill_legacy_applets` (custom applets only) and `clear_dock_plugs` (no-op — it destroyed every Dock icon
+  except language).
+- **JWM restart trap:** `blueman-applet` and `blueman-tray` die on `jwm -restart`, and StartupCommand does not
+  re-run. jwmrc now has `<RestartCommand>/usr/local/sbin/ps4-tray-order-lock.sh once</RestartCommand>` →
+  `ensure_stock_applets` starts nm-applet / pasystray / blueman-applet / blueman-tray if missing
+  (blueman-tray exits silently when `org.blueman.Applet` is not on the bus — applet first).
+- Lint: `bash scripts/check-tray-dock-forbid.sh` (rewritten for the new policy).
+
+## Layout (first pass, 07:41)
 
 `menu (root:8) | TaskList | freemem TrayButton | <Dock/> (language StatusIcon) | <Clock format="%a %d %b  %H:%M"/>`
 

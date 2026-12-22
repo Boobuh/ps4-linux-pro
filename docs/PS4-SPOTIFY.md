@@ -119,7 +119,7 @@ bash scripts/macos-ps4-spotify.sh restart    # just a clean restart
 bash scripts/macos-ps4-spotify.sh status
 ```
 
-## QR login still does not complete (2026-12-20, open)
+## QR login did not complete (2026-12-20) — solved 2026-12-22, see dead-IPv6 section
 
 Tested 3× (iPhone + iPad approve successfully; desktop stays on the QR panel).
 
@@ -158,7 +158,10 @@ Also `x-scheme-handler/spotify` defaulted to **chromium.desktop** (a `spotify:` 
 Network-failsafe safe: no NetworkManager restart, IPv4 untouched (SSH stayed up).
 
 **Result:** login screen (Log in + QR) paints in < 40 s after restart instead of never.
-QR/phone approval end-to-end: _pending user test_ (update this line).
+**QR login WORKS (2026-12-22 07:51):** `Login succeeded: method: qr_login` (`--show-console` log) after IPv6 off +
+a fresh client start. First scan (07:4x) on the client started *before* the fix still failed — restart Spotify after
+applying the fix. The **Log in** (browser) button still does not call OpenURI (strace: no execve, dbus: no portal call),
+although `xdg-open` from inside the sandbox opens Chromium fine — use the QR code.
 
 Silent-exit gotcha: a launch that exits at once with rc 0 and no output = Chromium singleton
 forwarded to an instance that is still starting (or a stale `SingletonLock -> psxitarch-4`, pid 4 exists in every sandbox).

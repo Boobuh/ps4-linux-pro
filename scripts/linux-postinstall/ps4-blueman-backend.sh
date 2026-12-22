@@ -1,11 +1,8 @@
 #!/bin/bash
-# Start blueman-applet for DBus (manager / pairing) — NEVER a Dock tray icon.
-#
-# Root cause of dual Bluetooth icons:
-#   StatusIcon is __unloadable__=False; applet launch()'s /usr/bin/blueman-tray
-#   (absolute BIN_DIR) which embeds a GtkStatusIcon in JWM <Dock/> next to our
-#   TrayButton. Fix: divert /usr/bin/blueman-tray → ps4-blueman-tray-noop.sh
-#   (see ps4-blueman-divert-tray.sh). Order-lock still pkills stray tray procs.
+# Start blueman-applet (DBus manager / pairing). Since 2026-12-22 (user: stock tray) the
+# applet's own blueman-tray StatusIcon IS the Bluetooth tray icon in JWM <Dock/>.
+# History: it used to be diverted to a noop because it duplicated our custom Bluetooth
+# TrayButton (StatusIcon is __unloadable__=False); that button is gone.
 set -euo pipefail
 export DISPLAY="${DISPLAY:-:0}"
 uid=$(id -u)
@@ -16,29 +13,19 @@ done
 [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" && -S /run/user/$uid/bus ]] && \
   export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
 
-# Prefer divert when we can (root); user path still kills tray + warns.
+# 2026-12-22 (user): stock Bluetooth tray icon is back. The name is kept for callers;
+# it now only makes sure the REAL /usr/bin/blueman-tray is installed (root) and never
+# kills the tray process.
 ensure_no_dock_tray() {
   if [[ "$(id -u)" -eq 0 ]] && [[ -x /usr/local/sbin/ps4-blueman-divert-tray.sh ]]; then
     /usr/local/sbin/ps4-blueman-divert-tray.sh >/dev/null 2>&1 || true
-  elif [[ "$(id -u)" -eq 0 ]]; then
-    # Minimal inline divert if enable script not installed yet
-    if [[ -f /usr/bin/blueman-tray ]] && ! grep -q 'PS4-NO-DOCK-TRAY' /usr/bin/blueman-tray 2>/dev/null; then
-      install -d /usr/lib/ps4
-      cp -a /usr/bin/blueman-tray /usr/lib/ps4/blueman-tray.real 2>/dev/null || true
-      printf '%s\n' '#!/bin/sh' '# PS4-NO-DOCK-TRAY' 'exit 0' >/usr/bin/blueman-tray
-      chmod 755 /usr/bin/blueman-tray
-    fi
   fi
-  # Always reap Dock tray process — never the applet
-  pkill -u "$uid" -x blueman-tray 2>/dev/null || true
-  pkill -u "$uid" -f '/usr/bin/blueman-tray' 2>/dev/null || true
-  pkill -u "$uid" -f '/usr/local/bin/blueman-tray' 2>/dev/null || true
 }
 
 if command -v gsettings >/dev/null 2>&1; then
   gsettings set org.blueman.network nap-enable false >/dev/null 2>&1 || true
   # AppIndicator crashes on tray reorder DestroyWindow; StatusIcon cannot be
-  # unloaded — divert handles the tray binary instead.
+  # unloaded — the real blueman-tray StatusIcon is the stock tray icon (2026-12-22).
   gsettings set org.blueman.general plugin-list "['!AppIndicator']" >/dev/null 2>&1 || true
 fi
 
@@ -62,7 +49,7 @@ for i in 1 2 3 4; do
   ensure_no_dock_tray
 done
 
-# Keep applet alive; keep divert + reap tray (never start blueman-tray)
+# Keep applet alive (it launches the stock blueman-tray icon itself)
 if ! pgrep -u "$uid" -f 'ps4-blueman-tray-watch' >/dev/null 2>&1; then
   nohup bash -c '
     # ps4-blueman-tray-watch
@@ -74,10 +61,6 @@ if ! pgrep -u "$uid" -f 'ps4-blueman-tray-watch' >/dev/null 2>&1; then
           -set _NET_WM_STATE _NET_WM_STATE_SKIP_TASKBAR 2>/dev/null || true
       done
     }
-    reap_tray() {
-      pkill -u "$uid" -x blueman-tray 2>/dev/null || true
-      pkill -u "$uid" -f "/usr/bin/blueman-tray" 2>/dev/null || true
-    }
     while pgrep -u "$uid" -x jwm >/dev/null 2>&1; do
       if ! pgrep -u "$uid" -f /usr/bin/blueman-applet >/dev/null 2>&1; then
         gsettings set org.blueman.network nap-enable false >/dev/null 2>&1 || true
@@ -86,7 +69,6 @@ if ! pgrep -u "$uid" -f 'ps4-blueman-tray-watch' >/dev/null 2>&1; then
         sleep 1
       fi
       skip
-      reap_tray
       sleep 5
     done
   ' >/dev/null 2>&1 &

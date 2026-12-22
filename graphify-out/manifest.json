@@ -1042,9 +1042,9 @@
     "semantic_hash": "98b1c8011953369e214bb871f943eb84"
   },
   "scripts/linux-postinstall/ps4-blueman-backend.sh": {
-    "mtime": 1797548005.4804502,
-    "seen": 1797548059.865165,
-    "ast_hash": "02def6be693487ab2d8cac7ef0284a0e",
+    "mtime": 1797918861.9233165,
+    "seen": 1797940437.193849,
+    "ast_hash": "10734bf4498cb52aa272786d04f273d3",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-blueman-manager-wrap.sh": {
@@ -1366,9 +1366,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-tray-jwmrc-sot.py": {
-    "mtime": 1797917924.59461,
-    "seen": 1797918172.276454,
-    "ast_hash": "6d27049caa69c00c8983ae905d09b61e",
+    "mtime": 1797940308.3183234,
+    "seen": 1797940437.193944,
+    "ast_hash": "8998cc2b3cba124f2067560fb8f91126",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-tray-lightshot.sh": {
@@ -1384,9 +1384,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-tray-order-lock.sh": {
-    "mtime": 1797917982.306734,
-    "seen": 1797918172.276457,
-    "ast_hash": "36231ea22d5ac5d6ef350061e17960bb",
+    "mtime": 1797940387.387572,
+    "seen": 1797940437.1939468,
+    "ast_hash": "9a65506acf83468e557ed712191d19ac",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-tray-scale-panel-icons.py": {
@@ -2278,9 +2278,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-blueman-divert-tray.sh": {
-    "mtime": 1797548029.6994495,
-    "seen": 1797548059.8651662,
-    "ast_hash": "4e82f8376aea300ef95822b46da01eb2",
+    "mtime": 1797918792.679576,
+    "seen": 1797940437.193851,
+    "ast_hash": "e1746fda01afa025b47b97ab882a3338",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-blueman-tray-noop.sh": {
@@ -2290,15 +2290,15 @@
     "semantic_hash": ""
   },
   "scripts/check-tray-dock-forbid.sh": {
-    "mtime": 1797548196.0797968,
-    "seen": 1797548228.248607,
-    "ast_hash": "0428442a0b48082c108210f5add4bd42",
+    "mtime": 1797918845.1185055,
+    "seen": 1797940437.193724,
+    "ast_hash": "6d481b487252386b37506f9eccb83e57",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-tray-dock-forbid.sh": {
-    "mtime": 1797548134.5270872,
-    "seen": 1797548228.248736,
-    "ast_hash": "fa28e3886f6e291ed41b29943ff9d68d",
+    "mtime": 1797918792.6759927,
+    "seen": 1797940437.193943,
+    "ast_hash": "3f737ec56a9b025d9c795ebe7fed6186",
     "semantic_hash": ""
   },
   "scripts/check-boot-log-sot.sh": {
@@ -2644,9 +2644,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-tray-jwmrc-sot.py": {
-    "mtime": 1797917999.259841,
-    "seen": 1797918172.276264,
-    "ast_hash": "6d27049caa69c00c8983ae905d09b61e",
+    "mtime": 1797940308.68572,
+    "seen": 1797940437.1937559,
+    "ast_hash": "8998cc2b3cba124f2067560fb8f91126",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-tray-normalize-shortcut-icons.py": {
@@ -2656,9 +2656,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-tray-order-lock.sh": {
-    "mtime": 1797917999.2661529,
-    "seen": 1797918172.276266,
-    "ast_hash": "36231ea22d5ac5d6ef350061e17960bb",
+    "mtime": 1797940387.7416344,
+    "seen": 1797940437.193758,
+    "ast_hash": "9a65506acf83468e557ed712191d19ac",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-tray-shortcut.sh": {
@@ -3346,9 +3346,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-SPOTIFY.md": {
-    "mtime": 1797917662.2083068,
-    "seen": 1797917664.8265889,
-    "ast_hash": "b61bb142e8dc237acad6eccbc09d5f2d",
+    "mtime": 1797918739.0177197,
+    "seen": 1797940437.194092,
+    "ast_hash": "0adff2768ae9f0b6164dff47b9f58d43",
     "semantic_hash": ""
   },
   "graphify-out/memory/spotify-flatpak-launch-2026-12-20.md": {
@@ -3466,9 +3466,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-TRAY-STOCK.md": {
-    "mtime": 1797918168.452672,
-    "seen": 1797918172.276607,
-    "ast_hash": "5b5ef34662253e6e11f450c390bc5333",
+    "mtime": 1797940426.9974148,
+    "seen": 1797940437.1940942,
+    "ast_hash": "93ef8e87bb489b8f9daab07d72757ea6",
     "semantic_hash": ""
   }
 }

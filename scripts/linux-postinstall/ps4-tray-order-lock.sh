@@ -3,7 +3,7 @@
 #   Most icons = JWM <TrayButton> shortcuts (instant).
 #   Language = ps4-kb-tray StatusIcon in <Dock/> (live EN/UA, no jwm -reload on toggle).
 #   This script: kill leftover non-language Dock applets, clear foreign plugs,
-#   ensure shortcut block + kb-tray running. Never starts pasystray/blueman/etc.
+#   ensure shortcut block + kb-tray running. Stock applets start from jwmrc StartupCommand.
 #
 # Modes: once | watch | status
 set -eu
@@ -41,20 +41,12 @@ WATCH_LOCK=/run/user/$uid/ps4-tray-order-watch.lock
 mkdir -p "/run/user/$uid"
 log() { echo "tray: $*" >&2; }
 
-# Kill Dock StatusIcon processes — EXCEPT language (ps4-kb-tray).
-# NEVER kill blueman-applet — needed for org.blueman.Applet DBus (manager).
-# blueman-tray is diverted to noop; still pkill strays if pacman restored it.
+# 2026-12-22 (user): stock applets (nm-applet, pasystray, blueman-tray) are wanted in the
+# Dock again — only reap our retired custom lan/wifi/lightshot applets.
 kill_legacy_applets() {
-  local match
-  for match in pasystray nm-applet blueman-tray; do
-    pkill -u "$uid" -x "$match" 2>/dev/null || true
-  done
   pkill -u "$uid" -f 'ps4-lan-tray-applet.py' 2>/dev/null || true
   pkill -u "$uid" -f 'ps4-wifi-tray-applet.py' 2>/dev/null || true
   pkill -u "$uid" -f 'ps4-lightshot-tray-applet.py' 2>/dev/null || true
-  pkill -u "$uid" -f '/usr/bin/blueman-tray' 2>/dev/null || true
-  pkill -u "$uid" -f '/usr/local/bin/blueman-tray' 2>/dev/null || true
-  # Do NOT kill blueman-applet / ps4-kb-tray-applet.py
   rm -f /run/user/"$uid"/ps4-lan-tray*.lock \
         /run/user/"$uid"/ps4-wifi-tray*.lock \
         /run/user/"$uid"/ps4-lightshot-tray*.lock 2>/dev/null || true
@@ -62,65 +54,9 @@ kill_legacy_applets() {
 
 # Destroy leftover XEmbed plugs — keep "Keyboard layout" (language StatusIcon)
 clear_dock_plugs() {
-  python3 - <<'PY' 2>/dev/null || true
-import re, subprocess, sys
-try:
-    from Xlib import display
-except ImportError:
-    sys.exit(0)
-try:
-    out = subprocess.check_output(
-        ["xwininfo", "-root", "-tree"], text=True, stderr=subprocess.DEVNULL, timeout=3
-    )
-except Exception:
-    sys.exit(0)
-wids = []
-for line in out.splitlines():
-    m = re.search(
-        r'^\s+(0x[0-9a-f]+)\s+"([^"]*)".*?(\d+)x(\d+)\+(\d+)\+(\d+)\s+\+(\d+)\+(\d+)',
-        line,
-    )
-    if not m:
-        continue
-    wid = int(m.group(1), 16)
-    w, h, absy = int(m.group(3)), int(m.group(4)), int(m.group(8))
-    if not (20 <= w <= 64 and 20 <= h <= 64 and absy <= 60):
-        continue
-    low = line.lower()
-    title = m.group(2).lower()
-    if "jwm" in low and "tray" not in low:
-        continue
-    if title in ("desktop", "pcmanfm"):
-        continue
-    # Start-menu Easter egg overlay (48x48 at 0,0) is not a dock plug
-    if "ps4-start-easter" in title:
-        continue
-    # Keep live language StatusIcon (title may be set_title or WM_CLASS)
-    if (
-        "keyboard" in title
-        or "kb-tray" in title
-        or "ps4-kb" in title
-        or title in ("en", "ua")
-    ):
-        continue
-    if "kb-tray" in low or "ps4-kb-tray" in low:
-        continue
-    wids.append(wid)
-if not wids:
-    # quiet when nothing to do (was spamming watch log every 8s)
-    sys.exit(0)
-d = display.Display()
-n = 0
-for wid in wids:
-    try:
-        d.create_resource_object("window", wid).destroy()
-        n += 1
-    except Exception:
-        pass
-if n:
-    d.sync()
-print(f"cleared {n} dock plug(s)", flush=True)
-PY
+  # Was: destroy every Dock plug except language. Stock applets live in the Dock now
+  # (2026-12-22) — destroying plugs would delete Wi-Fi/Bluetooth/sound icons.
+  return 0
 }
 
 ensure_shortcuts_jwmrc() {
@@ -257,6 +193,41 @@ ensure_kb_tray() {
       bash -c 'setsid -f /usr/bin/python3 -u /usr/local/bin/ps4-kb-tray-applet.py >>/tmp/ps4-kb-tray.log 2>&1' 9>&- || true
   fi
   sleep 0.5
+}
+
+# Stock Dock applets (user 2026-12-22): start any that is missing. JWM restart drops
+# blueman-tray (it exits when the tray manager goes away) and StartupCommand does not
+# re-run on restart — jwmrc <RestartCommand> calls `order-lock once`, which lands here.
+ensure_stock_applets() {
+  local name cmd
+  for name in nm-applet pasystray blueman-applet blueman-tray; do
+    case "$name" in
+      blueman-applet)
+        # blueman-tray exits at once without org.blueman.Applet on the bus; the applet
+        # also dies on jwm -restart.
+        pgrep -u "$uid" -f '^/usr/bin/python3? /usr/bin/blueman-applet' >/dev/null 2>&1 && continue
+        cmd=/usr/bin/blueman-applet ;;
+      blueman-tray)
+        # give a just-started applet time to own org.blueman.Applet
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+          pgrep -u "$uid" -f '^/usr/bin/python3? /usr/bin/blueman-applet' >/dev/null 2>&1 && break
+          sleep 0.5
+        done
+        sleep 2
+        pgrep -u "$uid" -f '^/usr/bin/python3? /usr/bin/blueman-tray' >/dev/null 2>&1 && continue
+        grep -q 'PS4-NO-DOCK-TRAY' /usr/bin/blueman-tray 2>/dev/null && continue
+        cmd=/usr/bin/blueman-tray ;;
+      *)
+        pgrep -u "$uid" -x "$name" >/dev/null 2>&1 && continue
+        cmd=/usr/bin/$name ;;
+    esac
+    [[ -x "$cmd" ]] || continue
+    log "ensure_stock_applets: starting $name"
+    runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
+      HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+      bash -c "cd /home/psxita; setsid -f $cmd </dev/null >>/tmp/ps4-$name.log 2>&1" 9>&- || true
+  done
 }
 
 # Isolated mid-tray clock (own window — must NOT be JWM <Clock>)
@@ -397,10 +368,9 @@ if [[ "$MODE" == "watch" ]]; then
   exec 9>"$WATCH_LOCK"
   flock -n 9 || exit 0
   while pgrep -u "$uid" -x jwm >/dev/null 2>&1; do
-    pgrep -u "$uid" -x pasystray >/dev/null 2>&1 && kill_legacy_applets
-    pgrep -u "$uid" -x nm-applet >/dev/null 2>&1 && kill_legacy_applets
     clear_dock_plugs || true
     ensure_kb_tray
+    ensure_stock_applets
     ensure_tray_clock
     ensure_start_easter
     if ! shortcuts_ok; then
@@ -457,6 +427,7 @@ else
 fi
 ensure_kb_tray
 wait_kb_tray_embedded 10 || true
+ensure_stock_applets
 ensure_tray_clock
 ensure_start_easter
 
