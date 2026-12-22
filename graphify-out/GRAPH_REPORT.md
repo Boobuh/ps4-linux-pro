@@ -1,7 +1,7 @@
 # Graph Report - ps4-linux-pro  (2026-12-22)
 
 ## Corpus Check
-- 493 files · ~486,405 words
+- 493 files · ~487,003 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 148 file(s) not represented in the graph (top: .mdc 42, (none) 23, .service 18)
 - WARNING: 148 of 733 files seen (20%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
@@ -12,7 +12,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `32b92940`
+- Built from commit: `9c9afa56`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1847,7 +1847,7 @@ Cohesion: 0.40
 Nodes (5): size_type, view, capacity, ptr, size
 
 ## Knowledge Gaps
-- **1166 isolated node(s):** `PATH`, `PS4_BT_GOLDEN_ICONS`, `PS4_BT_GOLDEN_ICONS`, `SEEN`, `PATH` (+1161 more)
+- **1166 isolated node(s):** `SEEN`, `PATH`, `PATH`, `CHECK_INIT_TMP`, `PATH` (+1161 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2035 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **174 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -1855,15 +1855,15 @@ Nodes (5): size_type, view, capacity, ptr, size
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `String` connect `Utility.h` to `JUnitReporter`, `XmlWriter`, `LinuxInstallDetect.cpp`, `AssertData`, `TestCase`, `Utility`, `Language`, `Ps4NetworkInherit.cpp`, `doctest.h`, `HttpsDownload.cpp`, `App.cpp`, `SubcaseSignature`, `LinuxLoaderView.cpp`, `Graphics.cpp`, `Ps4Log`, `KernelDownload.cpp`, `.c_str`, `LinuxBootConfigLite.cpp`, `PlatformInfo`, `JUnitTestCaseData`, `AppFileLog`, `arch_grow_test.cpp`, `InitramfsSelect.cpp`, `registerExceptionTranslatorImpl`, `ContextOptions`, `view`?**
-  _High betweenness centrality (0.167) - this node is a cross-community bridge._
+  _High betweenness centrality (0.164) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `Controller` (e.g. with `CreditView::Update()` and `LinuxLoaderView::LeaveSubScreen()`) actually correct?**
   _`Controller` has 6 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `PATH`, `PS4_BT_GOLDEN_ICONS`, `PS4_BT_GOLDEN_ICONS` to the rest of the system?**
+- **What connects `SEEN`, `PATH`, `PATH` to the rest of the system?**
   _1166 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Application` be split into smaller, more focused modules?**
   _Cohesion score 0.04756871035940803 - nodes in this community are weakly interconnected._
 - **Why does `Foundation` connect `Foundation` to `LinuxMenuLogic`, `ps4-linux-sync.swift`, `LinuxBootConfigLogic`, `RemoteCheck`, `ps4-linux-cursor-chats-migrate.swift`, `InitramfsSovereigntyLogic`, `.runE2E`, `ConsoleLaunchE2E`, `.isKexecLoaderBin`, `.validateBundledAssets`, `PkgInspector`, `ps4-linux-legacy-titles.swift`, `Ps4Log`, `ps4-linux-launcher-build.swift`, `ps4-linux-console-cycle.swift`, `.detect`, `ps4-linux-remote.swift`, `SyncArchPreserveDecision`?**
-  _High betweenness centrality (0.092) - this node is a cross-community bridge._
+  _High betweenness centrality (0.093) - this node is a cross-community bridge._
 - **Are the 20 inferred relationships involving `Graphics` (e.g. with `CreditView::Render()` and `chipWidth()`) actually correct?**
   _`Graphics` has 20 INFERRED edges - model-reasoned connections that need verification._
 - **Should `ps4_gbe.c` be split into smaller, more focused modules?**

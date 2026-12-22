@@ -57,6 +57,40 @@ fi
 # --- 2. network / link-handler fixes ---------------------------------------------------------
 bash "$HERE/fix-spotify-login-ps4.sh" "$U"
 
+# --- 2b. audio: ALSA → PulseAudio inside the snap --------------------------------------------
+# Spotify plays through ALSA (libasound), but the snap ships no ALSA plugins and its libasound looks for
+# /usr/share/alsa, which core24 lacks; the host /etc/alsa/conf.d symlinks point at host-only files.
+# Result before 2026-12-22: Spotify "playing" with no PulseAudio stream at all → silence on TV and pads.
+# Fix: Ubuntu 24.04 (noble) pulse ALSA plugins (ABI = snap gnome-46-2404 libpulse 16.1) in snap common,
+# plus a private alsa.conf whose host conf.d is swapped for ours; the launcher exports ALSA_CONFIG_*.
+# ALSA default = pulse → Spotify follows whatever output is selected (TV / DualSense / DualShock 4).
+SP_COMMON="$HOME_DIR/snap/spotify/common"
+ALSA_DEB_URL="http://archive.ubuntu.com/ubuntu/pool/universe/a/alsa-plugins/libasound2-plugins_1.2.7.1-1ubuntu5_amd64.deb"
+ALSA_DEB_SHA=fa090561fa927de1b6ad134a1a1967167b5e325f2154d2d1eef67976baf726b6
+if [[ ! -s "$SP_COMMON/alsa-lib/libasound_module_pcm_pulse.so" ]]; then
+  W=$(mktemp -d)
+  if curl -sfL --max-time 120 -o "$W/p.deb" "$ALSA_DEB_URL" \
+     && echo "$ALSA_DEB_SHA  $W/p.deb" | sha256sum -c --quiet - \
+     && (cd "$W" && bsdtar -xf p.deb && tar --zstd -xf data.tar.zst); then
+    install -d -o "$U" -g "$U" "$SP_COMMON/alsa-lib"
+    install -m644 -o "$U" -g "$U" "$W"/usr/lib/x86_64-linux-gnu/alsa-lib/libasound_module_{pcm,ctl,conf}_pulse.so \
+      "$SP_COMMON/alsa-lib/"
+    echo "audio: noble pulse ALSA plugins installed"
+  else
+    echo "WARN: could not fetch/verify noble libasound2-plugins — Spotify will be silent" >&2
+  fi
+  rm -rf "$W"
+fi
+install -d -o "$U" -g "$U" "$SP_COMMON/alsa/conf.d"
+cat >"$SP_COMMON/alsa/conf.d/99-ps4-pulse.conf" <<EOF
+# PS4 Spotify snap → PulseAudio (follows the selected output: TV / DualSense / DualShock 4)
+pcm_type.pulse { lib "$SP_COMMON/alsa-lib/libasound_module_pcm_pulse.so" }
+ctl_type.pulse { lib "$SP_COMMON/alsa-lib/libasound_module_ctl_pulse.so" }
+pcm.!default { type pulse fallback "sysdefault" }
+ctl.!default { type pulse fallback "sysdefault" }
+EOF
+chown -R "$U:$U" "$SP_COMMON/alsa"
+
 # --- 3. launcher + shortcuts ----------------------------------------------------------------
 install -d -o "$U" -g "$U" "$BIN_DIR" "$APPS_DIR" "$DESK"
 cat >"$BIN_DIR/spotify" <<'EOF'
@@ -103,6 +137,16 @@ fi
 touch "$STAMP" 2>/dev/null || true
 LOG=/tmp/ps4-spotify-launch.log
 echo "=== $(date) snap ===" >>"$LOG" 2>/dev/null || true
+# Audio (2026-12-22): private ALSA config → PulseAudio, regenerated each launch from the snap's own
+# GNOME platform alsa.conf so it always matches the snap's libasound (see install-spotify-snap-ps4.sh 2b).
+C="$HOME/snap/spotify/common/alsa"
+src=$(ls -d /var/lib/snapd/snap/gnome-*/current/usr/share/alsa/alsa.conf 2>/dev/null | sort -V | tail -1)
+if [[ -n "$src" && -f "$C/conf.d/99-ps4-pulse.conf" ]]; then
+  sed "s|\"/etc/alsa/conf.d\"|\"$C/conf.d\"|" "$src" >"$C/alsa.conf.tmp" && mv -f "$C/alsa.conf.tmp" "$C/alsa.conf"
+  export ALSA_CONFIG_PATH="$C/alsa.conf"
+  export ALSA_CONFIG_DIR=/snap/spotify/current/gnome-platform/usr/share/alsa
+  export ALSA_PLUGIN_DIR="$HOME/snap/spotify/common/alsa-lib"
+fi
 exec /var/lib/snapd/snap/bin/spotify "$@" >>"$LOG" 2>&1
 EOF
 chmod 755 "$BIN_DIR/spotify"

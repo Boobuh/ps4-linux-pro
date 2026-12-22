@@ -52,11 +52,15 @@ for f in ps4-bt-input-conf.sh fix-bluetooth-ps4.sh restore-bluetooth-golden-ps4.
   cmp -s "$P/$f" "$G/bluetooth-golden/bin/$f" || bad "bluetooth-golden/bin/$f differs from scripts/linux-postinstall/$f"
 done
 
+# Spotify snap audio: ALSA → PulseAudio (else "playing" with no sound on TV or pads)
+grep -q 'export ALSA_CONFIG_PATH=' "$P/install-spotify-snap-ps4.sh" || bad "Spotify launcher lacks the snap ALSA config (silent Spotify)"
+grep -q 'ALSA_DEB_SHA=' "$P/install-spotify-snap-ps4.sh" || bad "Spotify installer does not fetch+verify the noble pulse ALSA plugins"
+
 # boot heal restores the new critical files
 for f in "$P/ps4-ui-boot-heal.sh" "$G/bin/ps4-ui-boot-heal.sh"; do
   for live in /usr/local/sbin/ps4-bt-input-conf.sh /etc/bluetooth/input.conf \
       /etc/systemd/system/bluetooth.service.d/ps4-input-conf.conf /usr/local/sbin/ps4-desktop-polish.sh \
-      /usr/local/sbin/ps4-hdmi-wake-bounce.py /usr/local/sbin/ps4-bt-battery-tray.py; do
+      /usr/local/sbin/ps4-hdmi-wake-bounce.py /usr/local/sbin/ps4-bt-battery-tray.py /home/psxita/.local/bin/spotify; do
     grep -q "^$live|" "$f" || bad "$f manifest lacks $live"
   done
 done

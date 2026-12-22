@@ -60,6 +60,7 @@ MANIFEST=$(cat <<'EOF'
 /usr/local/sbin/ps4-hdmi-wake-bounce.py|1500|/ps4hdd/system/boot/ps4-hdmi-wake-bounce.py
 /etc/systemd/system/ps4-hdmi-wake-bounce.service|200|/ps4hdd/system/boot/ps4-hdmi-wake-bounce.service
 /usr/local/sbin/ps4-bt-battery-tray.py|1500|/ps4hdd/system/boot/ps4-bt-battery-tray.py
+/home/psxita/.local/bin/spotify|2500|/ps4hdd/system/boot/spotify-launcher
 EOF
 )
 

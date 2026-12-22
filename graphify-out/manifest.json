@@ -2584,9 +2584,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-ui-boot-heal.sh": {
-    "mtime": 1797961354.1312187,
-    "seen": 1797961595.1127522,
-    "ast_hash": "174660e892a4b57e807b8c0371974237",
+    "mtime": 1797962234.2510717,
+    "seen": 1797962251.118481,
+    "ast_hash": "7fd7b2b2d6b72dbd30aaaab66182fc83",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-desktop-refresh-ui.sh": {
@@ -2668,9 +2668,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/ps4-ui-boot-heal.sh": {
-    "mtime": 1797961354.1317859,
-    "seen": 1797961595.112559,
-    "ast_hash": "174660e892a4b57e807b8c0371974237",
+    "mtime": 1797962234.2515578,
+    "seen": 1797962251.11823,
+    "ast_hash": "7fd7b2b2d6b72dbd30aaaab66182fc83",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bin/restore-jwm-safe-default-ps4.sh": {
@@ -3346,9 +3346,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-SPOTIFY.md": {
-    "mtime": 1797942440.9012303,
-    "seen": 1797942448.829643,
-    "ast_hash": "b0edac2ec37a3c2406987c26830d6173",
+    "mtime": 1797962234.2526588,
+    "seen": 1797962251.11872,
+    "ast_hash": "d9aadd776fa0a729ee8251ac836dd450",
     "semantic_hash": ""
   },
   "graphify-out/memory/spotify-flatpak-launch-2026-12-20.md": {
@@ -3472,9 +3472,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/install-spotify-snap-ps4.sh": {
-    "mtime": 1797942216.2034938,
-    "seen": 1797942448.829395,
-    "ast_hash": "8462543af5c700f30e5baec36b841af3",
+    "mtime": 1797962206.860141,
+    "seen": 1797962251.1183062,
+    "ast_hash": "7c084234116c87fb82016fa3018b379d",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-dualsense-audio.py": {
@@ -3520,9 +3520,9 @@
     "semantic_hash": ""
   },
   "scripts/check-golden-tray-bt-2026-12-22.sh": {
-    "mtime": 1797961386.4010766,
-    "seen": 1797961595.1125052,
-    "ast_hash": "4f8788659c8cee60edd0f5fb14597f90",
+    "mtime": 1797962234.2521145,
+    "seen": 1797962251.118177,
+    "ast_hash": "6d7a123301d5e12ee65b2cb36140a1e8",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bluetooth-golden/bin/ps4-bt-input-conf.sh": {
