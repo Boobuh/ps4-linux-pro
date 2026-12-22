@@ -428,3 +428,24 @@ Blizzard "Shadow rectangle bug" thread) — square stays, FPS 14.3 → 12.9; `gr
 square stays. Both reverted to 0. No cvar removes the blob in current clients (`shadowLOD` is gone).
 Next test: WoW closed, `_forever_/Cache` + `_forever_/Wow.dxvk-cache` deleted (both rebuild), relaunch.
 Sources: warcraft.wiki.gg/wiki/CVar_shadowMode, us.forums.blizzard.com/en/wow/t/shadow-rectangle-bug/1511167.
+
+## Freeze 2026-12-22 23:26 — root cause: our stability guard killed earlyoom (2026-12-23, journal)
+
+The freeze after clearing the shader cache (LLVM recompiling everything, Battle.net still open) was not
+just "too little RAM": `ps4-stability-guard.sh` (timer, every 20 s) ran `pkill -9 -f '…|Discord|chromium|…'`
+below 250 MiB available. `-f` matches whole command lines, and earlyoom's own command line contains
+`--prefer "(…|Discord|discord|chromium|…)"` → the guard SIGKILLed earlyoom (6× that boot, last at 23:25:58),
+nothing stopped the slide, journal ends 23:26:58. The hard power-off then left the ext2 root image
+"not clean with errors" (2 block-bitmap errors; writes into one block group fail with EUCLEAN
+"Structure needs cleaning") — the boot e2fsck runs a full check on the next boot (`FS_KIND=errors`).
+
+Fix: guard is now a repo file (`scripts/linux-postinstall/ps4-stability-guard.sh`, installed by the harden
+script, boot-heal guarded) that checks every match against a protected list (earlyoom, systemd, sshd, jwm,
+Xorg, NetworkManager, …) — tested on the PS4: dummy killed, earlyoom (same pattern) survived. Battle.net
+(`Battle.net.exe`) is now killed first at critical memory and is first in earlyoom's `--prefer`.
+
+**Before clearing the shader cache again:** fs repaired (reboot), Battle.net/Discord closed or expect the
+guard to close Battle.net; LLVM recompiles everything on the first launch.
+
+CPU-side CVars added to the potato config (applied every launch): `Sound_NumChannels 24`, reverb/DSP/low-pass
+off, `physicsLevel 0`, `nameplateMaxDistance 30`, `worldPreloadNonCritical 0` — not measured yet.

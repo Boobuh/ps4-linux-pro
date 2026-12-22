@@ -87,7 +87,7 @@ fi
 if command -v earlyoom >/dev/null; then
   mkdir -p /etc/default
   cat >/etc/default/earlyoom <<'EOF'
-EARLYOOM_ARGS="-m 15 -s 10 -r 30 --avoid '(^|/)(sshd|systemd|jwm|Xorg|NetworkManager|earlyoom)$' --prefer '(^|/)(dd|Cursor|Discord|discord|chromium|chrome|firefox|updater_bootstrap)$'"
+EARLYOOM_ARGS="-m 15 -s 10 -r 30 --avoid '(^|/)(sshd|systemd|jwm|Xorg|NetworkManager|earlyoom)$' --prefer '(^|/)(Battle.net.exe|dd|Cursor|Discord|discord|chromium|chrome|firefox|updater_bootstrap)$'"
 EOF
   systemctl enable --now earlyoom 2>/dev/null || true
 fi
@@ -99,23 +99,10 @@ sed -i '\#^/swapfile[[:space:]]#d' /etc/fstab 2>/dev/null || true
 
 
 # Always install our I/O + OOM guard (works without earlyoom package)
-cat >/usr/local/sbin/ps4-stability-guard.sh <<'EOF'
-#!/bin/bash
-# Kill heavy apps if memory is critical or dm Buffer I/O errors appear.
-set -euo pipefail
-MEM_AVAIL_KB=$(awk '/MemAvailable:/{print $2}' /proc/meminfo)
-# ~250 MiB floor
-if [[ "${MEM_AVAIL_KB:-999999}" -lt 256000 ]]; then
-  pkill -9 -f 'dd if=/dev/zero|updater_bootstrap|Discord|chromium|Cursor.AppImage' 2>/dev/null || true
-  logger -t ps4-stability "low memory (${MEM_AVAIL_KB} kB) — killed heavy apps"
-fi
-if dmesg -T 2>/dev/null | tail -n 80 | grep -qiE 'Buffer I/O error|I/O error.*dm-|lost async page write|Ext[234]-fs error'; then
-  pkill -9 -f 'updater_bootstrap|Discord|chromium|Cursor.AppImage|pacman' 2>/dev/null || true
-  sync || true
-  mount -o remount,ro / 2>/dev/null || true
-  logger -t ps4-stability "storage I/O errors — remounted / ro and killed writers"
-fi
-EOF
+# Guard script lives in the repo (never pkill -f: it matched earlyoom's own command line and killed it,
+# 2026-12-23). Install it from next to this script.
+_HD="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+install -m755 "$_HD/ps4-stability-guard.sh" /usr/local/sbin/ps4-stability-guard.sh
 chmod 755 /usr/local/sbin/ps4-stability-guard.sh
 
 cat >/etc/systemd/system/ps4-stability-guard.service <<'EOF'

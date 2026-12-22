@@ -76,6 +76,16 @@ declare -A SETS=(
   [spellVisualDensityFilterSetting]='"0"'
   [ffxGlow]='"0"'
   [ffxAntiAliasingMode]='"0"'
+  # CPU side (2026-12-23): the box is CPU-bound (Wow main + render thread ~100 % each). Less audio
+  # mixing, no ragdoll physics, shorter nameplate range, no non-critical world preload. Unknown CVars
+  # are ignored by the client, so a name this build lacks is harmless.
+  [Sound_NumChannels]='"24"'
+  [Sound_EnableReverb]='"0"'
+  [Sound_EnableDSPEffects]='"0"'
+  [Sound_EnablePositionalLowPassFilter]='"0"'
+  [physicsLevel]='"0"'
+  [nameplateMaxDistance]='"30"'
+  [worldPreloadNonCritical]='"0"'
   # vsync on + <60 FPS = DXVK quantises to 30/20; off lets it float up to the 60 cap.
   [vsync]='"0"'
 )
