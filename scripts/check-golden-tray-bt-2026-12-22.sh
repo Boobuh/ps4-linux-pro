@@ -139,5 +139,10 @@ for e in ps4-bt-autoreconnect.sh ps4-bt-trust.service 99-ps4-bt-heal.rules; do
 done
 cmp -s "$A" "$G/bluetooth-golden/bin/ps4-bt-autoreconnect.sh" || bad "bluetooth-golden autoreconnect differs"
 
+# Face buttons (user 2026-12-23): cross Enter, circle Esc, square Tab, triangle Space — both pads.
+grep -q 'e.KEY_ENTER, e.KEY_ESC, e.KEY_TAB, e.KEY_SPACE' "$P/ps4_pad_input.py" || bad "face-button keys missing"
+grep -q 'dualsense_face(r\[7\])' "$P/ps4-dualsense-touchpad.py" || bad "DualSense face buttons not wired"
+grep -q 'face = DS4_FACE' "$P/ps4-pad-desktop-keys.py" || bad "DualShock 4 face buttons not wired"
+
 [[ $fail -eq 0 ]] && echo "OK golden tray + Bluetooth (2026-12-22)"
 exit $fail

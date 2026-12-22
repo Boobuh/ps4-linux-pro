@@ -5,6 +5,7 @@ hid-sony evdev). Installed next to them in /usr/local/sbin (imported from the sc
 
 User rules (2026-12-22):
   D-pad → keyboard arrow keys; L3 → left mouse click; R3 → right mouse click.
+  Face buttons (2026-12-23): cross → Enter, circle → Esc, square → Tab, triangle → Space.
   DualSense mic button → mute toggle like the PS5: LED lit while muted.
   Left stick → mouse cursor; right stick → moves the focused window (not fullscreen / maximized /
   desktop / dock — a maximized window has nowhere to go, and moving it un-maximizes it in JWM).
@@ -39,9 +40,11 @@ def log(msg):
 
 
 class DesktopPad:
-    """One virtual keyboard+mouse per physical pad: arrows + left/right click."""
+    """One virtual keyboard+mouse per physical pad: D-pad = arrows, L3/R3 = left/right click,
+    cross = Enter, circle = Esc, square = Tab, triangle = Space (user 2026-12-23)."""
 
-    KEYS = (e.KEY_UP, e.KEY_DOWN, e.KEY_LEFT, e.KEY_RIGHT, e.BTN_LEFT, e.BTN_RIGHT)
+    KEYS = (e.KEY_UP, e.KEY_DOWN, e.KEY_LEFT, e.KEY_RIGHT, e.BTN_LEFT, e.BTN_RIGHT,
+            e.KEY_ENTER, e.KEY_ESC, e.KEY_TAB, e.KEY_SPACE)
 
     def __init__(self, name):
         caps = {e.EV_KEY: list(self.KEYS), e.EV_REL: [e.REL_X, e.REL_Y]}
@@ -71,8 +74,10 @@ class DesktopPad:
         self._game = bool(cls and GAME_CLASS.search(cls))
         return self._game
 
-    def update(self, up=False, down=False, left=False, right=False, l3=False, r3=False):
-        want = {k for k, on in zip(self.KEYS, (up, down, left, right, l3, r3)) if on}
+    def update(self, up=False, down=False, left=False, right=False, l3=False, r3=False,
+               cross=False, circle=False, square=False, triangle=False):
+        on = (up, down, left, right, l3, r3, cross, circle, square, triangle)
+        want = {k for k, v in zip(self.KEYS, on) if v}
         if want == self.held:
             return
         new = want - self.held
@@ -226,6 +231,17 @@ class WindowMover:
 def hat_dirs(hat):
     """DualSense / DS4 HID hat (0=N … 7=NW, 8+=none) → (up, down, left, right)."""
     return (hat in (0, 1, 7), hat in (3, 4, 5), hat in (5, 6, 7), hat in (1, 2, 3))
+
+
+# Face buttons → keys (user 2026-12-23): cross = Enter, circle = Esc, square = Tab, triangle = Space.
+# DualSense raw report byte r[7] high nibble: square 0x10, cross 0x20, circle 0x40, triangle 0x80.
+def dualsense_face(b):
+    return {"cross": bool(b & 0x20), "circle": bool(b & 0x40),
+            "square": bool(b & 0x10), "triangle": bool(b & 0x80)}
+
+
+# DualShock 4 on hid-sony (kernel 5.4 ds4_keymap): square WEST, cross SOUTH, circle EAST, triangle NORTH.
+DS4_FACE = {e.BTN_SOUTH: "cross", e.BTN_EAST: "circle", e.BTN_WEST: "square", e.BTN_NORTH: "triangle"}
 
 
 def mic_state_path(pad_id):

@@ -255,6 +255,17 @@ Diagnose read-only with `btmon -w file` (never `bluetoothctl` on the boot path);
 User rules: **D-pad → arrow keys**, **L3 → left click**, **R3 → right click**, and the DualSense
 **mic button works like on the PS5**: press = mute, mic LED lit while muted; press again = unmute.
 
+**Face buttons (user 2026-12-23):** ✕ → **Enter**, ○ → **Esc**, □ → **Tab**, △ → **Space**, both pads.
+DualSense: `buttons[0]` high nibble (□ 0x10, ✕ 0x20, ○ 0x40, △ 0x80) via `dualsense_face()`;
+DualShock 4: hid-sony keymap `DS4_FACE` (BTN_SOUTH ✕, BTN_EAST ○, BTN_WEST □, BTN_NORTH △). Live device
+"DualSense Desktop Buttons" advertises Enter/Esc/Tab/Space (verified 2026-12-23).
+
+**In games (WoW, Steam, HL2, RetroArch): none of the bindings fire** — D-pad, L3/R3, face buttons, sticks
+are all gated by the focused window class (`GAME_CLASS`); keys held before a game took focus are still
+released. Only the **touchpad mouse** and the **mic mute** button keep working (the game has its own
+bindings; mute is no key). Unit tests: `test/python/test_pad_input.py` (game gate, every face key, parsing,
+uhid filter, mic state file).
+
 | Pad | How |
 |-----|-----|
 | DualSense | `ps4-dualsense-touchpad.py` (raw hidraw, kernel 5.4 has no hid-playstation): sticks = bytes 0..3, hat = `buttons[0] & 0x0F`, L3/R3 = `buttons[1]` bits 6/7, mic = `buttons[2]` bit 2. Virtual device "DualSense Desktop Buttons". |

@@ -15,7 +15,7 @@ import sys
 
 from evdev import InputDevice, ecodes as e
 
-from ps4_pad_input import DesktopPad
+from ps4_pad_input import DS4_FACE, DesktopPad
 
 
 def log(msg):
@@ -32,9 +32,11 @@ def main():
         log(f"{dev.path} ({dev.name}) is not the gamepad node — nothing to do")
         return
     pad = DesktopPad("DualShock 4 Desktop Buttons")
-    log(f"{dev.path} ({dev.name}): D-pad → arrows, L3/R3 → clicks, sticks → cursor / window")
+    log(f"{dev.path} ({dev.name}): D-pad → arrows, L3/R3 → clicks, ✕ Enter ○ Esc □ Tab △ Space, sticks → cursor / window")
     hx = hy = 0
     l3 = r3 = False
+    face = DS4_FACE                   # hid-sony keymap → cross/circle/square/triangle
+    held = {n: False for n in face.values()}
     # stick axes → -1..1 from the device's own range (hid-sony: 0..255)
     axes = {c: info for c, info in caps.get(e.EV_ABS, []) if c in (e.ABS_X, e.ABS_Y, e.ABS_RX, e.ABS_RY)}
     norm = {c: ((i.min + i.max) / 2, max(1, (i.max - i.min) / 2)) for c, i in axes.items()}
@@ -49,6 +51,8 @@ def main():
                 l3 = bool(ev.value)
             elif ev.type == e.EV_KEY and ev.code == e.BTN_THUMBR:
                 r3 = bool(ev.value)
+            elif ev.type == e.EV_KEY and ev.code in face:
+                held[face[ev.code]] = bool(ev.value)
             elif ev.type == e.EV_ABS and ev.code in stick:
                 mid, half = norm[ev.code]
                 stick[ev.code] = (ev.value - mid) / half
@@ -56,7 +60,7 @@ def main():
             elif ev.type != e.EV_SYN:
                 continue
             if ev.type == e.EV_SYN:
-                pad.update(up=hy < 0, down=hy > 0, left=hx < 0, right=hx > 0, l3=l3, r3=r3)
+                pad.update(up=hy < 0, down=hy > 0, left=hx < 0, right=hx > 0, l3=l3, r3=r3, **held)
                 pad.set_sticks(stick.get(e.ABS_X, 0.0), stick.get(e.ABS_Y, 0.0),
                                stick.get(e.ABS_RX, 0.0), stick.get(e.ABS_RY, 0.0))
     except OSError:
