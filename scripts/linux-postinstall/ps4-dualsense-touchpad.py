@@ -32,6 +32,43 @@ def log(msg):
     print(f"ps4-dualsense-touchpad: {msg}", flush=True)
 
 
+BAT_DIR = "/run/ps4-pad-battery"     # read by ps4-bt-battery-tray.py (tray icon with %)
+BAT_STATUS = {0: "discharging", 1: "charging", 2: "full"}
+
+
+def pad_mac(node):
+    """Bluetooth MAC from the HID parent (HID_UNIQ); empty over USB."""
+    try:
+        with open(f"/sys/class/hidraw/{os.path.basename(node)}/device/uevent") as f:
+            for line in f:
+                if line.startswith("HID_UNIQ="):
+                    return line.split("=", 1)[1].strip().lower()
+    except OSError:
+        pass
+    return ""
+
+
+def publish_battery(mac, status_byte, last):
+    """Input report status byte: low nibble level (0..10 → 5..100 %), high nibble charging state.
+    Written only when it changes (a few times per hour)."""
+    if not mac or status_byte == last:
+        return last
+    level = min((status_byte & 0x0F) * 10 + 5, 100)
+    state = BAT_STATUS.get(status_byte >> 4, "unknown")
+    if state == "full":
+        level = 100
+    try:
+        os.makedirs(BAT_DIR, mode=0o755, exist_ok=True)
+        tmp = f"{BAT_DIR}/.{mac}"
+        with open(tmp, "w") as f:
+            f.write(f"{level} {state}\n")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, f"{BAT_DIR}/{mac}")
+    except OSError as err:
+        log(f"battery file: {err}")
+    return status_byte
+
+
 def main():
     node = sys.argv[1] if len(sys.argv) > 1 else ""
     path = node if node.startswith("/dev/") else f"/dev/{node}"
@@ -62,6 +99,8 @@ def main():
                 input_props=[e.INPUT_PROP_POINTER])
     log(f"virtual touchpad up for {path}")
 
+    mac = pad_mac(path)
+    bat_last = None
     slots = [None, None]          # tracking id per slot (None = no finger)
     next_tid = 0
     pressed = None                # BTN_LEFT / BTN_RIGHT currently held
@@ -81,6 +120,7 @@ def main():
             r = data[1:]
         else:
             continue              # simple report: no touchpad data
+        bat_last = publish_battery(mac, r[52], bat_last)
         fingers = []
         for i in range(2):
             o = 32 + 4 * i
@@ -118,6 +158,11 @@ def main():
             pressed = None
         ui.syn()
     ui.close()
+    if mac:
+        try:
+            os.remove(f"{BAT_DIR}/{mac}")
+        except OSError:
+            pass
     log(f"{path} gone — exiting")
 
 

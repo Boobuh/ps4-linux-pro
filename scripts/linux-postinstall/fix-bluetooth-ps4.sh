@@ -102,6 +102,8 @@ if [[ -f "$SCRIPT_DIR/ps4-dualsense-touchpad.py" ]]; then
 	install -m644 "$SCRIPT_DIR/ps4-dualsense-touchpad@.service" /etc/systemd/system/
 	install -m644 "$SCRIPT_DIR/72-ps4-dualsense.rules" /etc/udev/rules.d/
 fi
+# Tray: one icon + battery % per connected BT device (started by ps4-tray-order-lock.sh).
+[[ -f "$SCRIPT_DIR/ps4-bt-battery-tray.py" ]] && install -m755 "$SCRIPT_DIR/ps4-bt-battery-tray.py" /usr/local/sbin/
 # DualSense speaker + mic over Bluetooth → PulseAudio (needs libopus). docs/PS4-DUALSENSE-AUDIO.md
 if [[ -f "$SCRIPT_DIR/ps4-dualsense-audio.py" ]]; then
 	pacman -Q opus >/dev/null 2>&1 || pacman -S --noconfirm --needed opus || true
@@ -112,7 +114,7 @@ if [[ -f "$SCRIPT_DIR/ps4-dualsense-audio.py" ]]; then
 	udevadm control --reload-rules
 	# start for a pad that is already connected
 	for h in /sys/class/hidraw/hidraw*; do
-		grep -qiE '^HID_ID=0005:0000054C:00000(CE6|DF2)' "$h/device/uevent" 2>/dev/null &&
+		grep -qiE '^HID_ID=0005:0000054C:0000(0CE6|0DF2|05C4|09CC)' "$h/device/uevent" 2>/dev/null &&
 			systemctl start "ps4-dualsense-audio@${h##*/}.service" || true
 	done
 fi

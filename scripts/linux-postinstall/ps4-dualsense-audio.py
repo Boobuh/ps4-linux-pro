@@ -1,55 +1,45 @@
 #!/usr/bin/env python3
-"""DualSense speaker + microphone over Bluetooth for PulseAudio (PS4 Arch, kernel 5.4, no hid-playstation).
+"""PlayStation pad speaker (+ DualSense mic) over Bluetooth for PulseAudio (PS4 Arch, kernel 5.4).
 
-Over USB the pad is a normal USB audio card. Over Bluetooth it is not: there is no A2DP/HFP. Audio is
-Opus inside vendor HID reports on the same hidraw node as the gamepad:
+Over USB both pads are normal USB audio cards. Over Bluetooth there is no A2DP/HFP: audio is carried in
+vendor HID reports on the same hidraw node as the gamepad. Every BT output report ends in CRC32 (LE)
+over 0xA2 + report bytes.
 
-  speaker  host → pad  output report 0x36 (398 B), one 10 ms stereo Opus frame (48 kHz, CBR 160 kbit/s
-                       = 200 B), sent every 512/48000 s (10.667 ms). Exactly 10 ms stutters every ~0.5 s.
-  mic      pad → host  input report 0x31 whose byte 1 low nibble is 2 (gamepad state is 1); bytes 3..73
-                       are one 10 ms mono Opus packet (TOC 0xD4). Enabled by config mask 0xFF in each 0x36.
+DualSense (054C:0CE6 / Edge 0DF2) — speaker + mic, Opus:
+  speaker  output report 0x36 (398 B): one 10 ms stereo Opus frame (48 kHz, CBR 160 kbit/s = 200 B),
+           sent every 512/48000 s (10.667 ms). Exactly 10 ms stutters every ~0.5 s.
+  mic      input report 0x31 with byte 1 low nibble 2 (gamepad state is 1); bytes 3..73 are one 10 ms
+           mono Opus packet (TOC 0xD4). On while each 0x36 carries config mask 0xFF.
+DualShock 4 (054C:05C4 / 09CC) — speaker only, SBC:
+  speaker  output report 0x17 (462 B): 4 SBC frames (32 kHz, dual channel, 16 blocks, 8 subbands,
+           loudness, bitpool 25 → 112 B each) = 16 ms, sent every 16 ms. Armed by output 0x11 with
+           byte 2 = 0xA0 and volumes. The DS4 has no built-in mic (headset-jack mic over BT is unverified
+           anywhere, so it is not offered).
 
-Layout credit: reverse engineering published by GeorgLegato/LinuxAudio4Dualsense5 and
-lorek123/dualsense-linux-tools (protocol facts only; this is an independent implementation).
-Firmware tested here: 0x0110002a (build Jul 4 2025). Details: docs/PS4-DUALSENSE-AUDIO.md.
+Protocol facts from GeorgLegato/LinuxAudio4Dualsense5, lorek123/dualsense-linux-tools (DualSense) and
+eknowledger/padspeaker, theg4sh/dualshock-sound (DS4); this is an independent implementation.
+Details: docs/PS4-DUALSENSE-AUDIO.md.
 
 PulseAudio side (created on start, removed on exit):
-  sink   "DualSense Speaker"  (dualsense_speaker)  — pick it as output in Discord / pavucontrol
-  source "DualSense Mic"      (dualsense_mic)      — pick it as input; the pad's mic turns on only
-                                                     while something records from it
-Run per pad: ps4-dualsense-audio@hidrawN.service (udev, Bluetooth DualSense only). Usage: … hidrawN
+  sink   "<Pad> Speaker"   (dualsense_speaker / dualshock4_speaker)
+  source "DualSense Mic"   (dualsense_mic) — the pad's mic turns on only while something records from it
+Run per pad: ps4-dualsense-audio@hidrawN.service (udev, Bluetooth pads only). Usage: … hidrawN
 """
 import array
 import ctypes
 import ctypes.util
 import os
+import signal
 import subprocess
 import sys
 import threading
 import time
 import zlib
 
-RATE = 48000
-IN_FRAMES = 512                    # frames read per report (sets the 10.667 ms pace)
-OPUS_FRAMES = 480                  # 10 ms Opus frame
-PERIOD = IN_FRAMES / RATE
-SPK_BYTES = 200
-REPORT_LEN = 398
-IDLE_AFTER = int(2.0 / PERIOD)     # stop streaming after ~2 s of silence and no mic user
-PREROLL = 24                       # silent reports before audio (avoids a start pop)
-SINK = "dualsense_speaker"
-MIC_SINK = "dualsense_mic_feed"
-MIC_SOURCE = "dualsense_mic"
-TAG = "ps4-dualsense-audio"
+TAG = "ps4-pad-audio"
+IDLE_SECONDS = 2.0                 # stop streaming after this much silence (and no mic user)
 # 0x40 clipped normal speech at full scale in a 2026-12-22 test; DS_MIC_VOLUME=0..64 overrides.
 MIC_VOLUME = max(0, min(0x40, int(os.environ.get("DS_MIC_VOLUME", "40"))))
-
-# Output-state snapshot carried in every 0x36 (DualSense common output struct, 63 B).
-# Non-zero: 0:fd 1:e3 4:7f 5:64 7:09 9:10 37:0a 38:04 42:01 46:ff. [6]=mic volume, [9] bit4=mic mute.
-SNAPSHOT = bytearray(63)
-for _i, _v in ((0, 0xFD), (1, 0xE3), (4, 0x7F), (5, 0x64), (7, 0x09), (9, 0x10),
-               (37, 0x0A), (38, 0x04), (42, 0x01), (46, 0xFF)):
-    SNAPSHOT[_i] = _v
 
 
 def log(msg):
@@ -62,67 +52,92 @@ def crc_bt(buf):
 
 
 # ---------------------------------------------------------------- Opus via ctypes (libopus 1.3)
-_opus = ctypes.CDLL(ctypes.util.find_library("opus") or "libopus.so.0")
-_opus.opus_encoder_create.restype = ctypes.c_void_p
-_opus.opus_decoder_create.restype = ctypes.c_void_p
-_opus.opus_encode.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_int32]
-_opus.opus_decode.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int32, ctypes.c_void_p,
-                              ctypes.c_int, ctypes.c_int]
-OPUS_APPLICATION_AUDIO = 2049
-OPUS_SET_BITRATE, OPUS_SET_VBR, OPUS_SET_COMPLEXITY, OPUS_SET_FRAME_DURATION = 4002, 4006, 4010, 4040
-OPUS_FRAMESIZE_10_MS = 5003
+OPUS_FRAMES = 480                  # 10 ms at 48 kHz
+OPUS_BYTES = 200
+_opus = None
 
 
-class Encoder:
+def opus_lib():
+    global _opus
+    if _opus is None:
+        _opus = ctypes.CDLL(ctypes.util.find_library("opus") or "libopus.so.0")
+        _opus.opus_encoder_create.restype = ctypes.c_void_p
+        _opus.opus_decoder_create.restype = ctypes.c_void_p
+        _opus.opus_encode.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p,
+                                      ctypes.c_int32]
+        _opus.opus_decode.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int32, ctypes.c_void_p,
+                                      ctypes.c_int, ctypes.c_int]
+    return _opus
+
+
+class OpusEncoder:
     def __init__(self):
-        err = ctypes.c_int()
-        self.h = _opus.opus_encoder_create(RATE, 2, OPUS_APPLICATION_AUDIO, ctypes.byref(err))
+        lib, err = opus_lib(), ctypes.c_int()
+        self.h = lib.opus_encoder_create(48000, 2, 2049, ctypes.byref(err))      # APPLICATION_AUDIO
         if err.value != 0 or not self.h:
             raise RuntimeError(f"opus_encoder_create failed: {err.value}")
-        for req, val in ((OPUS_SET_BITRATE, SPK_BYTES * 8 * 100), (OPUS_SET_VBR, 0),
-                         (OPUS_SET_COMPLEXITY, 0), (OPUS_SET_FRAME_DURATION, OPUS_FRAMESIZE_10_MS)):
-            _opus.opus_encoder_ctl(ctypes.c_void_p(self.h), ctypes.c_int(req), ctypes.c_int(val))
-        self.out = ctypes.create_string_buffer(SPK_BYTES)
+        # bitrate 160k CBR (→ exactly 200 B), complexity 0, 10 ms frames
+        for req, val in ((4002, OPUS_BYTES * 8 * 100), (4006, 0), (4010, 0), (4040, 5003)):
+            lib.opus_encoder_ctl(ctypes.c_void_p(self.h), ctypes.c_int(req), ctypes.c_int(val))
+        self.out = ctypes.create_string_buffer(OPUS_BYTES)
 
-    def encode(self, pcm):           # pcm: array('h'), 480 stereo frames
+    def encode(self, pcm):           # array('h'), 480 stereo frames
         addr, _ = pcm.buffer_info()
-        n = _opus.opus_encode(self.h, addr, OPUS_FRAMES, self.out, SPK_BYTES)
+        n = opus_lib().opus_encode(self.h, addr, OPUS_FRAMES, self.out, OPUS_BYTES)
         return self.out.raw[:n] if n > 0 else b""
 
 
-class Decoder:
+class OpusDecoder:
     def __init__(self):
-        err = ctypes.c_int()
-        self.h = _opus.opus_decoder_create(RATE, 1, ctypes.byref(err))
+        lib, err = opus_lib(), ctypes.c_int()
+        self.h = lib.opus_decoder_create(48000, 1, ctypes.byref(err))
         if err.value != 0 or not self.h:
             raise RuntimeError(f"opus_decoder_create failed: {err.value}")
         self.pcm = array.array("h", bytes(2 * OPUS_FRAMES))
 
     def decode(self, packet):
         addr, _ = self.pcm.buffer_info()
-        n = _opus.opus_decode(self.h, packet, len(packet), addr, OPUS_FRAMES, 0)
+        n = opus_lib().opus_decode(self.h, packet, len(packet), addr, OPUS_FRAMES, 0)
         return self.pcm[:n].tobytes() if n > 0 else b""
 
 
-# ---------------------------------------------------------------- resample 512 → 480 frames
-_POS = [i * (IN_FRAMES - 1) / (OPUS_FRAMES - 1) for i in range(OPUS_FRAMES)]
-_IDX = [int(p) for p in _POS]
-_FRAC = [p - int(p) for p in _POS]
+# ---------------------------------------------------------------- SBC via ctypes (libsbc 1.5)
+class _SbcT(ctypes.Structure):
+    _fields_ = [("flags", ctypes.c_ulong), ("frequency", ctypes.c_uint8), ("blocks", ctypes.c_uint8),
+                ("subbands", ctypes.c_uint8), ("mode", ctypes.c_uint8), ("allocation", ctypes.c_uint8),
+                ("bitpool", ctypes.c_uint8), ("endian", ctypes.c_uint8), ("priv", ctypes.c_void_p),
+                ("priv_alloc_base", ctypes.c_void_p)]
 
 
-def to_speaker_frame(block):
-    """512 stereo s16 frames → 480 frames, downmixed to mono on both channels (the pad has one speaker)."""
-    out = array.array("h", bytes(4 * OPUS_FRAMES))
-    last = IN_FRAMES - 1
-    for i in range(OPUS_FRAMES):
-        j, f = _IDX[i], _FRAC[i]
-        k = j + 1 if j < last else j
-        a = (block[2 * j] + block[2 * j + 1]) * 0.5
-        b = (block[2 * k] + block[2 * k + 1]) * 0.5
-        m = int(a + (b - a) * f)
-        out[2 * i] = m
-        out[2 * i + 1] = m
-    return out
+SBC_FRAME_PCM = 128 * 2 * 2        # 128 samples × 2 ch × s16 per SBC frame
+SBC_FRAME_BYTES = 112
+
+
+class SbcEncoder:
+    def __init__(self):
+        self.lib = ctypes.CDLL(ctypes.util.find_library("sbc") or "libsbc.so.1")
+        self.lib.sbc_encode.restype = ctypes.c_ssize_t
+        self.lib.sbc_encode.argtypes = [ctypes.POINTER(_SbcT), ctypes.c_void_p, ctypes.c_size_t,
+                                        ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_ssize_t)]
+        self.s = _SbcT()
+        if self.lib.sbc_init(ctypes.byref(self.s), ctypes.c_ulong(0)) != 0:
+            raise RuntimeError("sbc_init failed")
+        # 32 kHz, 16 blocks, 8 subbands, dual channel, loudness, bitpool 25, little endian
+        self.s.frequency, self.s.blocks, self.s.subbands = 0x01, 0x03, 0x01
+        self.s.mode, self.s.allocation, self.s.bitpool, self.s.endian = 0x01, 0x00, 25, 0x00
+        self.out = ctypes.create_string_buffer(256)
+
+    def encode(self, pcm_bytes):     # 2048 B = 4 frames of 128 stereo samples → 448 B
+        frames = []
+        written = ctypes.c_ssize_t()
+        for off in range(0, len(pcm_bytes), SBC_FRAME_PCM):
+            chunk = pcm_bytes[off:off + SBC_FRAME_PCM]
+            used = self.lib.sbc_encode(ctypes.byref(self.s), chunk, len(chunk), self.out, len(self.out),
+                                       ctypes.byref(written))
+            if used <= 0 or written.value != SBC_FRAME_BYTES:
+                raise RuntimeError(f"sbc_encode: used={used} written={written.value}")
+            frames.append(self.out.raw[:written.value])
+        return b"".join(frames)
 
 
 # ---------------------------------------------------------------- PulseAudio plumbing
@@ -141,142 +156,260 @@ def wait_for_pulse():
     return False
 
 
-def unload_ours():
+def unload_by_name(names):
     for line in pactl("list", "short", "modules").stdout.splitlines():
-        if f"sink_name={SINK} " in line + " " or f"sink_name={MIC_SINK} " in line + " " \
-                or f"source_name={MIC_SOURCE} " in line + " ":
+        if any(f"_name={n} " in line + " " for n in names):
             pactl("unload-module", line.split("\t", 1)[0])
 
 
-def load_modules():
-    unload_ours()
-    pactl("load-module", "module-null-sink", f"sink_name={SINK}", "rate=48000", "channels=2",
-          "sink_properties='device.description=\"DualSense Speaker\" device.icon_name=input-gaming'")
-    pactl("load-module", "module-null-sink", f"sink_name={MIC_SINK}", "rate=48000", "channels=1",
-          "sink_properties='device.description=\"DualSense Mic feed\" device.class=abstract'")
-    pactl("load-module", "module-remap-source", f"source_name={MIC_SOURCE}", f"master={MIC_SINK}.monitor",
-          "channels=1", "source_properties='device.description=\"DualSense Mic\" device.icon_name=input-gaming'")
+def null_sink(name, desc, rate, channels, extra="device.icon_name=input-gaming"):
+    pactl("load-module", "module-null-sink", f"sink_name={name}", f"rate={rate}", f"channels={channels}",
+          f"sink_properties='device.description=\"{desc}\" {extra}'")
 
 
-def mic_in_use():
-    """True when any app records from DualSense Mic (Discord, arecord, pavucontrol meter…)."""
+def source_in_use(source):
+    """True when any app records from the source (Discord, arecord, pavucontrol meter…)."""
     idx = None
     for line in pactl("list", "short", "sources").stdout.splitlines():
         parts = line.split("\t")
-        if len(parts) > 1 and parts[1] == MIC_SOURCE:
+        if len(parts) > 1 and parts[1] == source:
             idx = parts[0]
     if idx is None:
         return False
-    for line in pactl("list", "short", "source-outputs").stdout.splitlines():
-        parts = line.split("\t")
-        if len(parts) > 1 and parts[1] == idx:
-            return True
-    return False
+    return any(len(p) > 1 and p[1] == idx
+               for p in (line.split("\t") for line in pactl("list", "short", "source-outputs").stdout.splitlines()))
 
 
-# ---------------------------------------------------------------- the pad
+# ---------------------------------------------------------------- pads
 class Pad:
+    kind = label = ""
+    rate = 48000
+    block_frames = 512              # stereo s16 frames per output report (sets the pace)
+    preroll = 0
+    has_mic = False
+
     def __init__(self, node):
         self.path = f"/dev/{node}"
         self.wfd = os.open(self.path, os.O_WRONLY)
-        self.rfd = os.open(self.path, os.O_RDONLY)
         self.seq = 0
         self.counter = 0
         self.mic = False
         self.alive = True
         self.mic_frames = 0
+        self.sink = f"{self.kind}_speaker"
+
+    @property
+    def period(self):
+        return self.block_frames / self.rate
+
+    def module_names(self):
+        return [self.sink]
+
+    def load_modules(self):
+        unload_by_name(self.module_names())
+        null_sink(self.sink, f"{self.label} Speaker", self.rate, 2)
 
     def write(self, buf):
         try:
             os.write(self.wfd, bytes(buf))
+        except BlockingIOError:
+            pass                    # BT queue full for a moment: drop this report
         except OSError as err:
             log(f"write failed ({err}) — pad gone")
             self.alive = False
 
-    def send_setup(self):
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+
+class DualSense(Pad):
+    kind, label = "dualsense", "DualSense"
+    preroll = 24                    # silent reports before audio (avoids a start pop)
+    has_mic = True
+    MIC_FEED, MIC_SOURCE = "dualsense_mic_feed", "dualsense_mic"
+    # Output-state snapshot carried in every 0x36 (DualSense common output struct, 63 B).
+    SNAPSHOT = bytearray(63)
+    for _i, _v in ((0, 0xFD), (1, 0xE3), (4, 0x7F), (5, 0x64), (7, 0x09), (9, 0x10),
+                   (37, 0x0A), (38, 0x04), (42, 0x01), (46, 0xFF)):
+        SNAPSHOT[_i] = _v
+
+    def __init__(self, node):
+        super().__init__(node)
+        self.enc = OpusEncoder()
+        self.silence = self.enc.encode(array.array("h", bytes(4 * OPUS_FRAMES)))
+        # 512 → 480 frame resampler tables
+        self._idx = [int(i * 511 / 479) for i in range(OPUS_FRAMES)]
+        self._frac = [i * 511 / 479 - int(i * 511 / 479) for i in range(OPUS_FRAMES)]
+
+    def module_names(self):
+        return [self.sink, self.MIC_FEED, self.MIC_SOURCE]
+
+    def load_modules(self):
+        super().load_modules()
+        null_sink(self.MIC_FEED, "DualSense Mic feed", 48000, 1, "device.class=abstract")
+        pactl("load-module", "module-remap-source", f"source_name={self.MIC_SOURCE}",
+              f"master={self.MIC_FEED}.monitor", "channels=1",
+              "source_properties='device.description=\"DualSense Mic\" device.icon_name=input-gaming'")
+
+    def _to_frame(self, block):
+        """512 stereo frames → 480, downmixed to mono on both channels (the pad has one speaker)."""
+        out = array.array("h", bytes(4 * OPUS_FRAMES))
+        for i in range(OPUS_FRAMES):
+            j, f = self._idx[i], self._frac[i]
+            k = j + 1 if j < 511 else j
+            a = (block[2 * j] + block[2 * j + 1]) * 0.5
+            b = (block[2 * k] + block[2 * k + 1]) * 0.5
+            out[2 * i] = out[2 * i + 1] = int(a + (b - a) * f)
+        return out
+
+    def start(self):
         """0x31: speaker path, speaker volume max, preamp gain 2 (quiet without it)."""
         r = bytearray(78)
         r[0], r[1], r[2] = 0x31, (self.seq & 0x0F) << 4, 0x10
-        r[3] = 0xA0          # valid_flag0: audio_control + speaker_volume
-        r[4] = 0x80          # valid_flag1: audio_control2
-        r[8] = 0x64          # speaker_volume
-        r[10] = 0x30         # audio_control: output path = speaker
-        r[40] = 0x02         # audio_control2: preamp gain 2
+        r[3], r[4] = 0xA0, 0x80      # valid: audio_control + speaker_volume / audio_control2
+        r[8], r[10], r[40] = 0x64, 0x30, 0x02   # volume, path = speaker, preamp 2
         r[74:78] = crc_bt(r[:74])
         self.seq += 1
         self.write(r)
+        for _ in range(self.preroll):
+            self.send(None)
+            time.sleep(self.period)
 
-    def send_audio(self, opus_frame):
-        p = bytearray(REPORT_LEN)
+    def send(self, block):
+        frame = self.enc.encode(self._to_frame(block)) if block is not None else self.silence
+        p = bytearray(398)
         p[0], p[1] = 0x36, (self.seq & 0x0F) << 4
-        p[2], p[3] = 0x11 | 0x80, 7                     # config sub-packet
+        p[2], p[3] = 0x91, 7                            # config sub-packet
         p[4] = 0xFF if self.mic else 0xFE               # 0xFF = mic duplex on
         p[5:10] = b"\x40" * 5
         p[10] = self.counter & 0xFF
-        p[11], p[12] = 0x10 | 0x80, 63                  # state sub-packet
-        p[13:76] = SNAPSHOT
+        p[11], p[12] = 0x90, 63                         # state sub-packet
+        p[13:76] = self.SNAPSHOT
         if self.mic:
             p[13 + 6] = MIC_VOLUME                      # mic volume (0x40 = max effective)
             p[13 + 9] = 0x00                            # clear mic-mute power-save bit
-        p[76], p[77] = 0x12 | 0x80, 64                  # haptics sub-packet (silent)
-        p[142], p[143] = 0x13 | 0x80, SPK_BYTES         # speaker sub-packet
-        p[144:144 + len(opus_frame)] = opus_frame
+        p[76], p[77] = 0x92, 64                         # haptics sub-packet (silent)
+        p[142], p[143] = 0x93, OPUS_BYTES               # speaker sub-packet (0x96 = headphone jack)
+        p[144:144 + len(frame)] = frame
         p[394:398] = crc_bt(p[:394])
         self.seq += 1
         self.counter += 1
         self.write(p)
 
-
-def mic_reader(pad, stop):
-    """hidraw → Opus decode → pacat into the mic feed sink (exposed as DualSense Mic)."""
-    dec = Decoder()
-    feed = subprocess.Popen(["pacat", "--playback", f"--device={MIC_SINK}", "--format=s16le", "--rate=48000",
-                             "--channels=1", "--raw", "--latency-msec=40",
-                             "--client-name=DualSense mic", "--stream-name=DualSense mic"],
-                            stdin=subprocess.PIPE)
-    while not stop.is_set():
-        try:
-            d = os.read(pad.rfd, 600)
-        except OSError:
-            pad.alive = False
-            break
-        if len(d) < 78 or d[0] != 0x31 or (d[1] & 0x0F) != 2:
-            continue                                    # gamepad state (type 1) or other report
-        pcm = dec.decode(d[3:74])
-        if pcm:
-            pad.mic_frames += 1
+    def mic_reader(self, stop):
+        """hidraw → Opus decode → pacat into the mic feed sink (exposed as DualSense Mic)."""
+        rfd = os.open(self.path, os.O_RDONLY)
+        dec = OpusDecoder()
+        feed = subprocess.Popen(["pacat", "--playback", f"--device={self.MIC_FEED}", "--format=s16le",
+                                 "--rate=48000", "--channels=1", "--raw", "--latency-msec=40",
+                                 "--client-name=DualSense mic", "--stream-name=DualSense mic"],
+                                stdin=subprocess.PIPE)
+        while not stop.is_set():
             try:
-                feed.stdin.write(pcm)
-                feed.stdin.flush()
-            except (BrokenPipeError, OSError):
+                d = os.read(rfd, 600)
+            except OSError:
+                self.alive = False
                 break
-    feed.kill()
+            if len(d) < 78 or d[0] != 0x31 or (d[1] & 0x0F) != 2:
+                continue                                # gamepad state (type 1) or other report
+            pcm = dec.decode(d[3:74])
+            if pcm:
+                self.mic_frames += 1
+                try:
+                    feed.stdin.write(pcm)
+                    feed.stdin.flush()
+                except OSError:
+                    break
+        feed.kill()
+
+
+class DualShock4(Pad):
+    kind, label = "dualshock4", "DualShock 4"
+    rate = 32000
+    block_frames = 512              # 4 SBC frames × 128 = 16 ms
+    preroll = 4
+    VOLUME = int(os.environ.get("DS4_VOLUME", str(0x4F)))   # 0x4F = hardware max
+    TARGET = 0x24 if os.environ.get("DS4_ROUTE") == "headphones" else 0x02
+
+    def __init__(self, node):
+        super().__init__(node)
+        self.enc = SbcEncoder()
+        self.silence = self.enc.encode(bytes(self.block_frames * 4))
+        if self.silence[:2] != b"\x9c\x75":
+            log(f"warning: unexpected SBC header {self.silence[:3].hex()}")
+
+    def _control(self, armed):
+        r = bytearray(78)
+        r[0], r[1] = 0x11, 0xC0                          # HID + CRC
+        if armed:
+            r[2], r[3] = 0xA0, 0xB0                      # audio on; valid: headset L/R + speaker volume
+            r[21] = r[22] = min(self.VOLUME, 0x4F)       # headphone L/R
+            r[24] = min(self.VOLUME, 0x4F)               # speaker
+        r[74:78] = crc_bt(r[:74])
+        self.write(r)
+
+    def start(self):
+        self._control(True)
+        for _ in range(self.preroll):
+            self.send(None)
+            time.sleep(self.period)
+
+    def stop(self):
+        self._control(False)
+
+    def send(self, block):
+        frames = self.enc.encode(block.tobytes()) if block is not None else self.silence
+        p = bytearray(462)
+        p[0], p[1], p[2] = 0x17, 0x40, 0xA0
+        p[3:5] = (self.counter & 0xFFFF).to_bytes(2, "little")
+        p[5] = self.TARGET
+        p[6:6 + len(frames)] = frames
+        p[458:462] = crc_bt(p[:458])
+        self.counter += 4
+        self.write(p)
+
+
+def detect(node):
+    try:
+        with open(f"/sys/class/hidraw/{node}/device/uevent") as f:
+            hid_id = next((line.split("=", 1)[1].strip().upper() for line in f if line.startswith("HID_ID=")), "")
+    except OSError:
+        hid_id = ""
+    if hid_id.endswith(("054C:00000CE6", "054C:00000DF2")):
+        return DualSense(node)
+    if hid_id.endswith(("054C:000005C4", "054C:000009CC")):
+        return DualShock4(node)
+    sys.exit(f"{node}: not a DualSense / DualShock 4 ({hid_id or 'unknown'})")
 
 
 def main():
     if len(sys.argv) != 2:
         sys.exit("usage: ps4-dualsense-audio.py hidrawN")
     node = sys.argv[1]
+    # systemd stops us with SIGTERM when the pad disconnects: turn it into SystemExit so the
+    # finally-block below unloads the PulseAudio sink/source (else "Speaker" lingers in Discord).
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     if not wait_for_pulse():
         sys.exit("PulseAudio not reachable")
-    pad = Pad(node)
-    load_modules()
-    log(f"{node}: sinks ready (DualSense Speaker / DualSense Mic)")
+    pad = detect(node)
+    pad.load_modules()
+    log(f"{node}: {pad.label} Speaker ready" + (" + DualSense Mic" if pad.has_mic else ""))
 
     stop = threading.Event()
-    threading.Thread(target=mic_reader, args=(pad, stop), daemon=True).start()
+    if pad.has_mic:
+        threading.Thread(target=pad.mic_reader, args=(stop,), daemon=True).start()
 
-    # Monitor of the null sink: PulseAudio's clock drives our reads (512 frames = 10.667 ms).
-    rec = subprocess.Popen(["parec", f"--device={SINK}.monitor", "--format=s16le", "--rate=48000",
+    # Monitor of the null sink: PulseAudio's clock drives our reads (one report per block).
+    rec = subprocess.Popen(["parec", f"--device={pad.sink}.monitor", "--format=s16le", f"--rate={pad.rate}",
                             "--channels=2", "--raw", "--latency-msec=20",
-                            "--client-name=DualSense speaker", "--stream-name=DualSense speaker"],
+                            f"--client-name={pad.label} speaker", f"--stream-name={pad.label} speaker"],
                            stdout=subprocess.PIPE)
-    enc = Encoder()
-    silent_pcm = array.array("h", bytes(4 * OPUS_FRAMES))
-    silence = enc.encode(silent_pcm)
-    streaming, quiet, next_poll = False, 0, 0.0
-    want_mic = False
-    block_bytes = IN_FRAMES * 4
+    idle_after = int(IDLE_SECONDS / pad.period)
+    streaming, quiet, next_poll, want_mic = False, 0, 0.0, False
+    block_bytes = pad.block_frames * 4
     try:
         while pad.alive:
             raw = rec.stdout.read(block_bytes)
@@ -285,34 +418,35 @@ def main():
                 break
             block = array.array("h", raw)
             loud = any(block)
-            now = time.monotonic()
-            if now >= next_poll:                        # cheap: 1 pactl pair per second
-                next_poll = now + 1.0
-                want = mic_in_use()
-                if want != want_mic:
-                    want_mic = want
-                    log(f"mic {'ON (recording app attached)' if want else 'off'}")
-            pad.mic = want_mic
+            if pad.has_mic:
+                now = time.monotonic()
+                if now >= next_poll:                    # cheap: 1 pactl pair per second
+                    next_poll = now + 1.0
+                    want = source_in_use(pad.MIC_SOURCE)
+                    if want != want_mic:
+                        want_mic = want
+                        log(f"mic {'ON (recording app attached)' if want else 'off'}")
+                pad.mic = want_mic
             if loud or want_mic:
                 quiet = 0
                 if not streaming:
                     streaming = True
-                    pad.send_setup()
-                    for _ in range(PREROLL):
-                        pad.send_audio(silence)
-                        time.sleep(PERIOD)
+                    pad.start()
                     log("streaming")
             elif streaming:
                 quiet += 1
-                if quiet > IDLE_AFTER:
+                if quiet > idle_after:
                     streaming = False
-                    log(f"idle (mic frames so far: {pad.mic_frames})")
+                    pad.stop()
+                    log("idle" + (f" (mic frames so far: {pad.mic_frames})" if pad.has_mic else ""))
             if streaming:
-                pad.send_audio(enc.encode(to_speaker_frame(block)) if loud else silence)
+                pad.send(block if loud else None)
     finally:
         stop.set()
         rec.kill()
-        unload_ours()
+        if streaming:
+            pad.stop()
+        unload_by_name(pad.module_names())
         log("stopped")
     if pad.alive:
         sys.exit(1)          # PulseAudio went away, pad still here → systemd restarts us

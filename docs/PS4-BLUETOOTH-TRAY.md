@@ -205,3 +205,20 @@ Firmware build `Jul  4 2025 10:38:40`, fw_type 0x0002, sw_series 0x000b, hw_info
 firmware 0x0110002a, update 0x0630. Report IDs in the BT descriptor: 0x01 0x05 0x08 0x09 0x0b 0x20 0x22
 0x31–0x39 0x80–0x83 0xf0–0xf7. 0x32–0x39 are the extended output reports the community uses for
 Bluetooth speaker/haptics audio and mic enable — done: [`PS4-DUALSENSE-AUDIO.md`](PS4-DUALSENSE-AUDIO.md).
+
+## Battery tray icon per connected device (2026-12-22)
+
+`ps4-bt-battery-tray.py` (GTK StatusIcon, started by `ensure_stock_applets` in `ps4-tray-order-lock.sh`,
+installed by `fix-bluetooth-ps4.sh`) shows **one icon per connected Bluetooth device**: the device's icon
+plus its battery % on a dark strip. `+` means charging, and the number turns red at 20 % or below. The tooltip has the name and
+status; left click opens Bluetooth Devices. Verified on the TV: DualSense at "15+".
+
+- **Event-driven:** BlueZ D-Bus signals (InterfacesAdded/Removed, PropertiesChanged on Device1/Battery1)
+  add or remove icons at connect/disconnect, coalesced to one refresh per 400 ms. Battery files are re-read every 30 s.
+- **Battery sources, in order:**
+  1. BlueZ `Battery1.Percentage` (headsets, mice).
+  2. `/sys/class/power_supply/*` matched by MAC (DualShock 4 via hid-sony).
+  3. `/run/ps4-pad-battery/<mac>` = `"<level> <discharging|charging|full>"` (DualSense). `ps4-dualsense-touchpad.py`
+     writes it from input report state byte 52: low nibble × 10 + 5 %, high nibble 0/1/2 = discharging/charging/full.
+     Written only when the value changes; removed on disconnect.
+- **Memory:** one Python GTK process (~30 MB) for all devices.

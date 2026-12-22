@@ -1,4 +1,4 @@
-# DualSense speaker + microphone over Bluetooth (PS4 Arch, kernel 5.4)
+# DualSense speaker + microphone (and DualShock 4 speaker) over Bluetooth (PS4 Arch, kernel 5.4)
 
 **Proven 2026-12-22 on hardware:**
 - **Speaker:** the user heard test sounds from the pad.
@@ -74,6 +74,25 @@ stop, so this firmware needs no extra keepalive. One project reports a stop afte
 - Module property quoting that PulseAudio 15 accepts:
   `sink_properties='device.description="DualSense Speaker"'`. Backslash-escaped spaces fail with "Invalid properties".
 
+## DualShock 4 (speaker only, same daemon)
+
+The daemon also handles DualShock 4 v1/v2 (054C:05C4 / 09CC) over Bluetooth. It creates
+**"DualShock 4 Speaker"** (`dualshock4_speaker`, 32 kHz) and picks the pad type from `HID_ID`.
+The DS4 has **no built-in mic**. A headset-jack mic over Bluetooth has no verified open implementation
+anywhere (2026-12-22), so no DS4 source is offered.
+
+| Piece | Value |
+|---|---|
+| Arm | output 0x11 (78 B): `[1]=0xC0 [2]=0xA0 [3]=0xB0` (valid: headset L/R + speaker volume), `[21]=[22]` headphone vol, `[24]` speaker vol (max 0x4F). Disarm: same report with `[2..]=0` after 2 s of silence |
+| Stream | output 0x17 (462 B): `[1]=0x40 [2]=0xA0`, `[3..4]` frame counter LE +4, `[5]` target `0x02` speaker / `0x24` headphone jack (`DS4_ROUTE=headphones`), `[6..453]` 4 SBC frames, CRC32 at 458 |
+| SBC | libsbc: 32 kHz, dual channel, 16 blocks, 8 subbands, loudness, bitpool 25 → 112 B frames, header `9c 75 19` (checked on the console) |
+| Pace | 512 stereo frames at 32 kHz = 16 ms per report, clocked by PulseAudio |
+| Volume | `DS4_VOLUME` (default 0x4F) |
+
+Not tested yet on hardware here: the DS4 connected and dropped within 6 s before any audio was sent (2026-12-22 14:45).
+Upstream notes: on some clones audio reports turn the lightbar off; and Bluetooth SNIFF mode can make writes
+fail with EAGAIN after ~14 s (`hcitool lp <mac> RSWITCH`). Writes that would block are dropped, not fatal.
+
 ## Side effects and limits
 
 - **Touchpad:** mic frames are report 0x31 too. `ps4-dualsense-touchpad.py` now skips type-2 frames;
@@ -82,6 +101,7 @@ stop, so this firmware needs no extra keepalive. One project reports a stop afte
   see the mic frames as phantom input. Close the recording app, or pick another input, if a game acts up.
 - **Rumble:** the state block in every 0x36 sets compatible-vibration with motors 0. While audio streams,
   game rumble on that pad is overridden. Not yet tested whether `valid_flag0 = 0xE0` (audio-only) is enough.
+- **Unit stop = SIGTERM:** the daemon turns it into a clean exit, so the sink/source disappear with the pad.
 - **CPU:** ~15 % of one Jaguar core while streaming (pure Python resampler); idle ≈ 0.
 - **Speaker is mono:** one speaker. The headphone jack (`0x96`, stereo) is not wired up yet.
 - **Haptics:** sent as silence. HD haptics through the same report is possible and not done yet.
@@ -91,3 +111,4 @@ stop, so this firmware needs no extra keepalive. One project reports a stop afte
 Protocol facts only; this is an independent implementation, not their code.
 - [GeorgLegato/LinuxAudio4Dualsense5](https://github.com/GeorgLegato/LinuxAudio4Dualsense5) (AGPL-3.0): 0x36 layout, state snapshot, 0x31 setup.
 - [lorek123/dualsense-linux-tools](https://github.com/lorek123/dualsense-linux-tools) (MIT), `docs/PROTOCOL.md`: 0x39 variant, mic type nibble, keepalive report.
+- DS4: [eknowledger/padspeaker](https://pypi.org/project/padspeaker/) (MIT; SBC config, 0x17 layout), [theg4sh/dualshock-sound](https://github.com/theg4sh/dualshock-sound) (0x11 arm bytes), [MaximumFreak/dsz PR #26](https://github.com/MaximumFreak/dsz/pull/26), [PadForge #528](https://github.com/hifihedgehog/PadForge/issues/528) (headset mic, unverified).

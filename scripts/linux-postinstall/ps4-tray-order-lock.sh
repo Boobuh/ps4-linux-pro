@@ -200,8 +200,13 @@ ensure_kb_tray() {
 # re-run on restart — jwmrc <RestartCommand> calls `order-lock once`, which lands here.
 ensure_stock_applets() {
   local name cmd
-  for name in nm-applet pasystray blueman-applet blueman-tray; do
+  for name in nm-applet pasystray blueman-applet blueman-tray ps4-bt-battery-tray; do
     case "$name" in
+      ps4-bt-battery-tray)
+        # one icon + battery % per connected Bluetooth device (event-driven, docs/PS4-BLUETOOTH-TRAY.md)
+        pgrep -u "$uid" -f '^/usr/bin/python3 /usr/local/sbin/ps4-bt-battery-tray.py' >/dev/null 2>&1 && continue
+        cmd="/usr/bin/python3 /usr/local/sbin/ps4-bt-battery-tray.py"
+        [[ -f /usr/local/sbin/ps4-bt-battery-tray.py ]] || continue ;;
       blueman-applet)
         # blueman-tray exits at once without org.blueman.Applet on the bus; the applet
         # also dies on jwm -restart.
@@ -221,7 +226,7 @@ ensure_stock_applets() {
         pgrep -u "$uid" -x "$name" >/dev/null 2>&1 && continue
         cmd=/usr/bin/$name ;;
     esac
-    [[ -x "$cmd" ]] || continue
+    [[ -x "${cmd%% *}" ]] || continue
     log "ensure_stock_applets: starting $name"
     runuser -u "$U" -- env -u XAUTHORITY DISPLAY=:0 \
       HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
