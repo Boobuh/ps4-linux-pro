@@ -1,16 +1,77 @@
-# PS4 Spotify — working + fast enough (Baikal)
+# PS4 Spotify — snap --devmode logs in and plays (Baikal)
 
-**Proven 2026-12-20 ~01:43** on Arch HDMI: official Flatpak client opened, login + QR painted.  
-Cold start ~**21 s** to a mapped window (then a few seconds of black). Second click while it is already running is **&lt;1 s**. Cold start **cannot** hit 5 s on this 4 GB box.
+**Proven 2026-12-22 14:21** on the TV: snap Spotify **1.2.95.453** (`--devmode`), QR login → library,
+playlists and playback. The Flatpak build of the same version never got past the login page (below).
 
 ## What actually works
 
 | Piece | Value |
 |--------|--------|
-| Client | Flatpak **`com.spotify.Client`** (`flatpak run --user`) — not Chromium web wrapper, not current `.deb` (glibc 2.33) |
-| Install | `sudo bash scripts/linux-postinstall/install-spotify-native-ps4.sh` |
-| Desktop | `~/Desktop/Spotify.desktop` → `~/.local/bin/spotify` |
+| Client | snap **`spotify`** installed with **`--devmode`** (`/var/lib/snapd/snap/bin/spotify`) |
+| Install (one command) | `sudo bash scripts/linux-postinstall/install-spotify-snap-ps4.sh [--keep-flatpak] [user]` |
+| Network fix (called by install) | `fix-spotify-login-ps4.sh` — IPv6 off, IPv4 first in `gai.conf`, `spotify:` handler |
+| Desktop | `~/Desktop/Spotify.desktop` + menu `~/.local/share/applications/spotify.desktop` → `~/.local/bin/spotify` |
+| Launcher | raises the open window; no second start while launching; clears stale `Singleton*` |
+| Profile | `~/snap/spotify/common/.cache/spotify/` |
 | Log | `/tmp/ps4-spotify-launch.log` |
+| Full restore | `ps4-restore-desktop-all-ps4.sh` runs the snap installer first, Flatpak/VLC as fallback |
+
+Why each piece:
+
+* **`--devmode`** — a strict snap dies in snap-confine with `cannot attach cgroup program: Operation not
+  permitted` (the PS4 5.4 kernel refuses the device-cgroup BPF program). Devmode skips that step.
+  That error is why "snap Spotify will not open" earlier; installing it again changes nothing.
+* **Not Flatpak** — `com.spotify.Client` 1.2.95 and 1.2.89 both log `Login succeeded: method: qr_login`, then stall
+  after `DeviceCapabilityMap::fetchCapabilities` and the UI stays on the login page (sections below).
+  The installer removes it (`--keep-flatpak` to keep). Same Spotify build in the snap does not stall.
+* **IPv6 off** — upstream IPv6 is dead here; without it the window stays black with "…".
+* snapd is a local AUR build (`snapd 2.78`); `/snap` does not exist on Arch — the path is `/var/lib/snapd/snap`.
+  Devmode snaps still auto-refresh (`snap refresh --time`).
+
+## Now vs before — what makes it work, what we got wrong (2026-12-22)
+
+| | Before (Flatpak, never logged in) | Now (snap, logs in) |
+|---|---|---|
+| Package | Flatpak `com.spotify.Client` 1.2.95, later downgraded to 1.2.89 | snap `spotify` 1.2.95.453, `--devmode` |
+| Spotify build | same 1.2.95 binary | same 1.2.95 binary — **the build was never the problem** |
+| Runtime / libs | Flatpak runtime `org.freedesktop.Platform 25.08`, bwrap sandbox, `/dev/dri` hidden, `--disable-gpu` | snap `core24` + `gnome-46-2404`, devmode (no device cgroup, no seccomp kill), GPU flags left default |
+| Login result | core: `Login succeeded: method: qr_login` → stall at `DeviceCapabilityMap::fetchCapabilities`, UI stuck on login page | QR scan → library, playlists, playback within seconds |
+| Network | IPv6 off + IPv4 first (needed, but not sufficient) | same fix, kept |
+| Link handler | `spotify:` → chromium, then → `com.spotify.Client.desktop` | `spotify:` → `spotify.desktop` (our launcher) |
+
+**What makes it work:** the Spotify client running in the snap's environment instead of the Flatpak sandbox,
+with `--devmode` so snap-confine can start on the 5.4 kernel, plus the dead-IPv6 fix.
+Exactly which Flatpak difference causes the stall (runtime 25.08 libs, bwrap namespace, `--nodevice=dri` /
+`--disable-gpu`, portal) is **not isolated** — the snap simply does not hit it. Don't spend more time there.
+
+**What we did wrong before:**
+
+1. Kept debugging the Flatpak for ~a day (network, keyring, QUIC, profile, version) when the cheap test —
+   the same build in a different package — would have answered it in 5 minutes.
+2. Concluded "snap does not work here" from the first failed start and blamed AppArmor / Mesa. The real error
+   (`cannot attach cgroup program: Operation not permitted`) was only seen on 2026-12-22, and `--devmode` fixes it.
+3. Wrote "QR login WORKS" in the docs from a painted QR screen — a painted login page is not a login.
+4. Assumed the login itself failed. It never did: the server side said `Login succeeded` every time; the client
+   stalled **after** login.
+
+**Clearly does NOT work on this console (don't retry):**
+
+| Thing | Result |
+|---|---|
+| Flatpak `com.spotify.Client` 1.2.95 / 1.2.89, QR / phone / Facebook / browser login | logs in, then stalls; UI never leaves login page |
+| Strict snap (`snap install spotify` without `--devmode`) | never opens: `cannot attach cgroup program` |
+| Current `.deb` on the host | glibc 2.33 too old |
+| Chromium web wrapper (open.spotify.com) | not the desktop client; was replaced |
+| `--disable-quic`, fresh profile, keyring reset, Flatpak downgrade | no change to the Flatpak stall |
+| Blocking UDP 443 system-wide | impossible: kernel has no netfilter (`ip_tables` missing) |
+| Copying Mac auth (`sync-spotify-auth-from-mac.sh`) | `autologin.*` rejected on every start |
+| Wrapping the launcher in `ps4-run-heavy` | silent no-op (`OOMScoreAdjust` rejected) |
+
+Old Flatpak notes (kept for history) follow.
+
+| Piece (Flatpak, legacy) | Value |
+|--------|--------|
+| Install | `sudo bash scripts/linux-postinstall/install-spotify-native-ps4.sh` |
 | Auth copy | `bash scripts/linux-postinstall/sync-spotify-auth-from-mac.sh [host]` |
 | Gate | `bash scripts/check-run-heavy-no-oomscore.sh` |
 
@@ -138,12 +199,11 @@ Caveats: unprivileged `dbus-monitor` was blind (4 lines) — repeat with `sudo d
 **Next idea (cleanest):** capture the OAuth URL (sudo dbus-monitor on OpenURI), `ssh -L 49123:127.0.0.1:49123`
 from the Mac, open the URL in the Mac browser → the `127.0.0.1:49123` callback reaches the PS4 client.
 
-## Snap Spotify — does not work here, removed (2026-12-22)
+## Snap Spotify — first attempt failed, devmode works (2026-12-22)
 
-`snap install spotify` never ran: snapd reports "AppArmor not enabled" (no strict confinement) and the snap's
-Mesa 25 stack wants a newer amdgpu DRM than kernel 5.4 (same reason Flatpak needed `--nodevice=dri`).
-Removed with its runtimes (`spotify gnome-46-2404 gtk-common-themes mesa-2404 core24 bare`); the Flatpak icon
-(`~/Desktop/Spotify.desktop`) is the only one.
+First try (strict snap) never opened. The real error is from snap-confine:
+`cannot attach cgroup program: Operation not permitted` (not AppArmor, not Mesa). `snap install spotify --devmode`
+starts and logs in — see the top of this page.
 
 ## Dead IPv6 = blank "…" window and logins that never complete (2026-12-22)
 
@@ -176,4 +236,5 @@ forwarded to an instance that is still starting (or a stale `SingletonLock -> ps
 `ss -tunp` every 2 s: no SYN-SENT; at `Login succeeded` (13:57:50) a **UDP 443 (QUIC)** flow to
 35.186.224.24 (spclient) opened and was gone within 4 s while `fetchCapabilities` never completed.
 Kernel has no netfilter (`ip_tables` missing), so UDP 443 cannot be blocked system-wide; next test runs
-Spotify with Chromium's `--disable-quic` (no UDP sockets afterwards). Result: pending user scan.
+Spotify with Chromium's `--disable-quic` (no UDP sockets afterwards). Result: still stalled (TCP only).
+Downgrade to Flatpak 1.2.89: same stall. **Resolution:** snap `--devmode` (top of page).

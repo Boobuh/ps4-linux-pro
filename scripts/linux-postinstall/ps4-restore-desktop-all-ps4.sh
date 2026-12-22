@@ -95,7 +95,7 @@ phase_base() {
   run_script install-ukrainian-locale-ps4.sh "$U" || true
   run_script enable-ntp-timezone-ps4.sh "$U" || true
   run_script install-lowmem-chrome-desktop-shortcuts-ps4.sh || true
-  run_script install-spotify-native-ps4.sh || run_script install-spotify-vlc-ps4.sh || true
+  run_script install-spotify-snap-ps4.sh || run_script install-spotify-native-ps4.sh || run_script install-spotify-vlc-ps4.sh || true
   run_script enable-my-ps4-pro-desktop-ps4.sh "$U" || true
   run_script enable-sudo-terminal-ps4.sh "$U" || true
   run_script enable-task-manager-ps4.sh "$U" || true

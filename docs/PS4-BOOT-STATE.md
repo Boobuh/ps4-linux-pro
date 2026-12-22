@@ -28,7 +28,7 @@ Authority for boot order/cmdline: `docs/PS4-AGENT-NEVER-BREAK.md` + `downloads/p
 | Seat0 for X | Recovery `getty@tty2`/`tty3` **stopped + disabled** before desktop |
 | Bluetooth daemon + white tray button | `bluetooth.service` + `ps4-blueman-backend.sh` + tray LMB `ps4-bluetooth-tray-menu.py --quick`; **golden:** `restore-bluetooth-golden-ps4.sh` (2026-12-20 adapter On + DualShock 4 Alias) |
 | Bluetooth self-heal + Wi-Fi power-save off (2026-12-22) | SSH: Wi-Fi FW hang in power-save resets the Marvell SDIO card hours after boot → BT `module_cfg_cmd(f1) failed`. udev `99-ps4-bt-heal.rules` → `ps4-bt-heal.service` rebinds only fn2; tested: broken → healed, Powered yes. [`PS4-BLUETOOTH-TRAY.md`](PS4-BLUETOOTH-TRAY.md) |
-| **Spotify Flatpak opens** | 2026-12-20 Lightshot: login+QR after direct `flatpak run`. Silent no-op was `ps4-run-heavy` + `OOMScoreAdjust=800`. Cold ~21 s; keep running for instant reopen. `docs/PS4-SPOTIFY.md` |
+| **Spotify snap --devmode logs in + plays** | 2026-12-22 TV: QR login → library/playback. Strict snap dies (`cannot attach cgroup program`); Flatpak logs in then stalls. `install-spotify-snap-ps4.sh`. `docs/PS4-SPOTIFY.md` |
 | GoldHEN FTP on Orbis only | `10.0.1.7:2121` (IP can move); push/read `/data/linux/boot/` **while on GoldHEN** — **FTP is unavailable during Arch boot/desktop** (2026-12-19) |
 | Arch SSH on Linux only | Wi‑Fi `psxita@10.0.1.11` and/or LAN `psxita@10.0.1.7` (`eth0`) after NM is up — **no SSH on Orbis**; use FTP there instead (2026-12-19) |
 | Built-in Baikal LAN (`ps4_gbe`) | Kernel **`5.4.247-neocine-1.1-mts`** (and `-mts-cec`) binds `104d:90d8` → `eth0`; NM `ps4-ethernet`; proven 2026-12-17 |

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# LEGACY (2026-12-22): Flatpak Spotify logs in then stalls on this console.
+# Use install-spotify-snap-ps4.sh (snap --devmode) — that one works. Kept as a fallback.
 # Official Spotify Linux client via Flatpak (real app — not Chromium web wrapper).
 # psxitarch glibc 2.33 cannot run current Spotify .deb Electron; Flatpak bundles runtime.
 set -euo pipefail

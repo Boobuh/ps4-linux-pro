@@ -1960,9 +1960,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-STATE.md": {
-    "mtime": 1797902981.0753746,
-    "seen": 1797902984.602325,
-    "ast_hash": "7f641475e109f9fdcdd93f2ec6952c9b",
+    "mtime": 1797942340.8622653,
+    "seen": 1797942448.829621,
+    "ast_hash": "27c882baa62ffd003f6d6b06b5fee755",
     "semantic_hash": ""
   },
   "docs/PS4-HOMEBREW-LOADER-PATTERNS.md": {
@@ -3124,9 +3124,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-restore-desktop-all-ps4.sh": {
-    "mtime": 1797660160.2276378,
-    "seen": 1797661697.187506,
-    "ast_hash": "b7dabb86510c718e0a349ddd5781a0d6",
+    "mtime": 1797942216.2039797,
+    "seen": 1797942448.829485,
+    "ast_hash": "07433c49909ebb969986f44fcd9ab6f3",
     "semantic_hash": ""
   },
   "docs/PS4-DESKTOP-RESTORE.md": {
@@ -3154,9 +3154,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/install-spotify-native-ps4.sh": {
-    "mtime": 1797741310.3746839,
-    "seen": 1797741490.686194,
-    "ast_hash": "dc59d9cb55c5ec91085339d1e6b1a073",
+    "mtime": 1797942216.2043352,
+    "seen": 1797942448.8293939,
+    "ast_hash": "6859db78c0170fe9385ec5222e73b46f",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/sync-spotify-auth-from-mac.sh": {
@@ -3346,9 +3346,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-SPOTIFY.md": {
-    "mtime": 1797940956.6848783,
-    "seen": 1797940959.946455,
-    "ast_hash": "5c6c368231771a29f735697fab5f1b71",
+    "mtime": 1797942440.9012303,
+    "seen": 1797942448.829643,
+    "ast_hash": "b0edac2ec37a3c2406987c26830d6173",
     "semantic_hash": ""
   },
   "graphify-out/memory/spotify-flatpak-launch-2026-12-20.md": {
@@ -3460,15 +3460,21 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/fix-spotify-login-ps4.sh": {
-    "mtime": 1797917691.9808557,
-    "seen": 1797917702.3838878,
-    "ast_hash": "b38ff3eec27c8f7e60e88510c56375d5",
+    "mtime": 1797942203.7265987,
+    "seen": 1797942448.829372,
+    "ast_hash": "0f1fcf902e6e66a49c773d24ad023d39",
     "semantic_hash": ""
   },
   "docs/PS4-TRAY-STOCK.md": {
     "mtime": 1797940426.9974148,
     "seen": 1797940437.1940942,
     "ast_hash": "93ef8e87bb489b8f9daab07d72757ea6",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/install-spotify-snap-ps4.sh": {
+    "mtime": 1797942216.2034938,
+    "seen": 1797942448.829395,
+    "ast_hash": "8462543af5c700f30e5baec36b841af3",
     "semantic_hash": ""
   }
 }
