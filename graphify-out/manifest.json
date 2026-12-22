@@ -868,9 +868,9 @@
     "semantic_hash": "d925c631166a4078dd5bbca3dab50675"
   },
   "scripts/linux-postinstall/fix-bluetooth-ps4.sh": {
-    "mtime": 1797943612.2884665,
-    "seen": 1797943794.1890008,
-    "ast_hash": "52c895809a25090113ae55b89a816114",
+    "mtime": 1797961183.3296494,
+    "seen": 1797961271.8617039,
+    "ast_hash": "26b173637841b0a74c18b1793dabb022",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/fix-desktop-rightclick-ps4.sh": {
@@ -1948,9 +1948,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BLUETOOTH-TRAY.md": {
-    "mtime": 1797954287.7038033,
-    "seen": 1797954290.628427,
-    "ast_hash": "07e7001bfdd5e758ab56681aed41063f",
+    "mtime": 1797961268.3977199,
+    "seen": 1797961271.86196,
+    "ast_hash": "fafc395bfccab59e02c4d57c22042370",
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-LOGS.md": {
@@ -1960,9 +1960,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-STATE.md": {
-    "mtime": 1797960969.9513047,
-    "seen": 1797960973.1558132,
-    "ast_hash": "82617bd22cf01818f0aebc6401772088",
+    "mtime": 1797961268.3971431,
+    "seen": 1797961271.861964,
+    "ast_hash": "2a43dc534bb5a6942957c255e46b07f6",
     "semantic_hash": ""
   },
   "docs/PS4-HOMEBREW-LOADER-PATTERNS.md": {
@@ -3511,6 +3511,12 @@
     "mtime": 1797960969.9140472,
     "seen": 1797960973.1558201,
     "ast_hash": "94346dbd7abb695e4fc33dc2eb875fab",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/ps4-bt-input-conf.sh": {
+    "mtime": 1797961142.5291479,
+    "seen": 1797961271.861763,
+    "ast_hash": "0d2be39a27c1119f19611d54c307668c",
     "semantic_hash": ""
   }
 }

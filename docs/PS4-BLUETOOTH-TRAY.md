@@ -228,3 +228,13 @@ hid-sony reports capacity 0 for the first seconds after a connect, so the DS4 sh
   `devices`), falling back to `/usr/local/share/ps4-linux/icons/<name>.png`. Icon is 40 px: 28 px glyph above a 12 px strip.
   Verified on the TV 2026-12-22: DualSense and DS4 side by side, each "100+".
 - **Memory:** one Python GTK process (~30 MB) for all devices.
+
+## Paired pad blinks and turns off after a reboot (2026-12-22)
+
+btmon showed the pad authenticating with the stored link key, then opening HID control (PSM 17) before
+encryption was up; BlueZ answered **"Connection refused - security block"** and the pad disconnected.
+Cause: `/etc/bluetooth/input.conf` missing (image rebuild) → `ClassicBondedOnly=true` default.
+Fix: `ps4-bt-input-conf.sh` as `ExecStartPre=-+` drop-in of `bluetooth.service` (installed by
+`fix-bluetooth-ps4.sh`) writes `UserspaceHID=false`, `ClassicBondedOnly=false`, `IdleTimeout=0` before every
+bluetoothd start. The `+` is required: the unit has `ProtectSystem=full`, so `/etc` is read-only inside it.
+Diagnose read-only with `btmon -w file` (never `bluetoothctl` on the boot path); never print the link key.

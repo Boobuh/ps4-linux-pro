@@ -47,6 +47,15 @@ install_if_src "$SCRIPT_DIR/ps4-bt-device.sh" /usr/local/bin/ps4-bt-device.sh
 install_if_src "$SCRIPT_DIR/ps4-bt-adapter.sh" /usr/local/bin/ps4-bt-adapter.sh
 install_if_src "$SCRIPT_DIR/ps4-tray-shortcut.sh" /usr/local/bin/ps4-tray-shortcut.sh
 install_if_src "$SCRIPT_DIR/ps4-blueman-backend.sh" /usr/local/sbin/ps4-blueman-backend.sh
+
+# Sony pads reconnect only with ClassicBondedOnly=false — guard input.conf before every bluetoothd start
+# (a rebuilt image lost it 2026-12-22: DualSense blinked and went off, "security block" on PSM 17).
+# "+" = run outside the unit sandbox: bluetooth.service has ProtectSystem=full (/etc read-only).
+install_if_src "$SCRIPT_DIR/ps4-bt-input-conf.sh" /usr/local/sbin/ps4-bt-input-conf.sh
+mkdir -p /etc/systemd/system/bluetooth.service.d
+printf '[Service]\nExecStartPre=-+/usr/local/sbin/ps4-bt-input-conf.sh\n' \
+  >/etc/systemd/system/bluetooth.service.d/ps4-input-conf.conf
+/usr/local/sbin/ps4-bt-input-conf.sh 2>/dev/null || true
 if [[ -f "$SCRIPT_DIR/ps4-playstation-bt-icons.sh" ]]; then
   install_if_src "$SCRIPT_DIR/ps4-playstation-bt-icons.sh" /usr/local/sbin/ps4-playstation-bt-icons.sh
   bash "$SCRIPT_DIR/ps4-playstation-bt-icons.sh" "$U" || true
