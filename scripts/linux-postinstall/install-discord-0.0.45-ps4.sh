@@ -7,9 +7,11 @@ set -euo pipefail
 U="${1:-psxita}"
 H=$(getent passwd "$U" | cut -d: -f6)
 APP="$H/Applications/Discord-0.0.45"
-BIN="$APP/Discord"
+# Tarball layout: Discord-0.0.45/Discord/Discord (dir/binary). $APP/Discord alone is the DIRECTORY,
+# which passes [[ -x ]] and made a launcher that exec'd a folder (2026-12-22).
+BIN="$APP/Discord/Discord"
 ICON=$(find "$APP" -name discord.png 2>/dev/null | head -1)
-[[ -x "$BIN" ]] || { echo "Missing $BIN — run ps4-restore-desktop-all downloads first" >&2; exit 1; }
+[[ -f "$BIN" && -x "$BIN" ]] || { echo "Missing $BIN — run ps4-restore-desktop-all downloads first" >&2; exit 1; }
 
 BIN_DIR="$H/.local/bin"
 DESK="$H/Desktop"

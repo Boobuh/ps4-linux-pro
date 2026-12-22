@@ -137,3 +137,10 @@ Caveats: unprivileged `dbus-monitor` was blind (4 lines) — repeat with `sudo d
 
 **Next idea (cleanest):** capture the OAuth URL (sudo dbus-monitor on OpenURI), `ssh -L 49123:127.0.0.1:49123`
 from the Mac, open the URL in the Mac browser → the `127.0.0.1:49123` callback reaches the PS4 client.
+
+## Snap Spotify — does not work here, removed (2026-12-22)
+
+`snap install spotify` never ran: snapd reports "AppArmor not enabled" (no strict confinement) and the snap's
+Mesa 25 stack wants a newer amdgpu DRM than kernel 5.4 (same reason Flatpak needed `--nodevice=dri`).
+Removed with its runtimes (`spotify gnome-46-2404 gtk-common-themes mesa-2404 core24 bare`); the Flatpak icon
+(`~/Desktop/Spotify.desktop`) is the only one.

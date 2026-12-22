@@ -928,9 +928,9 @@
     "semantic_hash": "fd26329d767e442014c7fb0a457b2204"
   },
   "scripts/linux-postinstall/harden-psxitarch-stability-ps4.sh": {
-    "mtime": 1797912511.6441252,
-    "seen": 1797912535.724481,
-    "ast_hash": "41e84835872de1257bd77adb449280a4",
+    "mtime": 1797915663.9942677,
+    "seen": 1797916131.883979,
+    "ast_hash": "30ecfb949cfcc2a25b7d7653f35cacc3",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/heal-boot-warnings-ps4.sh": {
@@ -3118,9 +3118,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/install-discord-0.0.45-ps4.sh": {
-    "mtime": 1797654753.1147091,
-    "seen": 1797654771.956086,
-    "ast_hash": "ccb3ec1f7bb9053e79fcdb35ea7395ed",
+    "mtime": 1797915034.1794417,
+    "seen": 1797916131.883986,
+    "ast_hash": "1950e7bb5c658be3e2a5c570d16068a9",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-restore-desktop-all-ps4.sh": {
@@ -3130,9 +3130,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-DESKTOP-RESTORE.md": {
-    "mtime": 1797723820.5752718,
-    "seen": 1797738360.069493,
-    "ast_hash": "49d8b480c7adc146f3d0a6808ff02be8",
+    "mtime": 1797916128.7012334,
+    "seen": 1797916131.884223,
+    "ast_hash": "f52eb72feee0333fceeff9143fe8cad8",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-arch-software.sh": {
@@ -3346,9 +3346,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-SPOTIFY.md": {
-    "mtime": 1797792623.8016236,
-    "seen": 1797792626.77603,
-    "ast_hash": "98cc94560eb9d74695fe196e0fc36de5",
+    "mtime": 1797916128.7017992,
+    "seen": 1797916131.884243,
+    "ast_hash": "4fdcb4565563beb35e8c590313c5f201",
     "semantic_hash": ""
   },
   "graphify-out/memory/spotify-flatpak-launch-2026-12-20.md": {

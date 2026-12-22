@@ -30,7 +30,7 @@ Log stamp: `/tmp/ps4-restore-desktop-all.stamp`.
 | **Chrome** | `install-lowmem-chrome-desktop-shortcuts-ps4.sh` → `ps4-chrome-lowmem` |
 | **Firefox** | pacman `firefox` + desktop shortcut (same script) |
 | **Cursor** | `install-cursor-arch.sh` + `/usr/local/bin/ps4-cursor` (`--classic`) |
-| **Discord** | Pin **0.0.45** tarball + `install-discord-0.0.45-ps4.sh` + `ps4-run-heavy 2560M` |
+| **Discord** | **1.0.x bootstrap layout** in `~/Applications/Discord/Discord/app-<ver>/Discord` (see below). 0.0.45 is refused by Discord since 2026-12 ("Manual update required") |
 | **Spotify** | Flatpak `com.spotify.Client` via `install-spotify-native-ps4.sh` — **not** `ps4-run-heavy`. See [`PS4-SPOTIFY.md`](PS4-SPOTIFY.md) (2026-12-20: OOMScoreAdjust no-op; cold ~21 s) |
 | **VLC** | pacman `vlc` |
 | **Steam** | pacman `steam` (already in base image) |
@@ -57,3 +57,17 @@ ssh psxita@10.0.1.7 'mkdir -p ~/ps4-restore && tar -C ~/ps4-restore -xzf /tmp/ps
 ```
 
 Then run `ps4-restore-desktop-all-ps4.sh` on the console.
+## Discord 1.0.176 (2026-12-22, proven: login screen on HDMI)
+
+- Discord's Linux tar.gz is now a 4.5 MB **bootstrap** (`updater_bootstrap`); the old full 0.0.45 client
+  shows "Must be your lucky day… new update" and never gets past it.
+- Running the bootstrap on the console (beside WoW) risks the OOM recorded earlier, and
+  `install-discord-safe-ps4.sh` uses `systemd-run -p OOMScoreAdjust` (rejected here). Instead, on the Mac:
+  `docker run --platform linux/amd64 … updater_bootstrap --no-gui /work/Discord stable --distribution app`
+  → 484 MB `Discord/app-1.0.176/`, needs GLIBC 2.30 (console 2.33). Tar it, scp, untar to
+  `~/Applications/Discord/` on the console.
+- `~/.local/bin/discord` (written by `harden-psxitarch-stability-ps4.sh`) picks the newest
+  `app-*/Discord` first. Harden used to rewrite it with only `Applications/Discord/Discord/Discord` →
+  "Discord binary missing"; `install-discord-0.0.45-ps4.sh` pointed BIN at a directory. Both fixed.
+- Memory: ~900 MB RSS (all processes). With WoW (LLVM) open, swap reaches ~1.5 GB and WoW drops to single
+  digit FPS — close one of them.

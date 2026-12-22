@@ -154,17 +154,23 @@ if grep -q 'OOMScoreAdjust' /usr/local/bin/ps4-run-heavy 2>/dev/null; then
 fi
 
 # Wrap discord if present
-if [[ -x /home/$U/Applications/Discord/Discord/discord ]] || [[ -x /home/$U/.local/bin/discord ]]; then
+# 2026-12-22: install-discord-0.0.45-ps4.sh puts it in Applications/Discord-0.0.45 — this used to
+# rewrite the launcher with only the old path → "Discord binary missing" on click.
+if [[ -d /home/$U/Applications/Discord/Discord || -x /home/$U/Applications/Discord-0.0.45/Discord/Discord ]] || [[ -x /home/$U/.local/bin/discord ]]; then
   cat >/home/$U/.local/bin/discord <<EOF
 #!/bin/bash
 BIN=""
-for c in /home/$U/Applications/Discord/Discord/Discord \\
+# Current Discord (1.0.x) = bootstrap layout: Applications/Discord/Discord/app-<ver>/Discord (newest
+# first). 0.0.45 is now refused by Discord ("Manual update required") — last-resort fallback only.
+for c in \$(ls -d /home/$U/Applications/Discord/Discord/app-*/Discord 2>/dev/null | sort -rV) \\
+         /home/$U/Applications/Discord/Discord/Discord \\
+         /home/$U/Applications/Discord-0.0.45/Discord/Discord \\
          /home/$U/Applications/Discord/Discord/discord \\
          /home/$U/Applications/Discord/Discord; do
   [[ -x "\$c" && -f "\$c" ]] && BIN="\$c" && break
 done
 [[ -n "\$BIN" ]] || { echo "Discord binary missing"; exit 1; }
-exec /usr/local/bin/ps4-run-heavy 1024M -- "\$BIN" --no-sandbox --disable-gpu-sandbox "\$@"
+exec /usr/local/bin/ps4-run-heavy 2560M -- "\$BIN" --no-sandbox --disable-gpu-sandbox "\$@"
 EOF
   chown "$U:$U" /home/$U/.local/bin/discord
   chmod 755 /home/$U/.local/bin/discord
