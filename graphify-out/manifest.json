@@ -1300,9 +1300,9 @@
     "semantic_hash": "79f46e98307ef4745139d4f5c876d745"
   },
   "scripts/linux-postinstall/ps4-linux-slot.sh": {
-    "mtime": 1797795291.4565563,
-    "seen": 1797795476.895135,
-    "ast_hash": "132ac48c5f02c3d51680220e76f95490",
+    "mtime": 1797978912.9518247,
+    "seen": 1797979476.572491,
+    "ast_hash": "f544d8f73023a1be45d707e2e54566ee",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-native-ubuntu-rootfs-build.sh": {
@@ -1702,10 +1702,10 @@
     "semantic_hash": ""
   },
   "tools/PS4LinuxTools/Sources/PS4LinuxCore/PkgInspector.swift": {
-    "mtime": 1794969434.3186245,
-    "seen": 1797540858.173571,
-    "ast_hash": "e146d01bf028af11a6a2d7ca15e24985",
-    "semantic_hash": "e146d01bf028af11a6a2d7ca15e24985"
+    "mtime": 1797979036.536391,
+    "seen": 1797979476.572602,
+    "ast_hash": "be5ad6dd6d512f64a6db5b858bd43b6f",
+    "semantic_hash": ""
   },
   "tools/PS4LinuxTools/Sources/PS4LinuxCore/PkgLayoutGuard.swift": {
     "mtime": 1794969434.3189213,
@@ -1822,10 +1822,10 @@
     "semantic_hash": "cb3db1e5f82f531b50352763b5542293"
   },
   "tools/ps4-linux-launcher-build.swift": {
-    "mtime": 1794969434.3217716,
-    "seen": 1797540858.174098,
-    "ast_hash": "8420d7996045b01f8b1be3eda2e4a888",
-    "semantic_hash": "8420d7996045b01f8b1be3eda2e4a888"
+    "mtime": 1797979017.7878206,
+    "seen": 1797979476.5726268,
+    "ast_hash": "82476e6e35512787387fa471c9a6b71d",
+    "semantic_hash": ""
   },
   "tools/ps4-linux-legacy-titles.swift": {
     "mtime": 1794969434.321966,
@@ -1948,9 +1948,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BLUETOOTH-TRAY.md": {
-    "mtime": 1797978455.1976776,
-    "seen": 1797978555.55445,
-    "ast_hash": "7f6a91ec264be10303714923863d7579",
+    "mtime": 1797979414.991065,
+    "seen": 1797979476.572646,
+    "ast_hash": "ade3c6fefcc7abac061dea9865a03ff7",
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-LOGS.md": {
@@ -1960,9 +1960,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-STATE.md": {
-    "mtime": 1797978455.198346,
-    "seen": 1797978555.5544572,
-    "ast_hash": "d5fd209d918c2d560f778b4f9d0a3e5f",
+    "mtime": 1797979414.9917073,
+    "seen": 1797979476.572651,
+    "ast_hash": "7952c092ee268e4ef96c40327fa62d77",
     "semantic_hash": ""
   },
   "docs/PS4-HOMEBREW-LOADER-PATTERNS.md": {
@@ -3028,9 +3028,9 @@
     "semantic_hash": ""
   },
   "scripts/run-shell-tests.sh": {
-    "mtime": 1797648618.8030472,
-    "seen": 1797648767.3008,
-    "ast_hash": "7729ccf90371e2170aa122838bc86a7c",
+    "mtime": 1797979123.592812,
+    "seen": 1797979476.572583,
+    "ast_hash": "ccdd813c472a49e0ff8d9b2dc69468ec",
     "semantic_hash": ""
   },
   "scripts/check-boot-handler.sh": {
@@ -3436,9 +3436,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-dualsense-touchpad.py": {
-    "mtime": 1797969847.199368,
-    "seen": 1797970303.9911208,
-    "ast_hash": "aeed79bafa5e9264ad4d225ee1053be4",
+    "mtime": 1797979070.687578,
+    "seen": 1797979476.5724611,
+    "ast_hash": "86479e6e1a59abd007b5185c3b2648b3",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/install-hl2dm-ps4.sh": {
@@ -3520,9 +3520,9 @@
     "semantic_hash": ""
   },
   "scripts/check-golden-tray-bt-2026-12-22.sh": {
-    "mtime": 1797978435.9942422,
-    "seen": 1797978555.553974,
-    "ast_hash": "326c719e8de8684359ac28c93153b116",
+    "mtime": 1797979123.5931482,
+    "seen": 1797979476.5722728,
+    "ast_hash": "e5068871e492953cb8eacbe0959296f9",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/assets/psxitarch-safe-default/bluetooth-golden/bin/ps4-bt-input-conf.sh": {
@@ -3532,15 +3532,15 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-pad-desktop-keys.py": {
-    "mtime": 1797966626.4012017,
-    "seen": 1797966829.048347,
-    "ast_hash": "05d922ec2dc70d1680a57acd320f75a4",
+    "mtime": 1797979070.690909,
+    "seen": 1797979476.572499,
+    "ast_hash": "4c69f00880e17415e02519137c7a5508",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4_pad_input.py": {
-    "mtime": 1797967052.16829,
-    "seen": 1797967257.958497,
-    "ast_hash": "4dfbdb65fd5b2b77156433b9b5eae2d8",
+    "mtime": 1797979066.0436766,
+    "seen": 1797979476.572535,
+    "ast_hash": "94e4fd41a84998b1ac8b9df293976144",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-mic-tray.py": {
@@ -3553,6 +3553,12 @@
     "mtime": 1797970025.1956763,
     "seen": 1797970303.991246,
     "ast_hash": "56b83557a8fb3ecb17a067c2a72a40cb",
+    "semantic_hash": ""
+  },
+  "test/python/test_pad_input.py": {
+    "mtime": 1797979095.1410758,
+    "seen": 1797979476.5725892,
+    "ast_hash": "8188c1bb7d12da6c6fbf746c5da84212",
     "semantic_hash": ""
   }
 }

@@ -289,7 +289,10 @@ final class FselfHardwareReferenceTests: XCTestCase {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: launch)
         task.arguments = arguments
-        if let environment { task.environment = environment }
+        // create-fself needs OO_PS4_TOOLCHAIN; lint sets it, a bare `swift test` did not (2026-12-23).
+        var env = environment ?? ProcessInfo.processInfo.environment
+        if env["OO_PS4_TOOLCHAIN"] == nil { env["OO_PS4_TOOLCHAIN"] = toolchain.path }
+        task.environment = env
         if let workingDirectory { task.currentDirectoryURL = URL(fileURLWithPath: workingDirectory) }
         let err = Pipe()
         task.standardError = err

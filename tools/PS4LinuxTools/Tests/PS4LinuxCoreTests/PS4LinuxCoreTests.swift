@@ -311,3 +311,39 @@ final class TitleConstantsTests: XCTestCase {
         XCTAssertTrue(TitleConstants.bootLogPaths.contains { $0.contains("CSTP00003") })
     }
 }
+
+/// 2026-12-23: PkgTool.Core (.NET single-file) lost its $TMPDIR/.net extract → every PKG inspect failed.
+final class PkgToolDotnetCacheTests: XCTestCase {
+    func testExtractDirIsStableNotTmp() {
+        let dir = PkgInspector.dotnetExtractDir().path
+        XCTAssertTrue(dir.hasSuffix("ps4-linux-pro/dotnet-bundle"), dir)
+        XCTAssertFalse(dir.hasPrefix(FileManager.default.temporaryDirectory.path), dir)
+    }
+
+    func testLostExtractDetected() {
+        let msg = "The application to execute does not exist: '/x/.net/PkgTool.Core/abc/PkgTool.Core.dll'."
+        XCTAssertTrue(PkgInspector.isLostDotnetExtract(msg))
+        XCTAssertFalse(PkgInspector.isLostDotnetExtract("Error: bad pkg header"))
+    }
+
+    func testRunPkgToolRetriesOnceAfterLostExtract() throws {
+        // Fake tool: first run prints the .NET error and fails; second run (marker present) succeeds.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let marker = dir.appendingPathComponent("ran")
+        let tool = dir.appendingPathComponent("tool.sh")
+        let script = """
+        #!/bin/sh
+        [ -n "$DOTNET_BUNDLE_EXTRACT_BASE_DIR" ] || { echo no-env; exit 3; }
+        if [ -f '\(marker.path)' ]; then echo ok; exit 0; fi
+        : > '\(marker.path)'
+        echo "The application to execute does not exist: 'x.dll'."
+        exit 1
+        """
+        try script.write(to: tool, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+        let out = try PkgInspector.runPkgTool(tool, args: [])
+        XCTAssertEqual(out.trimmingCharacters(in: .whitespacesAndNewlines), "ok")
+    }
+}

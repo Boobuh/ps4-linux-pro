@@ -289,12 +289,20 @@ do {
             let check = Process()
             check.executableURL = URL(fileURLWithPath: tool)
             check.arguments = ["sfo_listentries", sfo.path]
+            // Stable .NET extract cache (see PkgInspector.dotnetExtractDir / linux-loader Makefile).
+            var checkEnv = ProcessInfo.processInfo.environment
+            let dotnetCache = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Caches/ps4-linux-pro/dotnet-bundle")
+            try? FileManager.default.createDirectory(at: dotnetCache, withIntermediateDirectories: true)
+            checkEnv["DOTNET_BUNDLE_EXTRACT_BASE_DIR"] = dotnetCache.path
+            check.environment = checkEnv
             let pipe = Pipe()
             check.standardOutput = pipe
             check.standardError = pipe
             try check.run()
+            let outData = pipe.fileHandleForReading.readDataToEndOfFile()
             check.waitUntilExit()
-            let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            let out = String(data: outData, encoding: .utf8) ?? ""
             if !out.contains("APP_VER") {
                 fputs("ERROR: param.sfo has no APP_VER — Package Installer will say already installed.\n", stderr)
                 exit(1)

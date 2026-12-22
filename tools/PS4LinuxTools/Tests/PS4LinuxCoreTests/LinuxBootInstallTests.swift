@@ -224,16 +224,19 @@ final class ArchGrowLogicTests: XCTestCase {
         XCTAssertFalse(text.contains("e2fsck preen"), "must not preen on every boot that lacks a done stamp")
     }
 
-    func testInitSnippetPrefersHddE2fsck() throws {
+    /// ac534e4 (deliberate): prefer the packed /bin e2fsck over stale FTP/HDD copies; /data then
+    /// /ps4hdd remain fallbacks. (Old rule "HDD first" was retired — this test followed it until 2026-12-23.)
+    func testInitSnippetPrefersPackedBinE2fsck() throws {
         let repo = RepoPaths.repoRoot(fromFile: #filePath)
         let snip = repo.appendingPathComponent("downloads/ps4-linux-baikal/overlays/init-auto-install.snippet")
         let text = try String(contentsOf: snip, encoding: .utf8)
-        XCTAssertTrue(text.contains("/ps4hdd/system/boot/ps4-e2fsck-arch.sh"))
-        XCTAssertTrue(text.contains("_e2="))
-        // HDD path must be tried before baked /bin
-        let hdd = text.range(of: "/ps4hdd/system/boot/ps4-e2fsck-arch.sh")!
-        let baked = text.range(of: "/bin/ps4-e2fsck-arch.sh")!
-        XCTAssertLessThan(hdd.lowerBound, baked.lowerBound)
+        let pick = try XCTUnwrap(text.range(of: "_e2=\nif [ -x /bin/ps4-e2fsck-arch.sh ]; then"))
+        let tail = String(text[pick.lowerBound...])
+        let bin = try XCTUnwrap(tail.range(of: "_e2=/bin/ps4-e2fsck-arch.sh"))
+        let data = try XCTUnwrap(tail.range(of: "_e2=/data/linux/boot/ps4-e2fsck-arch.sh"))
+        let hdd = try XCTUnwrap(tail.range(of: "_e2=/ps4hdd/system/boot/ps4-e2fsck-arch.sh"))
+        XCTAssertLessThan(bin.lowerBound, data.lowerBound)
+        XCTAssertLessThan(data.lowerBound, hdd.lowerBound)
     }
 }
 

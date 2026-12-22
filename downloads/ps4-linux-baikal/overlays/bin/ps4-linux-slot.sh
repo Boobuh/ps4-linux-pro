@@ -194,10 +194,26 @@ ps4_slot_image_magic_state() {
 		_got=/run/ps4-slot-magic
 		_want=/run/ps4-ext-magic
 	else
-		_sb=/tmp/ps4-slot-sb
-		_got=/tmp/ps4-slot-magic
-		_want=/tmp/ps4-ext-magic
+		# Private per-call dir: fixed /tmp names can belong to another user (shared Mac /tmp) → dd
+		# cannot write → every image read as "unreadable" (lint 2026-12-23).
+		_td=$(mktemp -d "${TMPDIR:-/tmp}/ps4-slot.XXXXXX" 2>/dev/null) || { echo unreadable; return 0; }
+		_sb=$_td/sb
+		_got=$_td/magic
+		_want=$_td/want
+		_st=$(_ps4_slot_magic_from "$_img" "$_sb" "$_got" "$_want")
+		rm -rf "$_td"
+		echo "$_st"
+		return 0
 	fi
+	_ps4_slot_magic_from "$_img" "$_sb" "$_got" "$_want"
+}
+
+# $1 image  $2 superblock scratch  $3 magic scratch  $4 wanted-magic scratch → ext | none | unreadable
+_ps4_slot_magic_from() {
+	_img=$1
+	_sb=$2
+	_got=$3
+	_want=$4
 	dd if="$_img" of="$_sb" bs=1024 skip=1 count=1 >/dev/null 2>&1 || { echo unreadable; return 0; }
 	_sz=$(wc -c <"$_sb" 2>/dev/null | tr -d ' \n\r\t')
 	[ "${_sz:-0}" -ge 58 ] || { echo unreadable; return 0; }

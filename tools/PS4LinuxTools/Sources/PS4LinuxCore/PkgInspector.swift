@@ -65,24 +65,53 @@ public enum PkgInspector {
         return errors
     }
 
+    /// PkgTool.Core is a .NET single-file bundle that extracts itself to a cache dir. The default
+    /// ($TMPDIR/.net) gets emptied by the macOS temp cleaner while the dir name stays, and .NET then
+    /// fails with "The application to execute does not exist" (lint 2026-12-23). Use a stable cache
+    /// under ~/Library/Caches and, if an extract was still lost, wipe it and retry once.
+    public static func dotnetExtractDir() -> URL {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return caches.appendingPathComponent("ps4-linux-pro/dotnet-bundle", isDirectory: true)
+    }
+
+    public static func isLostDotnetExtract(_ output: String) -> Bool {
+        output.contains("The application to execute does not exist")
+    }
+
     public static func runPkgTool(_ tool: URL, args: [String]) throws -> String {
-        let task = Process()
-        task.executableURL = tool
-        task.arguments = args
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        task.standardError = pipe
-        try task.run()
-        task.waitUntilExit()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        let out = String(data: data, encoding: .utf8) ?? ""
-        if task.terminationStatus != 0 {
+        let extract = dotnetExtractDir()
+        try? FileManager.default.createDirectory(at: extract, withIntermediateDirectories: true)
+        var (status, out) = try runOnce(tool, args: args, extractDir: extract)
+        if status != 0, isLostDotnetExtract(out) {
+            try? FileManager.default.removeItem(at: extract)
+            try? FileManager.default.createDirectory(at: extract, withIntermediateDirectories: true)
+            (status, out) = try runOnce(tool, args: args, extractDir: extract)
+        }
+        if status != 0 {
             throw NSError(
-                domain: "PkgInspector", code: Int(task.terminationStatus),
+                domain: "PkgInspector", code: Int(status),
                 userInfo: [NSLocalizedDescriptionKey: out.isEmpty ? "PkgTool failed" : out]
             )
         }
         return out
+    }
+
+    private static func runOnce(_ tool: URL, args: [String], extractDir: URL) throws -> (Int32, String) {
+        let task = Process()
+        task.executableURL = tool
+        task.arguments = args
+        var env = ProcessInfo.processInfo.environment
+        env["DOTNET_BUNDLE_EXTRACT_BASE_DIR"] = extractDir.path
+        task.environment = env
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = pipe
+        try task.run()
+        // Read before waiting: a full pipe would block the tool and deadlock waitUntilExit.
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        return (task.terminationStatus, String(data: data, encoding: .utf8) ?? "")
     }
 
     public static func extractParamSfo(from pkg: URL, pkgTool: URL, workDir: URL) throws -> URL {

@@ -27,6 +27,10 @@ OTHERFLAGS    := -std=c17 -O3 -D_DEFAULT_SOURCE
 OTHERCXXFLAGS := -std=c++17
 
 TOOLCHAIN     := $(OO_PS4_TOOLCHAIN)
+# PkgTool.Core is a .NET single-file bundle; its default extract dir ($TMPDIR/.net) is emptied by the
+# macOS temp cleaner → "The application to execute does not exist". Stable cache instead (2026-12-23).
+export DOTNET_BUNDLE_EXTRACT_BASE_DIR ?= $(HOME)/Library/Caches/ps4-linux-pro/dotnet-bundle
+$(shell mkdir -p "$(DOTNET_BUNDLE_EXTRACT_BASE_DIR)")
 ODIR          := build
 
 ASSETS        := $(shell find assets -type f -name '*.*')
