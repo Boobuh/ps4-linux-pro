@@ -423,7 +423,10 @@ def main():
         sys.exit("PulseAudio not reachable")
     pad = detect(node)
     pad.load_modules()
-    log(f"{node}: {pad.label} Speaker ready" + (" + DualSense Mic" if pad.has_mic else ""))
+    if pad.has_mic:
+        # user 2026-12-22: the pad mic becomes the default input when the DualSense connects
+        pactl("set-default-source", pad.MIC_SOURCE)
+    log(f"{node}: {pad.label} Speaker ready" + (" + DualSense Mic (default input)" if pad.has_mic else ""))
 
     stop = threading.Event()
     if pad.has_mic:
@@ -461,8 +464,11 @@ def main():
                     if want != want_mic:
                         want_mic = want
                         log(f"mic {'ON (recording app attached)' if want else 'off'}")
-                pad.mic = want_mic
-            if loud or want_mic:
+                # NEVER-AGAIN 2026-12-22: mic audio arrives as input report 0x31 type 2 on the same
+                # hidraw node games read — Wine/WoW parsed it as buttons (jump, R3 pings, walking).
+                # Muted → no mic stream at all (games get the filtered uhid pad, see touchpad daemon).
+                pad.mic = want_mic and not pad.muted
+            if loud or pad.mic:
                 quiet = 0
                 if not streaming:
                     streaming = True

@@ -11,6 +11,8 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 User=psxita
+# real DualSense hidraw is root:ps4pad 0660 (games get the filtered uhid twin, 72-ps4-dualsense.rules)
+SupplementaryGroups=ps4pad
 Environment=XDG_RUNTIME_DIR=/run/user/1000
 ExecStart=/usr/bin/python3 -u /usr/local/sbin/ps4-dualsense-audio.py %i
 Restart=on-failure

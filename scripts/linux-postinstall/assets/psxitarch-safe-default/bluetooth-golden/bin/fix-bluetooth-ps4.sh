@@ -115,7 +115,9 @@ fi
 # PS5-style mute + LED. Shared module next to its users; DS4 via evdev service (udev, 72 rules).
 # sticks: left = cursor, right = focused window (python-xlib); game-focus check (xdotool)
 pacman -Q python-xlib xdotool >/dev/null 2>&1 || pacman -S --noconfirm --needed python-xlib xdotool || true
-for f in ps4_pad_input.py ps4-pad-desktop-keys.py; do
+# Games read a filtered uhid DualSense (no mic audio reports); real node is root:ps4pad (72 rules).
+getent group ps4pad >/dev/null || groupadd -r ps4pad
+for f in ps4_pad_input.py ps4_uhid_proxy.py ps4-pad-desktop-keys.py; do
 	[[ -f "$SCRIPT_DIR/$f" ]] && install -m755 "$SCRIPT_DIR/$f" /usr/local/sbin/
 done
 [[ -f "$SCRIPT_DIR/ps4-pad-desktop-keys@.service" ]] && install -m644 "$SCRIPT_DIR/ps4-pad-desktop-keys@.service" /etc/systemd/system/

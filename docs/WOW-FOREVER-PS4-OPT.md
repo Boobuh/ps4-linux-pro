@@ -413,3 +413,12 @@ Memory: login peak swap 1.3 GB while Battle.net is still up (BN ~1.6 GB); after 
 at **~2.5 GB RSS, ~790 MB available, swap ~460 MB** — tight but stable. LLVM compiles are slower (first-visit
 stutter). Now the default in `~/.config/ps4-wow-env` (`PS4_WOW_LLVM=1`); comment it out to return to ACO.
 Watch for `ERROR #109 Soft Lock` in busy zones; if it returns, go back to ACO.
+
+## TO-DO (user 2026-12-22): square shadow under the character
+
+User: "strange shadow square under my character — turn shadows off completely, not make them look like a
+square". Our Config.wtf already has `shadowMode 0`, `graphicsShadowQuality 0`, `projectedTextures 0`
+(`wow-forever-potato-config.sh`). In current clients mode 0 = "Low", which still draws a **blob shadow**
+under characters; on this driver stack it renders as a square. Next: find the cvar that removes the blob
+(test in-game with `/console <cvar> 0` while WoW runs, then add it to the potato SETS — WoW rewrites
+Config.wtf at exit, the launcher re-applies `--perf-only` keys each start). Verify with a screenshot.

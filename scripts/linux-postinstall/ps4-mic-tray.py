@@ -42,8 +42,12 @@ def connected_pads():
                 kv = dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
         except OSError:
             continue
+        if "/devices/virtual/misc/uhid/" in os.path.realpath(ue):   # NOT /devices/virtual/: BT pads live there
+            continue                                   # uhid twin for games (ps4_uhid_proxy.py)
         if any(i in kv.get("HID_ID", "").upper() for i in DUALSENSE_IDS):
-            pads.append(kv.get("HID_UNIQ", "").strip().lower() or ue.split("/")[4])
+            pid = kv.get("HID_UNIQ", "").strip().lower() or ue.split("/")[4]
+            if pid not in pads:
+                pads.append(pid)
     return pads
 
 
@@ -144,6 +148,7 @@ class MicTray:
         self._sig = None
         self.refresh()
         GLib.timeout_add(500, self.poll_files)
+        GLib.timeout_add_seconds(10, self.safety_refresh)   # a missed pactl event never sticks
         self.watch_pulse()
 
     # ------------------------------------------------------------ state
@@ -159,7 +164,12 @@ class MicTray:
             return chosen + (bool(pads), any(pad_muted(p) for p in pads))
         if chosen:
             return chosen + (bool(pads), pactl("get-source-mute", chosen[0]).strip().endswith("yes"))
-        return ("", "", None, bool(pads), False)
+        if pads:
+            # NEVER-AGAIN 2026-12-22: PulseAudio briefly unreachable (pactl "Connection refused" under WoW
+            # load) or the pad mic not loaded yet → the tray said "not connected" for a connected pad.
+            # The pad and its mute state come from sysfs + /run files, not from PulseAudio.
+            return (PAD_SOURCE, "DualSense Mic", None, True, any(pad_muted(p) for p in pads))
+        return ("", "", None, False, False)
 
     def refresh(self):
         name, desc, idx, pad, muted = self.current()
@@ -180,6 +190,13 @@ class MicTray:
             self.flyout.sync()
         return False
 
+    def safety_refresh(self):
+        try:
+            self.refresh()
+        except Exception as err:                            # never let the timer die
+            print(f"ps4-mic-tray: refresh: {err}", flush=True)
+        return True
+
     def poll_files(self):
         """Pad connect/disconnect (hidraw nodes) and mute flips (state files): one stat pass."""
         sig = []
@@ -190,7 +207,7 @@ class MicTray:
                 pass
         if sig != self._sig:
             self._sig = sig
-            self.refresh()
+            self.safety_refresh()
         return True
 
     def watch_pulse(self):

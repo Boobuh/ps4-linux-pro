@@ -30,6 +30,7 @@ from evdev import AbsInfo, UInput, ecodes as e
 import time
 
 from ps4_pad_input import DesktopPad, hat_dirs, read_mic_muted, write_mic_muted
+from ps4_uhid_proxy import VirtualPad
 
 W, H, RES = 1920, 1080, 44
 BT_FULL, USB_FULL = 0x31, 0x01
@@ -78,6 +79,22 @@ def publish_battery(mac, status_byte, last):
     except OSError as err:
         log(f"battery file: {err}")
     return status_byte
+
+
+def hid_info(node):
+    """(HID_NAME, product id) of the real pad from sysfs."""
+    name, product = "DualSense Wireless Controller", 0x0CE6
+    try:
+        with open(f"/sys/class/hidraw/{os.path.basename(node)}/device/uevent") as f:
+            for line in f:
+                k, _, v = line.strip().partition("=")
+                if k == "HID_NAME" and v:
+                    name = v
+                elif k == "HID_ID":
+                    product = int(v.split(":")[2], 16)
+    except (OSError, ValueError, IndexError):
+        pass
+    return name, product
 
 
 def mic_led_report(bluetooth, muted, seq):
@@ -147,6 +164,13 @@ def main():
     set_mic_led(fd, bluetooth, muted, led_seq)
     next_state_poll = 0.0
     mic_was_down = False
+    # Games (Wine/WoW) get a filtered uhid twin: mic audio reports (0x31 type 2) never reach them.
+    vpad = None
+    try:
+        hname, hprod = hid_info(path)
+        vpad = VirtualPad(fd, path, hname, mac, 0x05 if bluetooth else 0x03, 0x054C, hprod)
+    except OSError as err:
+        log(f"virtual pad for games not created ({err}) — games read the raw node")
     bat_last = None
     slots = [None, None]          # tracking id per slot (None = no finger)
     next_tid = 0
@@ -159,6 +183,8 @@ def main():
             break                 # pad disconnected
         if not data:
             break
+        if vpad:
+            vpad.input(data)
         if data[0] == BT_FULL and len(data) >= 78:
             if data[1] & 0x0F != 1:
                 continue          # BT mic audio frame (type 2, ps4-dualsense-audio.py), not pad state
@@ -228,6 +254,8 @@ def main():
         ui.syn()
     ui.close()
     keys.close()
+    if vpad:
+        vpad.close()
     if mac:
         try:
             os.remove(f"{BAT_DIR}/{mac}")

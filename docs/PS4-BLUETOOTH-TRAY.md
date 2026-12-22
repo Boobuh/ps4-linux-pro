@@ -293,3 +293,29 @@ NEVER-AGAIN: `/run/ps4-pad-mic` is sticky (1777) so root and the desktop user ca
 NOT rename over root's file (EPERM, tray mute silently did nothing). Writers overwrite the 2-byte file in
 place. Proven 2026-12-22: tray mute → file 1, `dualsense_mic` Mute: yes, daemon "mic MUTED (tray)", icon ✕;
 unmute reverses all.
+
+## WoW jumped / pinged / walked by itself with the DualSense mic on (fixed 2026-12-22)
+
+Cause: the DualSense sends its mic audio as input report **0x31 with type nibble 2** on the same hidraw
+node as the gamepad state (type 1). Discord ("WEBRTC VoiceEngine") records the pad mic all the time, so
+the audio stream ran constantly; Wine/WoW read the raw node and parsed audio bytes as buttons and sticks
+(cross = jump, R3 = ping, random stick). It also ran while muted: the audio daemon kept mic duplex on
+whenever an app was listening.
+
+Fix:
+- `ps4_uhid_proxy.py`: the touchpad daemon creates a **uhid twin** (same report descriptor, VID/PID, MAC)
+  and forwards only non-audio input reports; output reports (rumble, lightbar) and feature get/set go
+  back to the real pad. Verified: 1262 reports / 2 s on the twin, all `0x31` type 1.
+- `72-ps4-dualsense.rules`: real DualSense hidraw `root:ps4pad 0660` (desktop user cannot open it; the
+  audio daemon has `SupplementaryGroups=ps4pad`), twin `root:input 0660`; our services skip the twin.
+- Muted → no mic stream at all (`pad.mic = want_mic and not pad.muted`).
+- Pad connect → `dualsense_mic` becomes the default input.
+- Wine keeps an already-open old raw node: turn the pad off/on (or restart WoW) once after installing.
+
+NEVER-AGAIN: Bluetooth pads live under **`/devices/virtual/bluetooth/…`** on this kernel. Match the uhid
+twin with `DEVPATH=="/devices/virtual/misc/uhid/*"` only — `DEVPATH!="/devices/virtual/*"` excluded the
+real pad, udev dropped its services and the touchpad/audio/twin all stopped.
+
+Mic tray: showed "not connected" for a connected pad after boot — PulseAudio refused connections for a
+moment under WoW load and the tray kept that view. Pad presence + mute now come from sysfs and
+`/run/ps4-pad-mic`; a 10 s safety refresh can never die on an exception.

@@ -73,7 +73,7 @@ grep -q '_NET_WM_STATE_FULLSCREEN' "$P/ps4_pad_input.py" || bad "right stick wou
 grep -q 'parent.id != self.root.id' "$P/ps4_pad_input.py" || bad "window mover lost the JWM frame offset (windows drift down)"
 grep -q 'ps4-pad-desktop-keys@%k.service' "$P/72-ps4-dualsense.rules" || bad "udev does not start the DS4 desktop-keys service"
 for f in "$P/fix-bluetooth-ps4.sh" "$G/bluetooth-golden/bin/fix-bluetooth-ps4.sh"; do
-  grep -q 'ps4_pad_input.py ps4-pad-desktop-keys.py' "$f" || bad "$f does not install the pad desktop buttons"
+  grep -q 'ps4_pad_input.py ps4_uhid_proxy.py ps4-pad-desktop-keys.py' "$f" || bad "$f does not install the pad desktop buttons + uhid proxy"
 done
 for x in ps4_pad_input.py ps4-pad-desktop-keys.py ps4-dualsense-touchpad.py ps4-dualsense-audio.py \
          ps4-pad-desktop-keys@.service 72-ps4-dualsense.rules; do
@@ -91,6 +91,21 @@ for f in "$P/ps4-mic-tray.py" "$P/ps4_pad_input.py"; do
   grep -q 'fd = os.open(path, os.O_WRONLY)' "$f" || bad "$f must overwrite the mic state file in place"
 done
 grep -q 'mic {.MUTED. if muted else .unmuted.} (tray)' "$P/ps4-dualsense-touchpad.py" || bad "touchpad daemon ignores tray mute (LED would not follow)"
+
+# Games get a filtered uhid DualSense (user 2026-12-22: WoW jumped / pinged / walked with the mic on —
+# mic audio = input report 0x31 type 2 on the same hidraw node).
+grep -q 'vpad.input(data)' "$P/ps4-dualsense-touchpad.py" || bad "touchpad daemon does not feed the filtered uhid pad"
+grep -q 'data\[0\] == 0x31 and (data\[1\] & 0x0F) != 1' "$P/ps4_uhid_proxy.py" || bad "uhid proxy lost the mic-audio filter"
+grep -q 'GROUP="ps4pad", MODE="0660"' "$P/72-ps4-dualsense.rules" || bad "real DualSense hidraw readable by the desktop user (Wine sees mic audio)"
+grep -q 'DEVPATH!="/devices/virtual/\*"' "$P/72-ps4-dualsense.rules" && bad "72 rules exclude /devices/virtual/* — BT pads live there (services died 2026-12-22)"
+grep -q 'SupplementaryGroups=ps4pad' "$P/ps4-dualsense-audio@.service" || bad "audio daemon cannot open the real pad (group ps4pad)"
+grep -q 'pad.mic = want_mic and not pad.muted' "$P/ps4-dualsense-audio.py" || bad "muted pad still streams mic audio"
+grep -q 'set-default-source", pad.MIC_SOURCE' "$P/ps4-dualsense-audio.py" || bad "DualSense mic not made default input on connect"
+grep -q 'misc/uhid/" in os.path.realpath' "$P/ps4-mic-tray.py" || bad "mic tray counts the uhid twin as a pad"
+grep -q 'safety_refresh' "$P/ps4-mic-tray.py" || bad "mic tray can get stuck on a missed PulseAudio event"
+for x in ps4_uhid_proxy.py ps4-dualsense-audio@.service; do
+  grep -q "/$x|" "$P/ps4-ui-boot-heal.sh" || bad "boot heal does not restore $x"
+done
 
 # Spotify snap audio: it picks PipeWire whenever the socket exists, and the bare PS4 pipewire has no
 # outputs → "playing" with no sound. The launcher must hide PipeWire so it uses PulseAudio (selected output).

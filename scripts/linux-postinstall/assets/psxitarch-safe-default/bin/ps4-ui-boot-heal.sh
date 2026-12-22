@@ -61,6 +61,8 @@ MANIFEST=$(cat <<'EOF'
 /etc/systemd/system/ps4-hdmi-wake-bounce.service|200|/ps4hdd/system/boot/ps4-hdmi-wake-bounce.service
 /usr/local/sbin/ps4-bt-battery-tray.py|1500|/ps4hdd/system/boot/ps4-bt-battery-tray.py
 /usr/local/sbin/ps4_pad_input.py|2000|/ps4hdd/system/boot/ps4_pad_input.py
+/usr/local/sbin/ps4_uhid_proxy.py|3000|/ps4hdd/system/boot/ps4_uhid_proxy.py
+/etc/systemd/system/ps4-dualsense-audio@.service|300|/ps4hdd/system/boot/ps4-dualsense-audio@.service
 /usr/local/sbin/ps4-mic-tray.py|3000|/ps4hdd/system/boot/ps4-mic-tray.py
 /usr/local/sbin/ps4-pad-desktop-keys.py|1200|/ps4hdd/system/boot/ps4-pad-desktop-keys.py
 /usr/local/sbin/ps4-dualsense-touchpad.py|4000|/ps4hdd/system/boot/ps4-dualsense-touchpad.py
