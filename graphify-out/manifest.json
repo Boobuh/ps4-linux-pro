@@ -3440,5 +3440,23 @@
     "seen": 1797906187.0342772,
     "ast_hash": "efc5dbcf25f19b2398b0ed448e546a58",
     "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/install-hl2dm-ps4.sh": {
+    "mtime": 1797917087.7418604,
+    "seen": 1797917209.3859909,
+    "ast_hash": "9eab386f530fa9156293e4b8d85682bd",
+    "semantic_hash": ""
+  },
+  "scripts/linux-postinstall/source-game-launch-ps4.sh": {
+    "mtime": 1797917078.2503364,
+    "seen": 1797917209.386128,
+    "ast_hash": "09e9826d03f7725b7315d7d90757e4fd",
+    "semantic_hash": ""
+  },
+  "docs/PS4-HL2DM.md": {
+    "mtime": 1797917121.773032,
+    "seen": 1797917209.386237,
+    "ast_hash": "8e2e39a686b96649e2163edd1905ed2b",
+    "semantic_hash": ""
   }
 }
