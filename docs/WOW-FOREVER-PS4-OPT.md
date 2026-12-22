@@ -289,7 +289,9 @@ How the launcher does it (`PS4_WOW_BNET=1` default; opt out `touch ~/.config/ps4
 - BN CEF stays software: `LIBGL_ALWAYS_SOFTWARE` & co. (GL only; DXVK is Vulkan) + `HardwareAcceleration=false`.
 - BN setting **When I launch a game → Exit Battle.net completely** frees ~1.4 GiB CEF RAM (MemAvailable 240 MiB → 1.9 GiB with Wow at login).
 - If a BN without the marker is running (old `battlenet` icon), the icon refuses and asks to quit it.
-- Wow runs inside the BN Wine virtual desktop (blue frame). Works; cursor/look on JWM not yet judged.
+- ~~Wow runs inside the BN Wine virtual desktop (blue frame).~~ 2026-12-22: BN starts **without** a virtual desktop.
+  The launcher maps BN's hidden main window once (helper, ≤120 s), so there is no blue frame and Wow is a normal JWM window.
+  `PS4_BNET_VDESK=1` brings the old vdesk back.
 - `wineserver -k` does **not** kill old `ps4-run-heavy`/`start.exe` wrappers — they respawn old-env BN/Wow on the next wineserver. Kill those pids too.
 
 ### NEVER-AGAIN: `PS4_WOW_LLVM=1` crashes Wow at device create (2026-12-21, build 71542) — cause: shim LLVM, see 2026-12-22 below

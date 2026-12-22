@@ -1,12 +1,26 @@
 #!/bin/bash
 # CurseForge standalone on psxitarch (native Linux AppImage — not Overwolf/Wine).
 # Points at the Battle.net WoW Forever tree when present.
+#
+# Usage: install-curseforge-ps4.sh            full install (fetch AppImage, extract, launcher, icons)
+#        install-curseforge-ps4.sh --refresh  re-extract the current AppImage + re-apply PS4 patches
+#                                             (the launcher runs this after CurseForge self-updated)
+#
+# PS4 patches applied to the extracted tree (both survive updates via --refresh):
+#  * Curse.Agent.Host wrapper — re-emits the agent's "Server started" line (stdout starvation).
+#  * Mods Agent start timeout 30 s → 90 s (app.asar, same-length byte patch "3e4" → "9e4").
+#    On this console the .NET agent takes ~27 s cold and >30 s while Battle.net loads; CurseForge
+#    then kills and restarts it — the "boot loop" (2026-12-22). Electron accepted the patch.
+# Self-update: electron-updater replaces $APPIMAGE (exported by the launcher) — the launcher sees the
+# AppImage newer than the extract stamp and re-extracts before starting (else: update → restart →
+# old extract → update again …).
 set -euo pipefail
 
 GAME_USER="${SUDO_USER:-${GAME_USER:-psxita}}"
 if [[ "$(id -u)" -eq 0 ]]; then
   exec sudo -u "$GAME_USER" env HOME="$(getent passwd "$GAME_USER" | cut -d: -f6)" bash "$0" "$@"
 fi
+MODE="${1:-install}"
 
 HOME_DIR="${HOME:-$(getent passwd "$GAME_USER" | cut -d: -f6)}"
 APPDIR="$HOME_DIR/Games/curseforge"
@@ -42,18 +56,49 @@ fetch_appimage() {
 }
 
 extract_appimage() {
-  # No-FUSE path: --appimage-extract → squashfs-root
-  local extract_dir="$APPDIR/squashfs-root"
-  rm -rf "$extract_dir"
+  # No-FUSE path: --appimage-extract → squashfs-root. Extract next to the old tree and swap, so a
+  # failed extract leaves the working one in place.
+  local extract_dir="$APPDIR/squashfs-root" tmp="$APPDIR/.extract.$$"
   chmod +x "$APPIMAGE_DST"
+  rm -rf "$tmp"
+  mkdir -p "$tmp"
   (
-    cd "$APPDIR"
+    cd "$tmp"
     "$APPIMAGE_DST" --appimage-extract >/dev/null
   )
-  [[ -x "$extract_dir/AppRun" ]] || {
+  [[ -x "$tmp/squashfs-root/AppRun" ]] || {
+    rm -rf "$tmp"
     echo "AppImage extract failed (need FUSE or working --appimage-extract)" >&2
     exit 1
   }
+  rm -rf "$extract_dir"
+  mv "$tmp/squashfs-root" "$extract_dir"
+  rm -rf "$tmp"
+}
+
+patch_agent_timeout() {
+  local asar="$APPDIR/squashfs-root/resources/app.asar"
+  [[ -f "$asar" ]] || return 0
+  python3 - "$asar" <<'PY'
+import sys
+p = sys.argv[1]
+b = open(p, "rb").read()
+old = b'Timed out starting the Mods Agent process"))},3e4)'
+new = old.replace(b"3e4", b"9e4")
+if new in b:
+    print("agent timeout: already 90 s")
+elif b.count(old) == 1:
+    open(p, "wb").write(b.replace(old, new))
+    print("agent timeout: 30 s -> 90 s")
+else:
+    print("agent timeout: pattern not found (new CurseForge build?) - left as is")
+PY
+}
+
+apply_ps4_patches() {
+  wrap_agent_host || true
+  patch_agent_timeout || true
+  touch "$APPDIR/squashfs-root/.ps4-extracted"
 }
 
 install_icon() {
@@ -182,12 +227,26 @@ WRAP
 }
 
 write_launcher() {
-  wrap_agent_host || true
+  # Keep a copy of this installer for the launcher's post-update --refresh.
+  cp -f "$0" "$APPDIR/ps4-install-curseforge.sh" 2>/dev/null && chmod 755 "$APPDIR/ps4-install-curseforge.sh"
   cat >"$BIN_DIR/curseforge" <<'EOF'
 #!/bin/bash
 set -euo pipefail
 APPDIR="$HOME/Games/curseforge"
+LOG=/tmp/curseforge.log
 export DISPLAY="${DISPLAY:-:0}"
+# electron-updater writes the new version over $APPIMAGE.
+export APPIMAGE="$APPDIR/CurseForge.AppImage"
+# After a self-update the AppImage is newer than our extract: re-extract + re-patch first.
+if [[ -f "$APPIMAGE" && -x "$APPDIR/ps4-install-curseforge.sh" ]] &&
+  [[ ! -e "$APPDIR/squashfs-root/.ps4-extracted" || "$APPIMAGE" -nt "$APPDIR/squashfs-root/.ps4-extracted" ]]; then
+  if pgrep -u "$(id -u)" -f "^$APPDIR/squashfs-root/curseforge" >/dev/null 2>&1; then
+    : # running instance — Electron's single-instance lock will raise it; refresh next time
+  else
+    echo "=== $(date) refresh after update ===" >>"$LOG"
+    bash "$APPDIR/ps4-install-curseforge.sh" --refresh >>"$LOG" 2>&1 || true
+  fi
+fi
 export LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe
 export MESA_GL_VERSION_OVERRIDE=3.3
@@ -234,7 +293,8 @@ EOF
 hint_wow_path() {
   if [[ -d "$WOW_ADDONS" ]]; then
     echo "WoW Forever AddOns dir: $WOW_ADDONS"
-    echo "In CurseForge → Settings → Game Settings → WoW → set install path to:"
+    echo "CurseForge's first-run scan finds it by itself (2026-12-22: \"Forever\", _forever_, valid)."
+    echo "If not: CurseForge → Settings → Game Settings → WoW → add manually:"
     echo "  $WOW_FOREVER"
   else
     echo "Note: WoW Forever tree not found yet at:"
@@ -242,6 +302,15 @@ hint_wow_path() {
     echo "Install/download WoW via Battle.net first, then point CurseForge at that folder."
   fi
 }
+
+if [[ "$MODE" == "--refresh" ]]; then
+  [[ -f "$APPIMAGE_DST" ]] || { echo "no AppImage at $APPIMAGE_DST" >&2; exit 1; }
+  echo "Refreshing CurseForge extract from $APPIMAGE_DST…"
+  extract_appimage
+  apply_ps4_patches
+  echo "OK — refreshed"
+  exit 0
+fi
 
 fetch_appimage
 chmod +x "$APPIMAGE_DST"
@@ -251,6 +320,7 @@ if need_fuse || [[ "${CURSEFORGE_FORCE_EXTRACT:-1}" == 1 ]]; then
   echo "Extracting AppImage (FUSE-safe)…"
   extract_appimage
 fi
+apply_ps4_patches
 
 write_launcher
 hint_wow_path

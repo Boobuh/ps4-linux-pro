@@ -285,8 +285,34 @@ if ((USE_BNET)); then
   # BN auto-close after sign-in: wow-forever-bnet-autoclose.path (event-driven, starts with Wow).
   echo "login: Battle.net Play (BN started with GPU env; Wow gets -launcherlogin from BN)"
   _notify "Battle.net starting — press Play on WoW: Forever."
-  # JWM leaves battle.net.exe UnMapped without a virtual desktop. Cap covers BN + Wow (child).
-  CMD=("$WINE" explorer "/desktop=BattleNet,1280x800" "$BNET_EXE")
+  # No Wine virtual desktop (2026-12-22): it showed as a blue full-screen frame behind BN and Wow.
+  # Without it, battle.net.exe creates its main Qt window ("Battle.net", 640x480) but under JWM
+  # nothing maps it, so BN looked like it never opened. Mapping that one window once is enough:
+  # the login window, then the maximized client, appear by themselves (proven on the TV).
+  # The helper below polls only during BN startup (<= 120 s) and exits after the map.
+  # PS4_BNET_VDESK=1 restores the old virtual desktop. Cap covers BN + Wow (child).
+  if [[ "${PS4_BNET_VDESK:-0}" == "1" ]]; then
+    CMD=("$WINE" explorer "/desktop=BattleNet,1280x800" "$BNET_EXE")
+  else
+    CMD=("$WINE" "$BNET_EXE")
+    if command -v xdotool >/dev/null 2>&1; then
+      (
+        for _ in $(seq 1 120); do
+          sleep 1
+          for w in $(xdotool search --classname '^battle\.net\.exe$' 2>/dev/null); do
+            [[ "$(xdotool getwindowname "$w" 2>/dev/null)" == "Battle.net" ]] || continue
+            st=$(xwininfo -id "$w" 2>/dev/null | awk '/Map State:/{print $3}')
+            [[ "$st" == IsViewable ]] && exit 0
+            if [[ "$st" == IsUnMapped ]]; then
+              xdotool windowmap "$w" 2>/dev/null && echo "bnet-map: mapped Battle.net window $w"
+              exit 0
+            fi
+          done
+        done
+      ) </dev/null &
+      disown || true
+    fi
+  fi
   if [[ -x /usr/local/bin/ps4-run-heavy ]]; then
     PS4_HEAVY_NICE="${PS4_HEAVY_NICE:-0}" PS4_HEAVY_IOCLASS="${PS4_HEAVY_IOCLASS:-2}" exec /usr/local/bin/ps4-run-heavy 3200M -- "${CMD[@]}"
   fi

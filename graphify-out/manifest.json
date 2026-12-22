@@ -964,10 +964,10 @@
     "semantic_hash": "21440024eaa085d6ff1818f421de4a83"
   },
   "scripts/linux-postinstall/install-curseforge-ps4.sh": {
-    "mtime": 1797480022.071607,
-    "seen": 1797540858.1705449,
-    "ast_hash": "69d06049b5768000b7ead9e876309ac4",
-    "semantic_hash": "69d06049b5768000b7ead9e876309ac4"
+    "mtime": 1797945546.1355684,
+    "seen": 1797945891.426832,
+    "ast_hash": "bcc447a50d04c18bcbf7a2fe80f6c4ee",
+    "semantic_hash": ""
   },
   "scripts/linux-postinstall/install-cursor-arch.sh": {
     "mtime": 1797582512.6372046,
@@ -1960,9 +1960,9 @@
     "semantic_hash": ""
   },
   "docs/PS4-BOOT-STATE.md": {
-    "mtime": 1797943938.8696282,
-    "seen": 1797943940.606533,
-    "ast_hash": "6bf01c16b754feb824c2b0b03dc9ac8e",
+    "mtime": 1797945887.3845246,
+    "seen": 1797945891.4270809,
+    "ast_hash": "bf48c651dd6c6a10be70ed03c08a210a",
     "semantic_hash": ""
   },
   "docs/PS4-HOMEBREW-LOADER-PATTERNS.md": {
@@ -2080,9 +2080,9 @@
     "semantic_hash": ""
   },
   "docs/WOW-FOREVER-PS4-OPT.md": {
-    "mtime": 1797914385.5028543,
-    "seen": 1797914388.2327318,
-    "ast_hash": "4a9a3d382ed3a06e8c9d2adef3078b23",
+    "mtime": 1797945887.3850636,
+    "seen": 1797945891.4271119,
+    "ast_hash": "9f64a5356b7485f0bf7a6517b36482c6",
     "semantic_hash": ""
   },
   "ps4-linux-launcher-app/README.md": {
@@ -2392,9 +2392,9 @@
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-launch-ps4.sh": {
-    "mtime": 1797909685.241781,
-    "seen": 1797912018.844278,
-    "ast_hash": "db45222e7a7b7aca3bb9a8cd99c6a309",
+    "mtime": 1797944408.7416952,
+    "seen": 1797945891.4269922,
+    "ast_hash": "9e721b04f1af620324b8e4d5c28f1d90",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/wow-forever-potato-config.sh": {
@@ -3484,15 +3484,21 @@
     "semantic_hash": ""
   },
   "docs/PS4-DUALSENSE-AUDIO.md": {
-    "mtime": 1797943938.867944,
-    "seen": 1797943940.606536,
-    "ast_hash": "4b078f12454c767b93a09e343ccdcebb",
+    "mtime": 1797944069.6443994,
+    "seen": 1797944071.268173,
+    "ast_hash": "492f408b728bbf7277d6dab59c39524d",
     "semantic_hash": ""
   },
   "scripts/linux-postinstall/ps4-bt-battery-tray.py": {
     "mtime": 1797943574.7537453,
     "seen": 1797943794.189057,
     "ast_hash": "ec9cfae8c2c33f148016a98922bca35e",
+    "semantic_hash": ""
+  },
+  "docs/PS4-CURSEFORGE.md": {
+    "mtime": 1797945887.3912387,
+    "seen": 1797945891.427083,
+    "ast_hash": "b0e62f9c6bec2791ab0bd2bb32cf85f6",
     "semantic_hash": ""
   }
 }
