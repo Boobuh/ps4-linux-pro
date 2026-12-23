@@ -449,3 +449,24 @@ guard to close Battle.net; LLVM recompiles everything on the first launch.
 
 CPU-side CVars added to the potato config (applied every launch): `Sound_NumChannels 24`, reverb/DSP/low-pass
 off, `physicsLevel 0`, `nameplateMaxDistance 30`, `worldPreloadNonCritical 0` — not measured yet.
+
+## Square shadow: settings and cache ruled out (2026-12-23, screenshots after a clean relaunch)
+
+After the fs repair: DXVK cache + `_forever_/Cache` deleted, LLVM recompiled everything, world entered
+(Cape of Stranglethorn). The blob shadow is still a **uniform, sharp-edged square** with every lever tried:
+`graphicsShadowQuality 1`, `graphicsTextureResolution 1`, `graphicsProjectedTextures 1` + `projectedTextures 1`
+(`/console` proven working: `renderScale 1` ↔ `0.6` visibly changes the frame), fresh shader cache. So it
+is not a CVar and not a stale cache. A soft round blob turning into a flat square = the blob texture is
+sampled as a constant (smallest mip / border) → same class as the green shards: a RADV/Liverpool texture
+bug (small-mip layout / addrlib) or DXVK 1.10 path, not fixable from Config.wtf. Next (driver work, not a
+setting): dump the blob texture + sampler via `DXVK_HUD`/apitrace on a short capture, compare ACO vs LLVM,
+check the Liverpool addrlib mip-tail patch in the sidecar Mesa.
+
+Launch with the fixed guard + earlyoom (same heavy case that froze before): Battle.net update 224 MB, Play,
+low point **250 MB available / 1.6 GB swap** while Battle.net + Wow loaded, autoclose closed Battle.net at
+sign-in (02:19:58) → 1.5 GB available, char select 59.5 FPS, world 35–60 FPS (open area, shaders still
+compiling). No freeze.
+
+NEVER-AGAIN: `/run …` from xdotool pops WoW's "Allow custom scripts?" dialog (answered **No** — that is the
+user's security choice); WoW: Forever prints nothing for `/run print()`. Verify `/console` with a visible
+CVar (`renderScale`) instead. A bare Escape with no chat focus opens the Game Menu.
