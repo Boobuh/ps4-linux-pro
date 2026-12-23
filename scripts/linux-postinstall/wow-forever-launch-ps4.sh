@@ -92,7 +92,7 @@ if ((USE_BNET)); then
     echo "stale wine session (env sig '$(sed -n 2p <<<"$_sess")' != '$PS4_WOW_ENV_SIG') → ending it"
     _end_wine_session
   fi
-  _bn_pid=$(pgrep -f -i 'Battle\.net\.exe' | head -1 || true)
+  _bn_pid=$(pgrep -f -i '^[A-Za-z]:.*Battle\.net\.exe' | head -1 || true)
   if [[ -n "$_bn_pid" ]]; then
     _notify "Battle.net is already running with the current WoW settings — press Play there."
     exit 0

@@ -161,6 +161,21 @@ Goal: find MN864729 **TX start** (the write that actually puts CEC on the wire) 
 
 Until that capture exists: keep **`tx_mode=0`**, fill-only for buffer experiments, **never** re-run kick candidates.
 
+## TO-DO (user 2026-12-23): Bravia Sync — auto-switch the TV to the PS4 like Orbis
+
+User: "further investigate bravia sync and control over HDMI, it should autodetect when we switch to our
+PS4 just like Orbis does." Goal: when Linux boots/wakes (or the user presses PS on a pad), the Bravia
+switches its input to the PS4 (Image View On + Active Source), and TV remote / standby follow Sync.
+Open threads, in safe order (respect **Do not** below — no `tx_mode=2`, no CQ writes, no page scans):
+1. Re-read the 2026-12-18 experiment log and the Orbis/EMC map hunt; list what is still unknown (TX start
+   register / CQ command for "send CEC frame").
+2. Passive first: with Orbis running, capture what Orbis sends on input switch (CEC sniff on the HDMI pin
+   or a Pulse-Eight adapter on another HDMI input of the Bravia) — gives the exact frames/timing.
+3. Look for an EMC/ICC command that asks the EMC to send Active Source itself (Orbis does it via EMC, see
+   "How Orbis handles CEC"), instead of driving MN864729 TX from Linux.
+4. Only with a proven map: wire `cec-ctl --image-view-on/--active-source` into the HDMI wake bounce and the
+   pad-PS-press path. Proof = the TV switching input on its own (TV or Lightshot), not register reads.
+
 ## Do not
 
 - Expect Arch `libcec` / Pulse-Eight dongle path to replace on-board Sync (different hardware).

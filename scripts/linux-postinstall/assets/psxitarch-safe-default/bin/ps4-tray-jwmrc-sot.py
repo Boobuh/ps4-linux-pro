@@ -61,7 +61,14 @@ KB_TRAY_LINE = "       /usr/local/bin/ps4-kb-tray &amp;\n"
 CLOCK_XML = '        <Clock format="%a %d %b  %H:%M:%S"/>\n'
 # Stock psxitarch tray applets (user 2026-12-22): Wi-Fi/LAN, sound. Bluetooth icon comes
 # from blueman-applet (ps4-blueman-backend) launching the real blueman-tray.
-STOCK_APPLET_LINES = ("       nm-applet &amp;\n", "       pasystray &amp;\n")
+# NEVER-AGAIN 2026-12-23: a bare `pasystray &` here raced `ps4-tray-order-lock.sh once` (same
+# StartupCommand, started in parallel) → two sound icons after boot. Every starter now goes through the
+# same per-applet flock (held for the applet's lifetime), so a second start exits at once.
+APPLET_LOCK = "/tmp/.ps4-applet-{}.lock"
+STOCK_APPLETS = ("nm-applet", "pasystray")
+STOCK_APPLET_LINES = tuple(
+    f"       flock -n {APPLET_LOCK.format(n)} {n} &amp;\n" for n in STOCK_APPLETS
+)
 START_EASTER_LINE = "       /usr/local/bin/ps4-start-easter-egg &amp;\n"
 
 
@@ -250,12 +257,14 @@ def patch(text: str) -> str:
     if "<StartupCommand>" in t and "ps4-start-easter-egg &amp;" not in t:
         t = t.replace("</StartupCommand>", START_EASTER_LINE + "    </StartupCommand>", 1)
 
-    for line in STOCK_APPLET_LINES:
-        name = line.split()[0]
-        if "<StartupCommand>" in t and not re.search(
-            r"<StartupCommand>.*?^[ \t]*" + re.escape(name) + r"[ \t]*&amp;.*?</StartupCommand>",
-            t, re.S | re.M,
-        ):
+    for name, line in zip(STOCK_APPLETS, STOCK_APPLET_LINES):
+        if "<StartupCommand>" not in t:
+            break
+        bare = re.compile(r"^[ \t]*" + re.escape(name) + r"[ \t]*&amp;[ \t]*\n", re.M)
+        if bare.search(t):
+            t = bare.sub(line, t, count=1)            # migrate the racy bare line
+        elif not re.search(r"<StartupCommand>.*?\b" + re.escape(name) + r"[ \t]*&amp;.*?</StartupCommand>",
+                           t, re.S):
             t = t.replace("</StartupCommand>", line + "    </StartupCommand>", 1)
 
     # JWM restart does not re-run StartupCommand: re-dock applets / language via order-lock.

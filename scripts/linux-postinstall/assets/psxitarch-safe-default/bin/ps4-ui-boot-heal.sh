@@ -73,6 +73,7 @@ MANIFEST=$(cat <<'EOF'
 /usr/local/sbin/ps4-bt-autoreconnect.sh|3800|/ps4hdd/system/boot/ps4-bt-autoreconnect.sh
 /etc/systemd/system/ps4-bt-trust.service|450|/ps4hdd/system/boot/ps4-bt-trust.service
 /etc/udev/rules.d/99-ps4-bt-heal.rules|820|/ps4hdd/system/boot/99-ps4-bt-heal.rules
+/usr/local/sbin/ps4-stability-guard.sh|1800|/ps4hdd/system/boot/ps4-stability-guard.sh
 /home/psxita/.local/bin/spotify|2500|/ps4hdd/system/boot/spotify-launcher
 EOF
 )

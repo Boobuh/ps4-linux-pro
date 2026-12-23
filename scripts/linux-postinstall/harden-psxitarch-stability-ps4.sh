@@ -86,8 +86,10 @@ if command -v pacman >/dev/null && pacman -Si earlyoom &>/dev/null; then
 fi
 if command -v earlyoom >/dev/null; then
   mkdir -p /etc/default
+  # Battle[.]net[.]exe, never the literal name: launcher/autoclose use `pgrep -f 'Battle\.net\.exe'`, which
+  # matched earlyoom's own command line ("Battle.net is already running", 2026-12-23) and pkill would kill it.
   cat >/etc/default/earlyoom <<'EOF'
-EARLYOOM_ARGS="-m 15 -s 10 -r 30 --avoid '(^|/)(sshd|systemd|jwm|Xorg|NetworkManager|earlyoom)$' --prefer '(^|/)(Battle.net.exe|dd|Cursor|Discord|discord|chromium|chrome|firefox|updater_bootstrap)$'"
+EARLYOOM_ARGS="-m 15 -s 10 -r 30 --avoid '(^|/)(sshd|systemd|jwm|Xorg|NetworkManager|earlyoom)$' --prefer '(^|/)(Battle[.]net[.]exe|dd|Cursor|Discord|discord|chromium|chrome|firefox|updater_bootstrap)$'"
 EOF
   systemctl enable --now earlyoom 2>/dev/null || true
 fi

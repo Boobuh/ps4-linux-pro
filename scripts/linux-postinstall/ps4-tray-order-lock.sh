@@ -240,6 +240,8 @@ ensure_stock_applets() {
     esac
     [[ -x "${cmd%% *}" ]] || continue
     log "ensure_stock_applets: starting $name"
+    # Same per-applet flock as the jwmrc StartupCommand lines (ps4-tray-jwmrc-sot.py): a racing second
+    # start exits at once instead of docking a duplicate icon (2 pasystray after boot, 2026-12-23).
     # NEVER-AGAIN 2026-12-22: StartupCommand runs this as the desktop user, and runuser
     # only works as root — every applet then waited ~2 min for polish (root) to start it.
     local as_user=(runuser -u "$U" --)
@@ -247,7 +249,7 @@ ensure_stock_applets() {
     "${as_user[@]}" env -u XAUTHORITY DISPLAY=:0 \
       HOME=/home/psxita XDG_RUNTIME_DIR=/run/user/$uid \
       DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-      bash -c "cd /home/psxita; setsid -f $cmd </dev/null >>/tmp/ps4-$name.log 2>&1" 9>&- || true
+      bash -c "cd /home/psxita; setsid -f flock -n /tmp/.ps4-applet-$name.lock $cmd </dev/null >>/tmp/ps4-$name.log 2>&1" 9>&- || true
     [[ $name == dunst ]] && sleep 1
   done
 }

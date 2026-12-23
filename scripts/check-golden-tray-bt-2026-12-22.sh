@@ -144,5 +144,9 @@ grep -q 'e.KEY_ENTER, e.KEY_ESC, e.KEY_TAB, e.KEY_SPACE' "$P/ps4_pad_input.py" |
 grep -q 'dualsense_face(r\[7\])' "$P/ps4-dualsense-touchpad.py" || bad "DualSense face buttons not wired"
 grep -q 'face = DS4_FACE' "$P/ps4-pad-desktop-keys.py" || bad "DualShock 4 face buttons not wired"
 
+# One sound icon (2026-12-23): jwmrc `pasystray &` raced order-lock → 2 pasystray. Same flock everywhere.
+grep -q 'flock -n {APPLET_LOCK.format(n)} {n} &amp;' "$P/ps4-tray-jwmrc-sot.py" || bad "jwmrc SoT starts stock applets without the flock"
+grep -q 'setsid -f flock -n /tmp/.ps4-applet-$name.lock $cmd' "$P/ps4-tray-order-lock.sh" || bad "order-lock starts applets without the flock"
+
 [[ $fail -eq 0 ]] && echo "OK golden tray + Bluetooth (2026-12-22)"
 exit $fail
